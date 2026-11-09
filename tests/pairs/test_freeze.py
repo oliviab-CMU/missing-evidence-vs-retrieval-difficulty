@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep, to_jsonl
+from src.pairs.load_musique import MusiqueExample
+from src.pairs.distractor import DistractorCandidate
 from src.pairs.audit import JudgeClient
 from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets, FreezeResult
 
@@ -30,16 +32,18 @@ class AllPassJudge(JudgeClient):
 
 def test_freeze_splits_and_writes(tmp_path):
     pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(5)]
-    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=3, heldout_n=2)
+    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=3, heldout_n=2, seed=7)
     assert len(result.dev) == 3 and len(result.heldout) == 2
     assert all(p.status == "frozen" for p in result.dev + result.heldout)
     assert result.fingerprint["counts"] == {"dev": 3, "heldout": 2, "rejected": 0}
+    assert result.fingerprint["seed"] == 7
     out = tmp_path / "sets"
     write_sets(result, str(out))
     assert (out / "dev_pairs.jsonl").exists()
     assert (out / "heldout_pairs.jsonl").exists()
     fp = json.loads((out / "pairs_fingerprint.json").read_text())
     assert "sha256" in fp and fp["counts"]["dev"] == 3
+    assert fp["seed"] == 7
 
 def test_rejected_pairs_are_reported():
     class FailJudge(JudgeClient):
@@ -53,3 +57,51 @@ def test_rejected_pairs_are_reported():
     result = audit_and_freeze(pairs, FailJudge(), dev_n=1, heldout_n=1)
     assert result.dev == [] and result.heldout == []
     assert result.rejected == [("p000", "gate2_missing_unanswerable")]
+
+def toy_example(eid, name):
+    paras = [
+        Paragraph(idx=0, title=name, text=f"{name} is a place.", is_supporting=True),
+        Paragraph(idx=1, title=f"{name} region", text=f"The {name} region has history.", is_supporting=True),
+        Paragraph(idx=2, title="Extra", text=f"Unrelated facts about {name} surroundings.", is_supporting=False),
+    ]
+    decomp = [DecompositionStep(id=1, question="q1", answer=name, paragraph_support_idx=0),
+              DecompositionStep(id=2, question="q2", answer="history", paragraph_support_idx=1)]
+    return MusiqueExample(id=eid, question=f"Question about {name}?", answer="history",
+                          answer_aliases=[], decomposition=decomp, paragraphs=paras)
+
+def test_build_candidates_is_deterministic():
+    examples = [toy_example(f"ex{i}", f"Name{i}") for i in range(6)]
+    first = [(p.pair_id, p.musique_id) for p, _ in build_candidates(examples, seed=0)]
+    again = [(p.pair_id, p.musique_id) for p, _ in build_candidates(examples, seed=0)]
+    other = [(p.pair_id, p.musique_id) for p, _ in build_candidates(examples, seed=1)]
+    assert first == again and len(first) > 1
+    assert other != first
+
+def test_candidate_fallback_retries_next_distractor():
+    class FlipJudge(JudgeClient):
+        def __init__(self):
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north"})
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                # first attempt leaks; the rebuilt pair is unanswerable
+                ok = self.gate2_calls > 1
+                return json.dumps({"derivable": False if ok else True,
+                                   "answer": None if ok else "leak"})
+            return json.dumps({"tone_match": True, "reason": "ok"})
+    pair = toy_pair("p000")
+    first_cand = DistractorCandidate(
+        Paragraph(idx=0, title="Norway", text="Norway has long winters.", is_supporting=False),
+        "same_pool", "first")
+    second_cand = DistractorCandidate(
+        Paragraph(idx=0, title="Norway", text="Norway has cold winters.", is_supporting=False),
+        "same_pool", "second")
+    result = audit_and_freeze([(pair, [first_cand, second_cand])], FlipJudge(),
+                              dev_n=1, heldout_n=1)
+    assert result.rejected == []
+    assert len(result.dev) == 1 and result.heldout == []
+    accepted = result.dev[0]
+    assert accepted.status == "frozen"
+    assert accepted.missing.distractor.text == "Norway has cold winters."

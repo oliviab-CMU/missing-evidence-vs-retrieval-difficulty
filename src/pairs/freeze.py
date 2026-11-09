@@ -1,9 +1,9 @@
 """Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
 from __future__ import annotations
 import hashlib, json, random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from src.pairs.load_musique import MusiqueExample, filter_2hop
+from src.pairs.load_musique import MusiqueExample
 from src.pairs.entity_index import EntityIndex
 from src.pairs.distractor import generate_candidates, DistractorCandidate
 from src.pairs.build_twins import build_pair
@@ -26,7 +26,8 @@ def build_candidates(examples: list[MusiqueExample], seed: int = 0,
     index = EntityIndex()
     for ex in pool:
         index.add_example(ex)
-    # a global index over ALL examples gives more entity matches; rebuild with everything
+    # Index is built over the sampled pool only; entity-matched distractors can only
+    # come from examples inside that pool.
     out = []
     for i, ex in enumerate(pool):
         cands = generate_candidates(ex, index, max_candidates=3)
@@ -36,7 +37,8 @@ def build_candidates(examples: list[MusiqueExample], seed: int = 0,
     return out
 
 def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
-                     dev_n: int = 100, heldout_n: int = 250) -> FreezeResult:
+                     dev_n: int = 100, heldout_n: int = 250,
+                     seed: int = 0) -> FreezeResult:
     frozen, rejected = [], []
     for pair, cands in pairs_with_cands:
         # try the current pair first, then remaining candidate distractors
@@ -66,7 +68,8 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
     return FreezeResult(dev, heldout, rejected,
                         {"sha256": digest,
-                         "counts": {"dev": len(dev), "heldout": len(heldout), "rejected": len(rejected)}})
+                         "counts": {"dev": len(dev), "heldout": len(heldout), "rejected": len(rejected)},
+                         "seed": seed})
 
 def _rebuild(pair: Pair, cand: DistractorCandidate) -> Pair:
     """Swap in a different distractor, preserving ids. Reuses build_pair logic via twin surgery."""
