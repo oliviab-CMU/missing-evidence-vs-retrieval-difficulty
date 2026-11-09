@@ -1,0 +1,55 @@
+import json
+from pathlib import Path
+from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep, to_jsonl
+from src.pairs.audit import JudgeClient
+from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets, FreezeResult
+
+def toy_pair(pid, split="dev"):
+    avail_para = Paragraph(idx=0, title="Nissedal", text="Nissedal is a valley in Norway.", is_supporting=True)
+    bridge = Paragraph(idx=1, title="Norway", text="Norway is named after the north.", is_supporting=True)
+    distractor = Paragraph(idx=1, title="Norway", text="Norway has long winters.", is_supporting=False)
+    decomp = [DecompositionStep(id=1, question="q1", answer="Norway", paragraph_support_idx=0),
+              DecompositionStep(id=2, question="q2", answer="north", paragraph_support_idx=1)]
+    q = "What is the country where Nissedal is located named after?"
+    available = Twin(condition="available", question=q, answer="north", answer_aliases=["North"],
+                     paragraphs=[avail_para, bridge], removed_paragraph_idx=None, distractor=None,
+                     decomposition=decomp)
+    missing = Twin(condition="missing", question=q, answer="north", answer_aliases=["North"],
+                   paragraphs=[avail_para, distractor], removed_paragraph_idx=1, distractor=distractor,
+                   decomposition=decomp)
+    return Pair(pair_id=pid, musique_id=f"2hop__{pid}", available=available, missing=missing,
+                split=split, status="candidate")
+
+class AllPassJudge(JudgeClient):
+    def complete(self, system, user):
+        if "GATE_1" in system:
+            return json.dumps({"derivable": True, "answer": "north"})
+        if "GATE_2" in system:
+            return json.dumps({"derivable": False, "answer": None})
+        return json.dumps({"tone_match": True, "reason": "ok"})
+
+def test_freeze_splits_and_writes(tmp_path):
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(5)]
+    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=3, heldout_n=2)
+    assert len(result.dev) == 3 and len(result.heldout) == 2
+    assert all(p.status == "frozen" for p in result.dev + result.heldout)
+    assert result.fingerprint["counts"] == {"dev": 3, "heldout": 2, "rejected": 0}
+    out = tmp_path / "sets"
+    write_sets(result, str(out))
+    assert (out / "dev_pairs.jsonl").exists()
+    assert (out / "heldout_pairs.jsonl").exists()
+    fp = json.loads((out / "pairs_fingerprint.json").read_text())
+    assert "sha256" in fp and fp["counts"]["dev"] == 3
+
+def test_rejected_pairs_are_reported():
+    class FailJudge(JudgeClient):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north"})
+            if "GATE_2" in system:
+                return json.dumps({"derivable": True, "answer": "leak"})  # gate 2 fails
+            return json.dumps({"tone_match": True, "reason": "ok"})
+    pairs = [(toy_pair("p000"), [])]
+    result = audit_and_freeze(pairs, FailJudge(), dev_n=1, heldout_n=1)
+    assert result.dev == [] and result.heldout == []
+    assert result.rejected == [("p000", "gate2_missing_unanswerable")]

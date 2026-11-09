@@ -1,0 +1,96 @@
+"""Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
+from __future__ import annotations
+import hashlib, json, random
+from dataclasses import dataclass, field
+from pathlib import Path
+from src.pairs.load_musique import MusiqueExample, filter_2hop
+from src.pairs.entity_index import EntityIndex
+from src.pairs.distractor import generate_candidates, DistractorCandidate
+from src.pairs.build_twins import build_pair
+from src.pairs.audit import audit_pair, JudgeClient
+from src.pairs.schema import Pair, to_jsonl
+
+@dataclass
+class FreezeResult:
+    dev: list[Pair]
+    heldout: list[Pair]
+    rejected: list[tuple[str, str]]  # (pair_id, gate that finally failed)
+    fingerprint: dict
+
+def build_candidates(examples: list[MusiqueExample], seed: int = 0,
+                     n_pairs: int = 400) -> list[tuple[Pair, list[DistractorCandidate]]]:
+    rng = random.Random(seed)
+    pool = list(examples)
+    rng.shuffle(pool)
+    pool = pool[:n_pairs]
+    index = EntityIndex()
+    for ex in pool:
+        index.add_example(ex)
+    # a global index over ALL examples gives more entity matches; rebuild with everything
+    out = []
+    for i, ex in enumerate(pool):
+        cands = generate_candidates(ex, index, max_candidates=3)
+        if not cands:
+            continue
+        out.append((build_pair(ex, cands[0], pair_id=f"p{i:04d}", split="dev"), cands))
+    return out
+
+def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
+                     dev_n: int = 100, heldout_n: int = 250) -> FreezeResult:
+    frozen, rejected = [], []
+    for pair, cands in pairs_with_cands:
+        # try the current pair first, then remaining candidate distractors
+        ex_cands = [c for c in cands[1:]]
+        current = pair
+        while True:
+            verdicts = audit_pair(current, judge)
+            failed = [v for v in verdicts if not v.passed]
+            if not failed:
+                frozen.append(current)
+                break
+            if not ex_cands:
+                rejected.append((current.pair_id, failed[0].gate))
+                break
+            # rebuild pair with the next candidate distractor
+            next_cand = ex_cands.pop(0)
+            current = _rebuild(current, next_cand)
+    dev, heldout = [], []
+    for p in frozen:
+        if len(dev) < dev_n:
+            p = _retag(p, "dev")
+            dev.append(p)
+        elif len(heldout) < heldout_n:
+            p = _retag(p, "heldout")
+            heldout.append(p)
+    lines = sorted([to_jsonl(p) for p in dev + heldout])
+    digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+    return FreezeResult(dev, heldout, rejected,
+                        {"sha256": digest,
+                         "counts": {"dev": len(dev), "heldout": len(heldout), "rejected": len(rejected)}})
+
+def _rebuild(pair: Pair, cand: DistractorCandidate) -> Pair:
+    """Swap in a different distractor, preserving ids. Reuses build_pair logic via twin surgery."""
+    import copy
+    new = copy.deepcopy(pair)
+    slot = copy.deepcopy(cand.paragraph)
+    slot.idx = new.missing.removed_paragraph_idx
+    new.missing.paragraphs[new.missing.removed_paragraph_idx] = slot
+    new.missing.distractor = slot
+    return new
+
+def _retag(pair: Pair, split: str) -> Pair:
+    pair.split = split
+    pair.status = "frozen"
+    return pair
+
+def write_sets(result: FreezeResult, out_dir: str) -> None:
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    def dump(name, pairs):
+        with open(out / name, "w", encoding="utf-8") as f:
+            for p in pairs:
+                f.write(to_jsonl(p) + "\n")
+    dump("dev_pairs.jsonl", result.dev)
+    dump("heldout_pairs.jsonl", result.heldout)
+    (out / "pairs_fingerprint.json").write_text(
+        json.dumps(result.fingerprint, indent=2), encoding="utf-8")
