@@ -1,0 +1,37 @@
+import json
+from src.agents.llm import FakeLLM, LLMConfig, LLMClient
+from src.run_experiment import LLMJudge
+
+
+def test_judge_uses_llm_client_chat_with_json_mode():
+    # I5: judge calls go through LLMClient.chat (retries + token accounting),
+    # forwarding response_format=json_object.
+    fake = FakeLLM([{"role": "assistant", "content": json.dumps({"derivable": True})}])
+    judge = LLMJudge(fake)
+    assert judge.complete("system prompt", "user prompt") == json.dumps({"derivable": True})
+    call = fake.calls[0]
+    assert call["response_format"] == {"type": "json_object"}
+    assert call["messages"] == [{"role": "system", "content": "system prompt"},
+                                {"role": "user", "content": "user prompt"}]
+
+
+def test_judge_accumulates_tokens_through_client():
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+
+    def fake_raw(**kw):
+        import openai
+        return openai.types.chat.ChatCompletion(
+            id="c", created=0, model="m", object="chat.completion",
+            choices=[{"index": 0, "finish_reason": "stop",
+                      "message": {"role": "assistant", "content": '{"derivable": true}'}}],
+            usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 42})
+    client._raw_chat = fake_raw
+    judge = LLMJudge(client)
+    judge.complete("s", "u")
+    judge.complete("s", "u")
+    assert client.total_tokens == 84
+
+
+def test_judge_null_content_returns_empty_string():
+    fake = FakeLLM([{"role": "assistant", "content": None}])
+    assert LLMJudge(fake).complete("s", "u") == ""

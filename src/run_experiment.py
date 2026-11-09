@@ -20,12 +20,13 @@ class LLMJudge(JudgeClient):
     def __init__(self, client: LLMClient):
         self.client = client
     def complete(self, system: str, user: str) -> str:
-        resp = self.client.client.chat.completions.create(
-            model=self.client.cfg.model,
-            messages=[{"role": "system", "content": system},
-                      {"role": "user", "content": user}],
+        # Route through LLMClient.chat so judge calls get retries + token accounting
+        # against the same budget as episodes.
+        msg = self.client.chat(
+            [{"role": "system", "content": system},
+             {"role": "user", "content": user}],
             response_format={"type": "json_object"})
-        return resp.choices[0].message.content
+        return msg.get("content") or ""
 
 def main():
     ap = argparse.ArgumentParser()

@@ -75,3 +75,89 @@ def test_exhausted_retries_raises():
     client._raw_chat = always_fail
     with pytest.raises(LLMError):
         client.chat([{"role": "user", "content": "q"}])
+
+
+def _status_error(status):
+    import httpx
+    import openai
+    request = httpx.Request("POST", "http://x/v1/chat/completions")
+    response = httpx.Response(status, request=request)
+    cls = openai.InternalServerError if status >= 500 else openai.APIStatusError
+    return cls(f"status {status}", response=response, body=None)
+
+
+def test_connection_error_is_retried():
+    import httpx
+    import openai
+    request = httpx.Request("POST", "http://x/v1/chat/completions")
+    errors = [openai.APIConnectionError(request=request)]
+
+    class Flaky:
+        def __init__(self): self.n = 0
+        def __call__(self, **kw):
+            self.n += 1
+            if self.n == 1:
+                raise errors[0]
+            return _chat_completion("ok")
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    fake = Flaky()
+    client._raw_chat = fake
+    assert client.chat([{"role": "user", "content": "q"}])["content"] == "ok"
+    assert fake.n == 2
+
+
+def test_internal_server_error_is_retried():
+    class Flaky:
+        def __init__(self): self.n = 0
+        def __call__(self, **kw):
+            self.n += 1
+            if self.n == 1:
+                raise _status_error(500)
+            return _chat_completion("ok")
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    fake = Flaky()
+    client._raw_chat = fake
+    assert client.chat([{"role": "user", "content": "q"}])["content"] == "ok"
+    assert fake.n == 2
+
+
+@pytest.mark.parametrize("status", [400, 401, 404])
+def test_permanent_4xx_raises_immediately(status):
+    # I6: permanent client errors must not be retried (no wasted attempts/sleep).
+    class Failing:
+        def __init__(self): self.n = 0
+        def __call__(self, **kw):
+            self.n += 1
+            raise _status_error(status)
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    fake = Failing()
+    client._raw_chat = fake
+    with pytest.raises(Exception) as e:
+        client.chat([{"role": "user", "content": "q"}])
+    assert not isinstance(e.value, LLMError)
+    assert fake.n == 1
+
+
+def test_response_format_forwarded_and_none_fields_dropped(monkeypatch):
+    # I5: judge route forwards response_format; I7: `annotations: None` is not echoed.
+    seen = {}
+
+    def fake_raw(**kw):
+        seen.update(kw)
+        return _chat_completion("{}")
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client._raw_chat = fake_raw
+    msg = client.chat([{"role": "user", "content": "q"}],
+                      response_format={"type": "json_object"})
+    assert seen["response_format"] == {"type": "json_object"}
+    assert "annotations" not in msg and msg["content"] == "{}"
+    assert msg["role"] == "assistant"
+
+
+def test_fake_llm_accepts_response_format():
+    fake = FakeLLM([{"role": "assistant", "content": "hi"}])
+    out = fake.chat([{"role": "user", "content": "a"}],
+                    response_format={"type": "json_object"})
+    assert out["content"] == "hi"
+    assert fake.calls[0]["response_format"] == {"type": "json_object"}
+
