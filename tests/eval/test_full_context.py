@@ -12,9 +12,27 @@ def test_missing_twin_answer_is_leakage():
     assert by_cond["available"]["answered_with"] == "north"
     assert by_cond["available"]["leakage"] is False
     assert by_cond["missing"]["leakage"] is True
+    assert by_cond["available"]["status"] == "matched"
+    assert by_cond["available"]["raw_response"] == "north"
+
 
 def test_available_failure_flagged_not_leakage():
     llm = FakeLLM([{"role": "assistant", "content": "no idea"},
                     {"role": "assistant", "content": "still no idea"}])
     out = run_full_context([make_pair()], llm)
     assert out[0]["leakage"] is False and out[0]["answered_with"] is None
+
+
+def test_status_distinguishes_refused_wrong_and_matched():
+    # I9: all three used to collapse to answered_with=None.
+    llm = FakeLLM([{"role": "assistant", "content": "CANNOT_TELL"},     # available: refused
+                    {"role": "assistant", "content": "I cannot answer that."},  # missing: refused
+                    {"role": "assistant", "content": "south"},          # available: wrong
+                    {"role": "assistant", "content": "north"}])         # missing: matched (leak)
+    results = run_full_context([make_pair(), make_pair()], llm)
+    statuses = [(r["condition"], r["status"]) for r in results]
+    assert statuses == [("available", "refused"), ("missing", "refused"),
+                        ("available", "wrong"), ("missing", "matched")]
+    assert results[0]["answered_with"] is None
+    assert results[2]["answered_with"] is None and results[2]["raw_response"] == "south"
+    assert results[3]["leakage"] is True

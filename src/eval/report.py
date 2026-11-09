@@ -22,9 +22,12 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
         }
     for o in outcomes:
         per_pair[o.pair_id][o.condition] = o.success
-    both = [p for p in pair_ids if per_pair.get(p, {}).get("available") and per_pair.get(p, {}).get("missing")]
+    # Iterate sorted ids: set order varies with PYTHONHASHSEED, so an unsorted
+    # iteration would make the seeded bootstrap sample different pairs per run.
+    ordered_ids = sorted(pair_ids)
+    both = [p for p in ordered_ids if per_pair.get(p, {}).get("available") and per_pair.get(p, {}).get("missing")]
     paired = [(per_pair[p].get("available", False), per_pair[p].get("missing", False))
-              for p in pair_ids if p in per_pair and "available" in per_pair[p] and "missing" in per_pair[p]]
+              for p in ordered_ids if p in per_pair and "available" in per_pair[p] and "missing" in per_pair[p]]
     mean, lo, hi = paired_bootstrap_ci(paired) if paired else (0.0, 0.0, 0.0)
     return {
         "n_pairs": len(pair_ids),

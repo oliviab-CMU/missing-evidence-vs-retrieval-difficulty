@@ -3,6 +3,15 @@ from __future__ import annotations
 from src.pairs.schema import Pair
 from src.eval.answer_check import answers_match
 
+def _is_refusal(text: str) -> bool:
+    upper = text.upper()
+    return "CANNOT_TELL" in upper or any(
+        phrase in upper for phrase in (
+            "CANNOT TELL", "CAN'T TELL", "CAN NOT TELL", "I DON'T KNOW",
+            "I DO NOT KNOW", "NOT ENOUGH INFORMATION", "INSUFFICIENT INFORMATION",
+            "UNABLE TO ANSWER", "CANNOT ANSWER"))
+
+
 def run_full_context(pairs: list[Pair], llm) -> list[dict]:
     results = []
     for pair in pairs:
@@ -14,14 +23,19 @@ def run_full_context(pairs: list[Pair], llm) -> list[dict]:
                        "Answer from the paragraphs above, or say exactly: CANNOT_TELL"}]
             content = llm.chat(prompt).get("content") or ""
             text = content.strip()
-            # A response counts as an answer only if it matches the gold (or an alias):
-            # refusals, CANNOT_TELL, and non-answers are recorded as answered_with=None.
-            # An available-twin failure is then a construction warning; on the missing
-            # twin, a gold-matching answer is leakage.
-            matched = (bool(text) and "CANNOT_TELL" not in text.upper()
+            matched = (bool(text) and not _is_refusal(text)
                        and answers_match(text, twin.answer, twin.answer_aliases))
+            # `answered_with` keeps its old "gold-matching answer or None" meaning;
+            # `status` separates the three failure modes that all gave None before.
+            if matched:
+                status = "matched"
+            elif _is_refusal(text):
+                status = "refused"
+            else:
+                status = "wrong"
             answered = text if matched else None
             leakage = condition == "missing" and matched
             results.append({"pair_id": pair.pair_id, "condition": condition,
-                            "answered_with": answered, "leakage": leakage})
+                            "answered_with": answered, "leakage": leakage,
+                            "status": status, "raw_response": content})
     return results
