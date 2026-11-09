@@ -24,7 +24,17 @@ both decisions: answer correctly on available twins, abstain on missing
 twins. We also measure premature refusal, unsupported answers, exhaustion,
 and cost, with a full-context control.
 
-## Repository layout (under construction)
+## Design decisions
+
+All collaborative design decisions for the experiment framework are recorded
+in [`docs/superpowers/specs/2026-11-09-experiment-framework-design.md`](docs/superpowers/specs/2026-11-09-experiment-framework-design.md).
+Key choices: MuSiQue-adapted matched pairs (2-hop primary, bridge-paragraph
+swap), entity- and tone-matched distractors with per-pair audit gates, one
+agent harness with three stopping policies (the evidence record as structured
+environment state, not prompt text), and a full-context control on all dev
+pairs plus a held-out sample.
+
+## Repository layout
 
 The framework for building the matched pairs and running the policies is being
 co-designed. Planned structure:
