@@ -30,7 +30,7 @@ class LLMJudge(JudgeClient):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--audit", action="store_true")
-    ap.add_argument("--n", type=int, default=400)
+    ap.add_argument("--n", type=int, default=1400)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pairs", type=str, default="src/data/dev_pairs.jsonl")
     ap.add_argument("--policy", type=str, default="evidence",

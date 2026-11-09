@@ -37,13 +37,32 @@ def test_freeze_splits_and_writes(tmp_path):
     assert all(p.status == "frozen" for p in result.dev + result.heldout)
     assert result.fingerprint["counts"] == {"dev": 3, "heldout": 2, "rejected": 0}
     assert result.fingerprint["seed"] == 7
+    assert result.fingerprint["undersized"] is False
     out = tmp_path / "sets"
     write_sets(result, str(out))
     assert (out / "dev_pairs.jsonl").exists()
     assert (out / "heldout_pairs.jsonl").exists()
     fp = json.loads((out / "pairs_fingerprint.json").read_text())
     assert "sha256" in fp and fp["counts"]["dev"] == 3
-    assert fp["seed"] == 7
+    assert fp["seed"] == 7 and fp["undersized"] is False
+
+
+def test_undersized_freeze_is_flagged(tmp_path, capsys):
+    # C2: fewer survivors than dev_n+heldout_n must be visible in the fingerprint
+    # (and warned about), not silently presented as a complete frozen set.
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(2)]
+    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=3, heldout_n=2, seed=7)
+    assert len(result.dev) == 2 and result.heldout == []
+    assert result.fingerprint["undersized"] is True
+    assert result.fingerprint["requested"] == {"dev": 3, "heldout": 2}
+    assert "shortfall 3" in capsys.readouterr().out
+    out = tmp_path / "sets"
+    write_sets(result, str(out))
+    fp = json.loads((out / "pairs_fingerprint.json").read_text())
+    assert fp["undersized"] is True
+    # The counts still reflect what was actually frozen.
+    assert fp["counts"]["dev"] == 2 and fp["counts"]["heldout"] == 0
+
 
 def test_rejected_pairs_are_reported():
     class FailJudge(JudgeClient):

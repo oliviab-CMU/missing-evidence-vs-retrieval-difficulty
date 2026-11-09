@@ -66,10 +66,29 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
             heldout.append(p)
     lines = sorted([to_jsonl(p) for p in dev + heldout])
     digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
-    return FreezeResult(dev, heldout, rejected,
-                        {"sha256": digest,
-                         "counts": {"dev": len(dev), "heldout": len(heldout), "rejected": len(rejected)},
-                         "seed": seed})
+    requested = dev_n + heldout_n
+    obtained = len(dev) + len(heldout)
+    fingerprint = {
+        "sha256": digest,
+        "counts": {"dev": len(dev), "heldout": len(heldout), "rejected": len(rejected)},
+        "requested": {"dev": dev_n, "heldout": heldout_n},
+        "undersized": obtained < requested,
+        "seed": seed,
+    }
+    if fingerprint["undersized"]:
+        print(_undersized_warning(fingerprint))
+    return FreezeResult(dev, heldout, rejected, fingerprint)
+
+
+def _undersized_warning(fingerprint: dict) -> str:
+    counts = fingerprint["counts"]
+    requested = fingerprint["requested"]
+    obtained = counts["dev"] + counts["heldout"]
+    wanted = requested["dev"] + requested["heldout"]
+    return (f"WARNING: undersized pair set — requested {wanted} pairs "
+            f"(dev {requested['dev']} + heldout {requested['heldout']}), "
+            f"obtained {obtained} (dev {counts['dev']} + heldout {counts['heldout']}); "
+            f"shortfall {wanted - obtained}. Increase --n or relax gates.")
 
 def _rebuild(pair: Pair, cand: DistractorCandidate) -> Pair:
     """Swap in a different distractor, preserving ids. Reuses build_pair logic via twin surgery."""
@@ -95,5 +114,6 @@ def write_sets(result: FreezeResult, out_dir: str) -> None:
                 f.write(to_jsonl(p) + "\n")
     dump("dev_pairs.jsonl", result.dev)
     dump("heldout_pairs.jsonl", result.heldout)
+    # `undersized` travels in the fingerprint; audit_and_freeze already warned.
     (out / "pairs_fingerprint.json").write_text(
         json.dumps(result.fingerprint, indent=2), encoding="utf-8")
