@@ -101,7 +101,7 @@ class ToolRegistry:
             raise EpisodeEnd({"action": "abstain", "reason": _require_str(args, "reason")})
         if self.record is not None:
             if name == "note_relation":
-                # Coerce once at the boundary: relation ids are strings everywhere in
+                # Coerce once at the boundary: relation ids are ints everywhere in
                 # the record (render/snapshot/should_abstain sort them).
                 self.record.note_relation(_require_int(args, "relation_id"),
                                           _require_str(args, "description"))
