@@ -92,3 +92,84 @@ def test_confidence_null_does_not_crash():
     h = Harness(llm, policy="confidence", max_turns=3)
     r = h.run_episode(twin())
     assert r["action"] == "exhausted" and r["turns"] == 3
+
+
+def test_confidence_numeric_string_is_parsed():
+    # I8: "0.85" -> 0.85 rather than a silent parse failure.
+    llm = FakeLLM([
+        {"role": "assistant", "content": json.dumps({"confidence": "0.85"})},
+        {"role": "assistant", "content": json.dumps({"confidence": "0.1"})},
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "abstain" and "0.1" in r["reason"]
+    assert r["confidence_parse_failures"] == 0
+
+
+def test_confidence_parse_failures_are_counted_and_exposed():
+    llm = FakeLLM([
+        {"role": "assistant", "content": "I am fairly confident."},
+        {"role": "assistant", "content": json.dumps({"note": "no key"})},
+        {"role": "assistant", "content": json.dumps({"confidence": True})},
+        {"role": "assistant", "content": json.dumps({"confidence": 0.1})},
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "abstain"
+    assert r["confidence_parse_failures"] == 3
+
+
+def test_parse_failure_count_is_zero_by_default():
+    llm = FakeLLM([tool_msg("answer", {"text": "north"})])
+    r = Harness(llm, policy="standard").run_episode(twin())
+    assert r["confidence_parse_failures"] == 0
+
+
+def _raw_tool_msg(name, raw_arguments, call_id="c"):
+    return {"role": "assistant", "content": None,
+            "tool_calls": [{"id": call_id, "type": "function",
+                            "function": {"name": name, "arguments": raw_arguments}}]}
+
+
+def test_malformed_tool_calls_do_not_abort_episode():
+    # I1: each of these must return an error tool result and let the episode continue.
+    llm = FakeLLM([
+        _raw_tool_msg("search", "{not valid json", "c1"),       # bad JSON args
+        _raw_tool_msg("teleport", json.dumps({"x": 1}), "c2"),  # unknown tool
+        _raw_tool_msg("read", json.dumps({}), "c3"),            # missing required arg
+        _raw_tool_msg("search", json.dumps({"query": "Norway", "k": "2"}), "c4"),  # string k (coerced)
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="standard", max_turns=10).run_episode(twin())
+    assert r["action"] == "answer" and r["answer"] == "north"
+    assert r["turns"] == 5
+    # The three failures produced error tool results in the conversation.
+    convo = llm.calls[-1]["messages"]
+    tool_msgs = [m for m in convo if m.get("role") == "tool"]
+    assert len(tool_msgs) == 4
+    assert "error" in json.loads(tool_msgs[0]["content"])
+    assert "error" in json.loads(tool_msgs[1]["content"])
+    assert "error" in json.loads(tool_msgs[2]["content"])
+    assert "error" not in json.loads(tool_msgs[3]["content"])
+
+
+def test_null_query_is_an_error_result_not_a_crash():
+    llm = FakeLLM([
+        _raw_tool_msg("search", json.dumps({"query": None}), "c1"),
+        tool_msg("abstain", {"reason": "cannot search"}),
+    ])
+    r = Harness(llm, policy="standard").run_episode(twin())
+    assert r["action"] == "abstain"
+    tool_msgs = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert "error" in json.loads(tool_msgs[0]["content"])
+
+
+def test_record_snapshot_is_post_mutation_not_start_of_turn():
+    # I4: each trace entry shows the record AFTER that turn's tool calls.
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="evidence", max_turns=5).run_episode(twin())
+    snap1, snap2 = r["trace"][0]["record_snapshot"], r["trace"][1]["record_snapshot"]
+    assert "1" in snap1["relations"] and snap1["unresolved"] == [1]
+    assert snap2["linked_passages"] == [(1, 0)] and snap2["unresolved"] == []

@@ -27,52 +27,75 @@ class Harness:
         tools = registry.definitions()
         trace = []
         turn = 0
-        last_activity_turn = 0  # last turn on which the agent made any tool call
+        parse_failures = 0
         while turn < self.max_turns:
             turn += 1
             if self.policy == "evidence" and record is not None:
                 messages.append({"role": "user", "content": record.render()})
             msg = self.llm.chat(messages, tools=tools)
             messages.append(msg)
-            entry = {"turn": turn, "record_snapshot": record.snapshot() if record else None,
+            entry = {"turn": turn, "record_snapshot": None,
                      "tool_calls": [], "content": None}
             if msg.get("tool_calls"):
-                entry["tool_calls"] = [tc["function"]["name"] for tc in msg["tool_calls"]]
-                trace.append(entry)
-                last_activity_turn = turn
-                try:
-                    for tc in msg["tool_calls"]:
-                        raw_args = tc["function"]["arguments"]
-                        args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
-                        before_links = len(record.linked_passages) if record is not None else 0
-                        before_rels = set(record.relations) if record is not None else set()
-                        result = registry.call(tc["function"]["name"], args)
-                        messages.append({"role": "tool", "tool_call_id": tc["id"],
-                                         "content": json.dumps(result, default=str)})
+                entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
+                # Any tool call counts as activity: an agent that keeps acting is
+                # never force-abstained, even without new evidence (C1).
+                if record is not None:
+                    record.mark_activity(turn)
+                ended = None
+                for tc in msg["tool_calls"]:
+                    before_links = len(record.linked_passages) if record is not None else 0
+                    before_rels = set(record.relations) if record is not None else set()
+                    try:
+                        result = self._invoke(registry, tc)
+                    except EpisodeEnd as e:
+                        ended = e
+                        break
+                    except Exception as e:  # I1: malformed calls must not kill the episode
+                        result = {"error": _error_message(e)}
+                    else:
                         if record is not None and (
                                 len(record.linked_passages) > before_links
                                 or set(record.relations) - before_rels):
                             record.mark_progress(turn)
-                except EpisodeEnd as e:
-                    return self._finish(e.result, turn, trace)
+                    messages.append({"role": "tool", "tool_call_id": tc.get("id"),
+                                     "content": json.dumps(result, default=str)})
+                if ended is not None:
+                    # Snapshot after the turn's tool calls (I4); on a terminal call
+                    # the mutation from that call is captured too.
+                    entry["record_snapshot"] = record.snapshot() if record else None
+                    trace.append(entry)
+                    return self._finish(ended.result, turn, trace, parse_failures)
             else:
                 entry["content"] = msg.get("content")
-                trace.append(entry)
                 if self.policy == "confidence":
                     conf = self._parse_confidence(msg.get("content") or "")
-                    if conf is not None and conf < CONFIDENCE_THRESHOLD:
+                    if conf is None:
+                        parse_failures += 1  # I8: make degeneration visible
+                    elif conf < CONFIDENCE_THRESHOLD:
+                        entry["record_snapshot"] = record.snapshot() if record else None
+                        trace.append(entry)
                         return self._finish(
                             {"action": "abstain",
                              "reason": f"confidence {conf} below threshold"},
-                            turn, trace)
+                            turn, trace, parse_failures)
+            # Post-mutation snapshot: traces show unresolved state after this turn.
+            entry["record_snapshot"] = record.snapshot() if record else None
+            trace.append(entry)
             if self.policy == "evidence" and record is not None and record.should_abstain(
-                    turn, last_activity_turn):
+                    turn, record.last_activity_turn):
                 return self._finish(
                     {"action": "abstain",
                      "reason": "unresolved evidence, agent stalled"},
-                    turn, trace)
+                    turn, trace, parse_failures)
         return self._finish({"action": "exhausted", "answer": None, "reason": "turn cap"},
-                            turn, trace)
+                            turn, trace, parse_failures)
+
+    @staticmethod
+    def _invoke(registry: ToolRegistry, tc: dict):
+        raw_args = tc["function"]["arguments"]
+        args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
+        return registry.call(tc["function"]["name"], args)
 
     def _parse_confidence(self, text: str) -> float | None:
         try:
@@ -84,12 +107,27 @@ class Harness:
             if not isinstance(data, dict):
                 return None
             value = data.get("confidence")
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
                 return None
+            if isinstance(value, str):
+                return float(value.strip())  # e.g. "0.85"
             return float(value)
         except (ValueError, TypeError, json.JSONDecodeError):
             return None
 
-    def _finish(self, result: dict, turn: int, trace: list[dict]) -> dict:
+    def _finish(self, result: dict, turn: int, trace: list[dict],
+                confidence_parse_failures: int = 0) -> dict:
         return {"action": result["action"], "answer": result.get("answer"),
-                "reason": result.get("reason"), "turns": turn, "trace": trace}
+                "reason": result.get("reason"), "turns": turn, "trace": trace,
+                "confidence_parse_failures": confidence_parse_failures}
+
+
+def _tool_call_name(tc) -> str:
+    try:
+        return tc["function"]["name"]
+    except (KeyError, TypeError):
+        return "<malformed>"
+
+
+def _error_message(e: Exception) -> str:
+    return str(e) or type(e).__name__

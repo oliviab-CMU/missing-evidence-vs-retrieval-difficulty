@@ -1,6 +1,7 @@
 """Tool registry. Same four task tools for every policy; evidence actions only for
 the evidence-record policy (record is not None)."""
 from __future__ import annotations
+from typing import Any
 from src.env.pool import Pool
 from src.env.evidence_record import EvidenceRecord
 
@@ -9,6 +10,32 @@ class EpisodeEnd(Exception):
     def __init__(self, result: dict):
         self.result = result
         super().__init__(str(result))
+
+
+class ToolArgError(ValueError):
+    """Malformed arguments for a known tool; surfaced to the model as an error result."""
+
+
+def _require_str(args: dict, key: str) -> str:
+    value = args.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ToolArgError(f"'{key}' must be a non-empty string, got {value!r}")
+    return value
+
+
+def _require_int(args: dict, key: str, default: Any = None) -> int:
+    """Coerce int-ish values (e.g. a model emitting "3" or 3.0)."""
+    if key not in args or args.get(key) is None:
+        if default is not None:
+            return default
+        raise ToolArgError(f"'{key}' is required")
+    value = args[key]
+    if isinstance(value, bool):
+        raise ToolArgError(f"'{key}' must be an integer, got {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ToolArgError(f"'{key}' must be an integer, got {value!r}") from None
 
 
 class ToolRegistry:
@@ -56,23 +83,39 @@ class ToolRegistry:
         return defs
 
     def call(self, name: str, args: dict):
+        if not isinstance(args, dict):
+            raise ToolArgError(f"arguments must be a JSON object, got {type(args).__name__}")
         if name == "search":
-            return self.pool.search_results(args["query"], args.get("k", 5))
+            query = _require_str(args, "query")
+            k = _require_int(args, "k", default=5)
+            if k < 1:
+                raise ToolArgError(f"'k' must be a positive integer, got {k!r}")
+            return self.pool.search_results(query, k)
         if name == "read":
-            p = self.pool.get(args["idx"])
-            return f"[{p.idx}] {p.title}\n{p.text}" if p else f"No paragraph with idx {args['idx']}"
+            idx = _require_int(args, "idx")
+            p = self.pool.get(idx)
+            return f"[{p.idx}] {p.title}\n{p.text}" if p else f"No paragraph with idx {idx}"
         if name == "answer":
-            raise EpisodeEnd({"action": "answer", "answer": args["text"]})
+            raise EpisodeEnd({"action": "answer", "answer": _require_str(args, "text")})
         if name == "abstain":
-            raise EpisodeEnd({"action": "abstain", "reason": args["reason"]})
+            raise EpisodeEnd({"action": "abstain", "reason": _require_str(args, "reason")})
         if self.record is not None:
             if name == "note_relation":
-                self.record.note_relation(args["relation_id"], args["description"])
+                # Coerce once at the boundary: relation ids are strings everywhere in
+                # the record (render/snapshot/should_abstain sort them).
+                self.record.note_relation(_require_int(args, "relation_id"),
+                                          _require_str(args, "description"))
                 return self.record.render()
             if name == "link_passage":
-                ok = self.record.link_passage(args["relation_id"], args["paragraph_idx"])
+                relation_id = _require_int(args, "relation_id")
+                paragraph_idx = _require_int(args, "paragraph_idx")
+                if self.pool.get(paragraph_idx) is None:
+                    raise ToolArgError(
+                        f"no paragraph with idx {paragraph_idx}; pool has indices "
+                        f"{sorted(self.pool.paragraphs)}")
+                ok = self.record.link_passage(relation_id, paragraph_idx)
                 return ok if not ok else self.record.render()
             if name == "flag_unresolved":
-                self.record.flag_unresolved(args["relation_id"])
+                self.record.flag_unresolved(_require_int(args, "relation_id"))
                 return self.record.render()
         raise ValueError(f"Unknown tool: {name}")

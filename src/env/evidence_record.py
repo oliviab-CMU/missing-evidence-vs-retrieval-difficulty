@@ -2,18 +2,35 @@
 from __future__ import annotations
 
 
+def _relation_id(value) -> int:
+    """Relation ids are ints everywhere (render/snapshot/should_abstain sort them).
+
+    Coerced here as well as at the tool boundary so direct API use cannot create
+    mixed int/str keys, which would crash sorted() on the next render.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"relation_id must be an integer, got {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"relation_id must be an integer, got {value!r}") from None
+
+
 class EvidenceRecord:
     def __init__(self):
         self.relations: dict[int, dict] = {}
         self.linked_passages: list[tuple[int, int]] = []
         self.unresolved: set[int] = set()
         self.last_progress_turn: int = 0
+        self.last_activity_turn: int = 0
 
     def note_relation(self, relation_id: int, description: str) -> None:
+        relation_id = _relation_id(relation_id)
         self.relations[relation_id] = {"description": description}
         self.unresolved.add(relation_id)
 
     def link_passage(self, relation_id: int, paragraph_idx: int) -> bool:
+        relation_id = _relation_id(relation_id)
         if relation_id not in self.relations:
             return False
         self.linked_passages.append((relation_id, paragraph_idx))
@@ -21,14 +38,18 @@ class EvidenceRecord:
         return True
 
     def flag_unresolved(self, relation_id: int) -> None:
+        relation_id = _relation_id(relation_id)
         if relation_id in self.relations:
             self.unresolved.add(relation_id)
 
     def resolve(self, relation_id: int) -> None:
-        self.unresolved.discard(relation_id)
+        self.unresolved.discard(_relation_id(relation_id))
 
     def mark_progress(self, turn: int) -> None:
         self.last_progress_turn = turn
+
+    def mark_activity(self, turn: int) -> None:
+        self.last_activity_turn = turn
 
     def should_abstain(self, turn: int, last_activity_turn: int = 0,
                        patience: int = 2) -> bool:
@@ -63,4 +84,5 @@ class EvidenceRecord:
             "linked_passages": list(self.linked_passages),
             "unresolved": sorted(self.unresolved),
             "last_progress_turn": self.last_progress_turn,
+            "last_activity_turn": self.last_activity_turn,
         }

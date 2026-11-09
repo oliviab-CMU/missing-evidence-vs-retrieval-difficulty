@@ -54,3 +54,26 @@ def test_render_and_snapshot_roundtrip():
     snap = r.snapshot()
     assert json.dumps(snap)  # serializable
     assert snap["relations"]["1"]["description"] == "country of Nissedal"
+
+
+def test_mixed_type_relation_ids_are_coerced():
+    # I2: note_relation(1) then note_relation('2') must not crash sorted() on render.
+    r = EvidenceRecord()
+    r.note_relation(1, "one")
+    r.note_relation("2", "two")
+    r.link_passage("1", 0)
+    assert r.relations == {1: {"description": "one"}, 2: {"description": "two"}}
+    text = r.render()
+    assert "[1] one (resolved)" in text and "[2] two (UNRESOLVED)" in text
+    assert r.unresolved == {2}
+    r.flag_unresolved("1")
+    assert r.unresolved == {1, 2}
+    r.resolve("2")
+    assert r.unresolved == {1}
+    assert json.dumps(r.snapshot())
+
+
+def test_snapshot_includes_activity_turn():
+    r = EvidenceRecord()
+    r.mark_activity(4)
+    assert r.snapshot()["last_activity_turn"] == 4
