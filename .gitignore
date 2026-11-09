@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[codd]
+.venv/
+venv/
+.env
+
+# Experiment outputs
+results/
+runs/
+logs/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db

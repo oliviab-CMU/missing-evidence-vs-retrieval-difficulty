@@ -1,0 +1,51 @@
+# Missing Evidence vs. Difficult Retrieval
+
+CMU 11-768 research project (Olivia Brown & Juliana Bermudez, Fall 2026).
+
+**Question:** Can search agents tell missing evidence from difficult retrieval?
+
+**Hypothesis:** An explicit evidence record helps agents stop when evidence is
+missing and persist when retrieval is difficult.
+
+## Project documents
+
+- `presentation.pptx` — proposal presentation (Nov 5, 2026)
+- `research_proposal_missing_evidence_v2.pdf` — large scoping document
+- `research_proposal_evidence_sensitive_stopping.pdf` — scoped-down proposal
+
+## Experiment in one paragraph
+
+We build matched question pairs that differ in exactly one way: in the
+*available twin* the bridge passage needed to answer is present in the pool;
+in the *missing twin* it is replaced by a distractor. A standard agent, a
+confidence-based stopping agent, and an evidence-record agent (each with
+search / read / answer / abstain tools) run over both twins. Success requires
+both decisions: answer correctly on available twins, abstain on missing
+twins. We also measure premature refusal, unsupported answers, exhaustion,
+and cost, with a full-context control.
+
+## Repository layout (under construction)
+
+The framework for building the matched pairs and running the policies is being
+co-designed. Planned structure:
+
+```
+src/
+  pairs/          # matched question-pair construction (available / missing twins)
+  agents/         # the three policies: standard, confidence-based, evidence-record
+  env/            # tools: search, read, answer, abstain
+  eval/           # metrics, paired confidence intervals, full-context control
+  data/           # pilot + held-out pair sets (frozen after data decision)
+docs/
+  superpowers/specs/   # design docs as they are written
+```
+
+## Timeline
+
+| Date | Milestone |
+|------|-----------|
+| Nov 8 | Pilot |
+| Nov 12 | Data decision |
+| Nov 19 | Freeze |
+| Nov 20–23 | Evaluate |
+| Nov 24–30 | Analyze, write, prepare poster |
