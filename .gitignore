@@ -14,3 +14,6 @@ logs/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Implementation plans stay local (not shared to GitHub)
+docs/superpowers/plans/
