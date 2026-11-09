@@ -1,0 +1,89 @@
+"""CLI entry points: audit/freeze pipeline, episode runs, full-context control."""
+from __future__ import annotations
+import argparse, json
+from pathlib import Path
+from src.pairs.schema import from_jsonl
+from src.pairs.load_musique import load_examples, filter_2hop
+from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets
+from src.pairs.audit import JudgeClient
+from src.agents.llm import LLMConfig, LLMClient
+from src.agents.harness import Harness
+from src.eval.metrics import classify_episode
+from src.eval.report import aggregate
+from src.eval.full_context import run_full_context
+
+def load_pairs(path: str):
+    lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
+    return [from_jsonl(l) for l in lines if l]
+
+class LLMJudge(JudgeClient):
+    def __init__(self, client: LLMClient):
+        self.client = client
+    def complete(self, system: str, user: str) -> str:
+        resp = self.client.client.chat.completions.create(
+            model=self.client.cfg.model,
+            messages=[{"role": "system", "content": system},
+                      {"role": "user", "content": user}],
+            response_format={"type": "json_object"})
+        return resp.choices[0].message.content
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--audit", action="store_true")
+    ap.add_argument("--n", type=int, default=400)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pairs", type=str, default="src/data/dev_pairs.jsonl")
+    ap.add_argument("--policy", type=str, default="evidence",
+                    choices=["standard", "confidence", "evidence"])
+    ap.add_argument("--model-config", type=str, default="SAIL")
+    ap.add_argument("--split", type=str, default="dev")
+    ap.add_argument("--full-context", action="store_true")
+    ap.add_argument("--out", type=str, default=None)
+    args = ap.parse_args()
+
+    cfg = LLMConfig.from_env(args.model_config)
+    client = LLMClient(cfg)
+
+    if args.audit:
+        examples = filter_2hop(load_examples())
+        cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
+        result = audit_and_freeze(cands, LLMJudge(client), dev_n=100,
+                                  heldout_n=250, seed=args.seed)
+        write_sets(result, "src/data")
+        # Persist rejected pairs so gate failures are reported, not silently dropped.
+        Path("src/data/rejected_pairs.json").write_text(
+            json.dumps(result.rejected, indent=2), encoding="utf-8")
+        print(json.dumps(result.fingerprint))
+        return
+
+    if not Path("src/data/pairs_fingerprint.json").exists():
+        raise SystemExit("pairs_fingerprint.json missing — run --audit first (spec: no episodes before audit)")
+    pairs = load_pairs(args.pairs)
+    out_path = Path(args.out or f"results/{args.split}_{args.policy}.jsonl")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if args.full_context:
+        fc = run_full_context(pairs, client)
+        with open(out_path, "w", encoding="utf-8") as f:
+            for r in fc:
+                f.write(json.dumps(r, default=str) + "\n")
+        print(f"wrote {len(fc)} full-context results to {out_path}")
+        return
+
+    outcomes = []
+    with open(out_path, "w", encoding="utf-8") as f:
+        for pair in pairs:
+            harness = Harness(client, policy=args.policy)
+            for condition in ("available", "missing"):
+                twin = pair.available if condition == "available" else pair.missing
+                result = harness.run_episode(twin)
+                f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
+                                    "policy": args.policy, "result": result}, default=str) + "\n")
+                outcomes.append(classify_episode(pair, condition, result))
+    summary = aggregate(outcomes, pairs)
+    sp = out_path.with_name(f"summary_{args.split}_{args.policy}.json")
+    sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps(summary["paired_ci"]))
+
+if __name__ == "__main__":
+    main()
