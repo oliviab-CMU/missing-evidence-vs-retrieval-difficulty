@@ -30,8 +30,17 @@ class EvidenceRecord:
     def mark_progress(self, turn: int) -> None:
         self.last_progress_turn = turn
 
-    def should_abstain(self, turn: int, patience: int = 2) -> bool:
-        return (turn - self.last_progress_turn) >= patience and bool(self.unresolved)
+    def should_abstain(self, turn: int, last_activity_turn: int = 0,
+                       patience: int = 2) -> bool:
+        """Force-abstain only when unresolved relations remain AND the agent has
+        stalled: no tool calls for `patience` consecutive turns.
+
+        Patience is activity-based, not progress-based: an agent that keeps acting
+        (even without finding new evidence) runs to the turn cap and is scored
+        `exhausted`. "No progress" means the agent stopped acting, not that it is
+        still searching for difficult-but-present evidence.
+        """
+        return (turn - last_activity_turn) >= patience and bool(self.unresolved)
 
     def render(self) -> str:
         lines = ["EVIDENCE RECORD"]

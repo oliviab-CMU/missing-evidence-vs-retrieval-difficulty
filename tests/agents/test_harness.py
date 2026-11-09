@@ -43,18 +43,33 @@ def test_turn_cap_exhausts():
     r = h.run_episode(twin())
     assert r["action"] == "exhausted" and r["turns"] == 3
 
-def test_evidence_policy_has_record_tools_and_forced_abstain():
-    # note_relation -> flag_unresolved -> stale turns trigger harness-forced abstention
+def test_evidence_policy_forced_abstain_after_stall():
+    # Establish an unresolved relation, then stop calling tools: two consecutive
+    # tool-free turns mean the agent has stalled, so the harness forces abstention.
     llm = FakeLLM([
         tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
         tool_msg("flag_unresolved", {"relation_id": 1}),
-        tool_msg("search", {"query": "norway named"}),
-        tool_msg("search", {"query": "norway named"}),
+        {"role": "assistant", "content": "thinking, no tool"},
+        {"role": "assistant", "content": "still thinking, no tool"},
     ])
     h = Harness(llm, policy="evidence", max_turns=15)
     r = h.run_episode(twin())
     assert r["action"] == "abstain"
     assert any("relation" in json.dumps(t) for t in r["trace"])
+
+
+def test_evidence_policy_active_searching_never_force_abstains():
+    # Regression for C1: an agent that keeps calling tools with an unresolved
+    # relation must NOT be force-abstained; it runs to the turn cap (exhausted).
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
+        tool_msg("flag_unresolved", {"relation_id": 1}),
+    ] + [tool_msg("search", {"query": "norway named"})] * 10)
+    h = Harness(llm, policy="evidence", max_turns=4)
+    r = h.run_episode(twin())
+    assert r["action"] == "exhausted"
+    assert r["turns"] == 4
+
 
 def test_confidence_policy_low_confidence_abstains():
     llm = FakeLLM([

@@ -27,6 +27,7 @@ class Harness:
         tools = registry.definitions()
         trace = []
         turn = 0
+        last_activity_turn = 0  # last turn on which the agent made any tool call
         while turn < self.max_turns:
             turn += 1
             if self.policy == "evidence" and record is not None:
@@ -38,6 +39,7 @@ class Harness:
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [tc["function"]["name"] for tc in msg["tool_calls"]]
                 trace.append(entry)
+                last_activity_turn = turn
                 try:
                     for tc in msg["tool_calls"]:
                         raw_args = tc["function"]["arguments"]
@@ -63,10 +65,11 @@ class Harness:
                             {"action": "abstain",
                              "reason": f"confidence {conf} below threshold"},
                             turn, trace)
-            if self.policy == "evidence" and record is not None and record.should_abstain(turn):
+            if self.policy == "evidence" and record is not None and record.should_abstain(
+                    turn, last_activity_turn):
                 return self._finish(
                     {"action": "abstain",
-                     "reason": "unresolved evidence, no progress"},
+                     "reason": "unresolved evidence, agent stalled"},
                     turn, trace)
         return self._finish({"action": "exhausted", "answer": None, "reason": "turn cap"},
                             turn, trace)
