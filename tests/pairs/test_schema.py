@@ -1,5 +1,5 @@
 from src.pairs.schema import (
-    Paragraph, DecompositionStep, Twin, Pair, to_jsonl, from_jsonl,
+    SCHEMA_VERSION, Paragraph, DecompositionStep, Twin, Pair, to_jsonl, from_jsonl,
 )
 
 def make_pair():
@@ -47,3 +47,32 @@ def test_missing_twin_tracks_removal():
     assert p.missing.removed_paragraph_idx == 1
     assert p.missing.distractor is not None
     assert p.available.distractor is None
+
+
+def test_schema_version_roundtrip():
+    # L1: the version ships with every serialized Pair and survives a round-trip.
+    p = make_pair()
+    assert p.schema_version == SCHEMA_VERSION
+    import json
+    assert json.loads(to_jsonl(p))["schema_version"] == SCHEMA_VERSION
+    restored = from_jsonl(to_jsonl(p))
+    assert restored.schema_version == SCHEMA_VERSION
+    assert restored == p
+
+
+def test_unknown_schema_version_warns():
+    import json, warnings
+    d = json.loads(to_jsonl(make_pair()))
+    d["schema_version"] = "999"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        restored = from_jsonl(json.dumps(d))
+    assert restored.schema_version == "999"
+    assert any("schema_version" in str(w.message) for w in caught)
+
+
+def test_legacy_record_without_schema_version_defaults():
+    import json
+    d = json.loads(to_jsonl(make_pair()))
+    del d["schema_version"]
+    assert from_jsonl(json.dumps(d)).schema_version == SCHEMA_VERSION

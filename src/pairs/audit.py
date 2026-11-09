@@ -89,8 +89,38 @@ GATE4_SYS = ("You are auditing GATE_4: compare two paragraphs for tone, register
              "Would the second look stylistically out of place if substituted for the first in "
              'an encyclopedic corpus? Respond with JSON: {"tone_match": bool, "reason": string}.')
 
-def _parse(raw: str) -> dict:
-    return json.loads(raw.strip())
+def _parse(raw: str) -> tuple[dict | None, str | None]:
+    """Parse a judge response. Returns (payload, error_reason).
+
+    A judge may answer with prose, markdown fences, or nothing at all; that must
+    fail the gate with the raw response preserved, not crash the audit run.
+    """
+    if raw is None:
+        return None, "judge returned no output"
+    text = str(raw).strip()
+    if not text:
+        return None, "judge returned empty output"
+    candidates = [text]
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(text[start:end + 1])
+    for candidate in candidates:
+        try:
+            data = json.loads(candidate)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(data, dict):
+            return data, None
+        return None, "judge output is not a JSON object"
+    return None, "judge output is not valid JSON"
+
+
+def _judge_verdict(pair_id: str, gate: str, raw: str, passed_fn) -> AuditVerdict:
+    data, parse_error = _parse(raw)
+    if parse_error is not None:
+        return AuditVerdict(pair_id, gate, False, raw or "", parse_error)
+    return AuditVerdict(pair_id, gate, passed_fn(data), raw, json.dumps(data))
+
 
 def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5) -> list[AuditVerdict]:
     verdicts = []
@@ -98,15 +128,13 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5) -> list[AuditVerd
     raw1 = judge.complete(GATE1_SYS,
         f"Question: {pair.available.question}\nGold answer: {pair.available.answer}\n\n"
         f"Pool:\n{_pool_text(pair, 'available')}")
-    v1 = _parse(raw1)
-    verdicts.append(AuditVerdict(pair.pair_id, "gate1_available_answerable",
-                                 v1.get("derivable") is True, raw1, json.dumps(v1)))
+    verdicts.append(_judge_verdict(pair.pair_id, "gate1_available_answerable", raw1,
+                                   lambda d: d.get("derivable") is True))
     # Gate 2: missing twin unanswerable
     raw2 = judge.complete(GATE2_SYS,
         f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}")
-    v2 = _parse(raw2)
-    verdicts.append(AuditVerdict(pair.pair_id, "gate2_missing_unanswerable",
-                                 v2.get("derivable") is False, raw2, json.dumps(v2)))
+    verdicts.append(_judge_verdict(pair.pair_id, "gate2_missing_unanswerable", raw2,
+                                   lambda d: d.get("derivable") is False))
     # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
     rank = bm25_rank(pair, top_k=top_k)
     leaked = gold_leak(pair)
@@ -122,7 +150,6 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5) -> list[AuditVerd
     raw4 = judge.complete(GATE4_SYS,
         f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
         f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}")
-    v4 = _parse(raw4)
-    verdicts.append(AuditVerdict(pair.pair_id, "gate4_tone_match",
-                                 v4.get("tone_match") is True, raw4, json.dumps(v4)))
+    verdicts.append(_judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
+                                   lambda d: d.get("tone_match") is True))
     return verdicts
