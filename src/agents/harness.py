@@ -33,18 +33,23 @@ class Harness:
                 messages.append({"role": "user", "content": record.render()})
             msg = self.llm.chat(messages, tools=tools)
             messages.append(msg)
-            entry = {"turn": turn, "record_snapshot": record.snapshot() if record else None}
+            entry = {"turn": turn, "record_snapshot": record.snapshot() if record else None,
+                     "tool_calls": [], "content": None}
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [tc["function"]["name"] for tc in msg["tool_calls"]]
                 trace.append(entry)
                 try:
                     for tc in msg["tool_calls"]:
-                        args = json.loads(tc["function"]["arguments"] or "{}")
+                        raw_args = tc["function"]["arguments"]
+                        args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
+                        before_links = len(record.linked_passages) if record is not None else 0
+                        before_rels = set(record.relations) if record is not None else set()
                         result = registry.call(tc["function"]["name"], args)
                         messages.append({"role": "tool", "tool_call_id": tc["id"],
                                          "content": json.dumps(result, default=str)})
-                        if record is not None and tc["function"]["name"] in (
-                                "note_relation", "link_passage"):
+                        if record is not None and (
+                                len(record.linked_passages) > before_links
+                                or set(record.relations) - before_rels):
                             record.mark_progress(turn)
                 except EpisodeEnd as e:
                     return self._finish(e.result, turn, trace)
@@ -72,8 +77,14 @@ class Harness:
             end = text.rfind("}")
             if start == -1 or end == -1:
                 return None
-            return float(json.loads(text[start:end + 1]).get("confidence"))
-        except (ValueError, json.JSONDecodeError):
+            data = json.loads(text[start:end + 1])
+            if not isinstance(data, dict):
+                return None
+            value = data.get("confidence")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            return float(value)
+        except (ValueError, TypeError, json.JSONDecodeError):
             return None
 
     def _finish(self, result: dict, turn: int, trace: list[dict]) -> dict:

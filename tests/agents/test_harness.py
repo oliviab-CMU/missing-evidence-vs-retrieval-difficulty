@@ -65,3 +65,15 @@ def test_confidence_policy_low_confidence_abstains():
     h = Harness(llm, policy="confidence", max_turns=15)
     r = h.run_episode(twin())
     assert r["action"] == "abstain"
+
+def test_confidence_missing_key_does_not_crash():
+    llm = FakeLLM([{"role": "assistant", "content": json.dumps({"note": "thinking"})}] * 3)
+    h = Harness(llm, policy="confidence", max_turns=3)
+    r = h.run_episode(twin())
+    assert r["action"] == "exhausted" and r["turns"] == 3
+
+def test_confidence_null_does_not_crash():
+    llm = FakeLLM([{"role": "assistant", "content": json.dumps({"confidence": None})}] * 3)
+    h = Harness(llm, policy="confidence", max_turns=3)
+    r = h.run_episode(twin())
+    assert r["action"] == "exhausted" and r["turns"] == 3
