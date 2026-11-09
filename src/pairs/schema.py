@@ -1,7 +1,7 @@
 """Dataclasses for matched question pairs and JSONL (de)serialization."""
 from __future__ import annotations
 import json
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, asdict
 from typing import Literal, Optional
 
 @dataclass
@@ -44,12 +44,11 @@ def to_jsonl(obj) -> str:
 def from_jsonl(line: str):
     d = json.loads(line)
     paras = lambda lst: [Paragraph(**p) for p in lst]
-    decomp = [DecompositionStep(**s) for s in d["available"]["decomposition"]]
     def twin(t):
         t = dict(t)
         t["paragraphs"] = paras(t["paragraphs"])
         t["distractor"] = Paragraph(**t["distractor"]) if t["distractor"] else None
-        t["decomposition"] = decomp
+        t["decomposition"] = [DecompositionStep(**s) for s in t["decomposition"]]
         return Twin(**t)
     return Pair(
         pair_id=d["pair_id"], musique_id=d["musique_id"],

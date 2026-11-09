@@ -1,4 +1,3 @@
-import json
 from src.pairs.schema import (
     Paragraph, DecompositionStep, Twin, Pair, to_jsonl, from_jsonl,
 )
@@ -25,10 +24,23 @@ def test_jsonl_roundtrip():
     restored = from_jsonl(to_jsonl(p))
     assert restored == p
 
+def test_jsonl_roundtrip_preserves_per_twin_decomposition():
+    p = make_pair()
+    p.missing.decomposition = [
+        DecompositionStep(id=1, question="Nissedal >> country", answer="Norway", paragraph_support_idx=0),
+        DecompositionStep(id=2, question="The #1 was named for whom?", answer="north", paragraph_support_idx=1),
+        DecompositionStep(id=3, question="Nissedal >> region", answer="Vestland", paragraph_support_idx=0),
+    ]
+    restored = from_jsonl(to_jsonl(p))
+    assert restored == p
+    assert restored.available.decomposition is not restored.missing.decomposition
+
 def test_twins_same_question_and_pool_size():
     p = make_pair()
     assert p.available.question == p.missing.question
     assert len(p.available.paragraphs) == len(p.missing.paragraphs)
+    diffs = [i for i, (a, b) in enumerate(zip(p.available.paragraphs, p.missing.paragraphs)) if a != b]
+    assert diffs == [p.missing.removed_paragraph_idx]
 
 def test_missing_twin_tracks_removal():
     p = make_pair()
