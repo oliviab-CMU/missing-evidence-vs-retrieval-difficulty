@@ -1,11 +1,13 @@
 import json
 from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep
-from src.pairs.audit import audit_pair, bm25_rank, JudgeClient
+from src.pairs.audit import audit_pair, bm25_rank, bridge_question, gold_leak, JudgeClient
 
-def make_pair(distractor_text="Norway has long winters."):
+def make_pair(distractor_text="Norway has long winters.",
+              distractor_title="Norway", distractor_idx=1):
     avail_para = Paragraph(idx=0, title="Nissedal", text="Nissedal is a valley in Norway.", is_supporting=True)
     bridge = Paragraph(idx=1, title="Norway", text="Norway is named after the north.", is_supporting=True)
-    distractor = Paragraph(idx=1, title="Norway", text=distractor_text, is_supporting=False)
+    distractor = Paragraph(idx=distractor_idx, title=distractor_title, text=distractor_text,
+                           is_supporting=False)
     decomp = [
         DecompositionStep(id=1, question="Nissedal >> country", answer="Norway", paragraph_support_idx=0),
         DecompositionStep(id=2, question="The #1 was named for whom?", answer="north", paragraph_support_idx=1),
@@ -15,8 +17,8 @@ def make_pair(distractor_text="Norway has long winters."):
                      paragraphs=[avail_para, bridge], removed_paragraph_idx=None, distractor=None,
                      decomposition=decomp)
     missing = Twin(condition="missing", question=q, answer="north", answer_aliases=["North"],
-                   paragraphs=[avail_para, distractor], removed_paragraph_idx=1, distractor=distractor,
-                   decomposition=decomp)
+                   paragraphs=[avail_para, distractor], removed_paragraph_idx=1,
+                   distractor=distractor, decomposition=decomp)
     return Pair(pair_id="p001", musique_id="2hop__x", available=available, missing=missing,
                 split="dev", status="candidate")
 
@@ -32,6 +34,55 @@ class FakeJudge(JudgeClient):
 
 def test_bm25_rank_finds_distractor():
     assert bm25_rank(make_pair(), top_k=5) < 5
+
+def test_bridge_question_is_bridge_step():
+    assert bridge_question(make_pair()) == "The #1 was named for whom?"
+
+def test_gate3_ranks_against_bridge_query_not_full_question():
+    # Distractor matches the BRIDGE query ("named for whom") but not the full
+    # multi-hop question. It must pass gate3 on the bridge query.
+    pair = make_pair(distractor_text="Historians ask who the region was named for.")
+    rank = bm25_rank(pair)
+    assert rank is not None and rank < 5
+    verdicts = audit_pair(pair, FakeJudge())
+    gate3 = [v for v in verdicts if v.gate == "gate3_distractor_retrievable"][0]
+    assert gate3.passed is True
+    assert "bm25_rank=" in gate3.reason and "top_k=5" in gate3.reason
+
+def test_gate3_uses_top_k_parameter():
+    pair = make_pair(distractor_text="Historians ask who the region was named for.")
+    passed_tight = [v for v in audit_pair(pair, FakeJudge(), top_k=1)
+                    if v.gate == "gate3_distractor_retrievable"][0]
+    assert passed_tight.reason.endswith("top_k=1")
+    assert passed_tight.passed == (bm25_rank(pair) < 1)
+
+def test_gate3_rank_uses_identity_not_idx():
+    # Distractor idx (7) is not its list position (1). Identity matching must find it.
+    pair = make_pair(distractor_idx=7)
+    assert bm25_rank(pair) is not None
+
+def test_gate3_rejects_gold_leak_in_distractor():
+    pair = make_pair(distractor_text="Nothing here about the NORTHERN regions.")
+    assert gold_leak(pair) == "north"
+    gate3 = [v for v in audit_pair(pair, FakeJudge())
+             if v.gate == "gate3_distractor_retrievable"][0]
+    assert gate3.passed is False
+    assert "gold_leak" in gate3.reason
+
+def test_gate3_rejects_gold_leak_in_distractor_title():
+    pair = make_pair(distractor_title="North", distractor_text="Unrelated winters.")
+    gate3 = [v for v in audit_pair(pair, FakeJudge())
+             if v.gate == "gate3_distractor_retrievable"][0]
+    assert gate3.passed is False and "gold_leak" in gate3.reason
+
+def test_gold_leak_checks_aliases_case_insensitively():
+    pair = make_pair(distractor_text="the region is NORTHern")
+    pair.missing.answer = "south"
+    pair.missing.answer_aliases = ["North", "N"]
+    assert gold_leak(pair) == "North"
+
+def test_gate3_no_leak_for_clean_distractor():
+    assert gold_leak(make_pair()) is None
 
 def test_all_gates_pass_with_good_pair():
     verdicts = audit_pair(make_pair(), FakeJudge())
@@ -50,3 +101,4 @@ def test_gate2_failure_when_judge_derives_answer():
     verdicts = audit_pair(make_pair(), LeakyJudge())
     gate2 = [v for v in verdicts if v.gate == "gate2_missing_unanswerable"][0]
     assert gate2.passed is False
+

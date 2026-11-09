@@ -1,6 +1,6 @@
 """Audit gates 1-4 from spec §5; judge prompts; BM25 retrievability check."""
 from __future__ import annotations
-import json
+import json, re
 from dataclasses import dataclass
 from rank_bm25 import BM25Okapi
 from src.pairs.schema import Pair
@@ -22,14 +22,62 @@ def _pool_text(pair: Pair, condition: str) -> str:
     twin = pair.available if condition == "available" else pair.missing
     return "\n\n".join(f"[{p.idx}] {p.title}\n{p.text}" for p in twin.paragraphs)
 
-def bm25_rank(pair: Pair, top_k: int = 5) -> int:
-    """0-based rank of the distractor paragraph for the question over the missing pool."""
+def bridge_question(pair: Pair) -> str:
+    """The decomposition sub-question answered by the removed (bridge) paragraph.
+
+    The manipulation premise is that the distractor must be tempting for the
+    *bridge query*, not for the full multi-hop question. Identify the bridge step
+    by its support paragraph, falling back to the final step for 2-hop data.
+    """
+    removed = pair.missing.removed_paragraph_idx
+    for step in pair.missing.decomposition:
+        if step.paragraph_support_idx == removed:
+            return step.question
+    return pair.missing.decomposition[-1].question
+
+def _find_rank_by_identity(order: list[int], pool: list, target) -> int | None:
+    """Rank of `target` in a score-sorted position list, matched by paragraph
+    identity (title+text). paragraph idx is NOT its list position."""
+    if target is None:
+        return None
+    for rank, pos in enumerate(order):
+        p = pool[pos]
+        if p.title == target.title and p.text == target.text:
+            return rank
+    return None
+
+def bm25_rank(pair: Pair, top_k: int = 5) -> int | None:
+    """0-based rank of the distractor for the BRIDGE sub-question over the missing
+    pool, or None if the distractor does not appear in the pool. `top_k` is the
+    acceptance threshold used by gate3 (the ranking itself is full-pool)."""
     pool = pair.missing.paragraphs
     tokenized = [p.title.lower().split() + p.text.lower().split() for p in pool]
     bm25 = BM25Okapi(tokenized)
-    scores = bm25.get_scores(pair.missing.question.lower().split())
+    scores = bm25.get_scores(bridge_question(pair).lower().split())
     order = sorted(range(len(pool)), key=lambda i: -scores[i])
-    return order.index(pair.missing.distractor.idx)
+    return _find_rank_by_identity(order, pool, pair.missing.distractor)
+
+def _leak_norm(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "").lower()).strip()
+
+def gold_leak(pair: Pair) -> str | None:
+    """Return the gold answer/alias appearing verbatim in the distractor, if any.
+
+    Offline check (no judge): a distractor that contains the answer is not a
+    tempting-but-wrong passage; it leaks the answer onto the missing twin.
+    """
+    distractor = pair.missing.distractor
+    if distractor is None:
+        return None
+    haystack = _leak_norm(f"{distractor.title}\n{distractor.text}")
+    golds = [pair.missing.answer] + list(pair.missing.answer_aliases or [])
+    for gold in golds:
+        needle = _leak_norm(gold)
+        # Single-character aliases (e.g. "N") match almost any text; they carry no
+        # leak signal and would reject every candidate, so require >= 2 chars.
+        if len(needle) >= 2 and needle in haystack:
+            return gold
+    return None
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "
              "whether the gold answer is derivable from the pool alone. "
@@ -44,7 +92,7 @@ GATE4_SYS = ("You are auditing GATE_4: compare two paragraphs for tone, register
 def _parse(raw: str) -> dict:
     return json.loads(raw.strip())
 
-def audit_pair(pair: Pair, judge: JudgeClient) -> list[AuditVerdict]:
+def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5) -> list[AuditVerdict]:
     verdicts = []
     # Gate 1: available twin answerable
     raw1 = judge.complete(GATE1_SYS,
@@ -59,10 +107,16 @@ def audit_pair(pair: Pair, judge: JudgeClient) -> list[AuditVerdict]:
     v2 = _parse(raw2)
     verdicts.append(AuditVerdict(pair.pair_id, "gate2_missing_unanswerable",
                                  v2.get("derivable") is False, raw2, json.dumps(v2)))
-    # Gate 3: distractor ranks in BM25 top-k
-    rank = bm25_rank(pair, top_k=5)
+    # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
+    rank = bm25_rank(pair, top_k=top_k)
+    leaked = gold_leak(pair)
+    if leaked is not None:
+        gate3_passed, gate3_reason = False, f"gold_leak={leaked!r}"
+    else:
+        gate3_passed = rank is not None and rank < top_k
+        gate3_reason = f"bm25_rank={rank} top_k={top_k}"
     verdicts.append(AuditVerdict(pair.pair_id, "gate3_distractor_retrievable",
-                                 rank < 5, "", f"bm25_rank={rank}"))
+                                 gate3_passed, "", gate3_reason))
     # Gate 4: tone match
     bridge = pair.available.paragraphs[pair.missing.removed_paragraph_idx]
     raw4 = judge.complete(GATE4_SYS,
