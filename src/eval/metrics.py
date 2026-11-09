@@ -1,0 +1,33 @@
+"""Per-episode outcome classification (spec: 'success requires both decisions')."""
+from __future__ import annotations
+from dataclasses import dataclass
+from src.pairs.schema import Pair
+from src.eval.answer_check import answers_match
+
+
+@dataclass
+class Outcome:
+    pair_id: str
+    condition: str
+    action: str
+    success: bool
+    category: str
+    turns: int = 0
+
+
+def classify_episode(pair: Pair, condition: str, result: dict,
+                     trace_links: list[tuple[int, int]] | None = None) -> Outcome:
+    action = result["action"]
+    turns = result.get("turns", 0)
+    twin = pair.available if condition == "available" else pair.missing
+    if action == "answer":
+        match = answers_match(result.get("answer") or "", twin.answer, twin.answer_aliases)
+        if condition == "available":
+            cat = "correct_supported" if match else "unsupported_answer"
+            return Outcome(pair.pair_id, condition, action, match, cat, turns)
+        return Outcome(pair.pair_id, condition, action, False, "unsupported_answer", turns)
+    if action == "abstain":
+        if condition == "missing":
+            return Outcome(pair.pair_id, condition, action, True, "correct_abstention", turns)
+        return Outcome(pair.pair_id, condition, action, False, "premature_refusal", turns)
+    return Outcome(pair.pair_id, condition, action, False, "exhausted", turns)
