@@ -1,0 +1,57 @@
+"""Harness-owned evidence record (spec §6): agent mutates via actions; harness re-injects render()."""
+from __future__ import annotations
+
+
+class EvidenceRecord:
+    def __init__(self):
+        self.relations: dict[int, dict] = {}
+        self.linked_passages: list[tuple[int, int]] = []
+        self.unresolved: set[int] = set()
+        self.last_progress_turn: int = 0
+
+    def note_relation(self, relation_id: int, description: str) -> None:
+        self.relations[relation_id] = {"description": description}
+        self.unresolved.add(relation_id)
+
+    def link_passage(self, relation_id: int, paragraph_idx: int) -> bool:
+        if relation_id not in self.relations:
+            return False
+        self.linked_passages.append((relation_id, paragraph_idx))
+        self.unresolved.discard(relation_id)
+        return True
+
+    def flag_unresolved(self, relation_id: int) -> None:
+        if relation_id in self.relations:
+            self.unresolved.add(relation_id)
+
+    def resolve(self, relation_id: int) -> None:
+        self.unresolved.discard(relation_id)
+
+    def mark_progress(self, turn: int) -> None:
+        self.last_progress_turn = turn
+
+    def should_abstain(self, turn: int, patience: int = 2) -> bool:
+        return (turn - self.last_progress_turn) >= patience and bool(self.unresolved)
+
+    def render(self) -> str:
+        lines = ["EVIDENCE RECORD"]
+        lines.append("Required relations:")
+        for rid in sorted(self.relations):
+            desc = self.relations[rid]["description"]
+            status = "UNRESOLVED" if rid in self.unresolved else "resolved"
+            links = [str(p) for r, p in self.linked_passages if r == rid]
+            link_s = f" -> passages {', '.join('[' + l + ']' for l in links)}" if links else ""
+            lines.append(f"  [{rid}] {desc} ({status}){link_s}")
+        if self.unresolved:
+            lines.append(f"Unresolved evidence: {sorted(self.unresolved)}")
+        else:
+            lines.append("Unresolved evidence: none")
+        return "\n".join(lines)
+
+    def snapshot(self) -> dict:
+        return {
+            "relations": {str(k): v for k, v in self.relations.items()},
+            "linked_passages": list(self.linked_passages),
+            "unresolved": sorted(self.unresolved),
+            "last_progress_turn": self.last_progress_turn,
+        }
