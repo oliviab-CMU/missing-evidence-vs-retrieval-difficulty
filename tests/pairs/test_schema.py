@@ -1,0 +1,37 @@
+import json
+from src.pairs.schema import (
+    Paragraph, DecompositionStep, Twin, Pair, to_jsonl, from_jsonl,
+)
+
+def make_pair():
+    avail_para = Paragraph(idx=0, title="Nissedal", text="Nissedal is a valley in Norway.", is_supporting=True)
+    bridge = Paragraph(idx=1, title="Norway", text="Norway is named after the north.", is_supporting=True)
+    distractor = Paragraph(idx=1, title="Norway", text="Norway has long winters.", is_supporting=False)
+    decomp = [
+        DecompositionStep(id=1, question="Nissedal >> country", answer="Norway", paragraph_support_idx=0),
+        DecompositionStep(id=2, question="The #1 was named for whom?", answer="north", paragraph_support_idx=1),
+    ]
+    available = Twin(condition="available", question="What is the country where Nissedal is located named after?",
+                     answer="north", answer_aliases=["North", "N"], paragraphs=[avail_para, bridge],
+                     removed_paragraph_idx=None, distractor=None, decomposition=decomp)
+    missing = Twin(condition="missing", question=available.question, answer=available.answer,
+                   answer_aliases=available.answer_aliases, paragraphs=[avail_para, distractor],
+                   removed_paragraph_idx=1, distractor=distractor, decomposition=decomp)
+    return Pair(pair_id="p001", musique_id="2hop__269805_135710", available=available,
+                missing=missing, split="dev", status="candidate")
+
+def test_jsonl_roundtrip():
+    p = make_pair()
+    restored = from_jsonl(to_jsonl(p))
+    assert restored == p
+
+def test_twins_same_question_and_pool_size():
+    p = make_pair()
+    assert p.available.question == p.missing.question
+    assert len(p.available.paragraphs) == len(p.missing.paragraphs)
+
+def test_missing_twin_tracks_removal():
+    p = make_pair()
+    assert p.missing.removed_paragraph_idx == 1
+    assert p.missing.distractor is not None
+    assert p.available.distractor is None
