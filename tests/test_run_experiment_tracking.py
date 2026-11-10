@@ -1,0 +1,312 @@
+"""Runner-level wiring tests: guard behavior and per-episode logging.
+Mocks LLMClient/Harness minimally; never touches network or wandb."""
+import json
+import pytest
+from src.pairs.schema import Twin, Paragraph, DecompositionStep, Pair
+
+
+def _pair():
+    paras = [Paragraph(idx=0, title="A", text="a", is_supporting=True),
+             Paragraph(idx=1, title="B", text="b", is_supporting=True)]
+    decomp = [DecompositionStep(id=1, question="q1", answer="x", paragraph_support_idx=0),
+              DecompositionStep(id=2, question="q2", answer="y", paragraph_support_idx=1)]
+    avail = Twin(condition="available", question="q", answer="y",
+                 answer_aliases=[], paragraphs=paras, removed_paragraph_idx=None,
+                 distractor=None, decomposition=decomp)
+    miss = Twin(condition="missing", question="q", answer="y",
+               answer_aliases=[], paragraphs=paras, removed_paragraph_idx=1,
+               distractor=None, decomposition=decomp)
+    return Pair(pair_id="p1", musique_id="m1", available=avail, missing=miss,
+                split="dev", status="frozen")
+
+
+class _FakeHarness:
+    calls = []
+    init_calls = 0
+    fail_after = None  # set to an int to simulate a mid-run crash
+    def __init__(self, client, policy, **kw):
+        _FakeHarness.init_calls += 1
+        self.kw = kw
+        self.episode_id = kw.get("episode_id")
+    def run_episode(self, twin):
+        if (_FakeHarness.fail_after is not None
+                and len(_FakeHarness.calls) >= _FakeHarness.fail_after):
+            raise RuntimeError("mid-run crash")
+        _FakeHarness.calls.append(dict(self.kw, episode_id=self.episode_id))
+        return {"action": "answer", "answer": "y", "reason": None,
+                "turns": 1, "trace": [], "confidence_parse_failures": 0,
+                "episode_id": self.episode_id,
+                "model": self.kw.get("model"), "seed": self.kw.get("seed"),
+                "search_steps": 0}
+
+
+class _FakeClient:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.total_tokens = 0
+        self.total_tokens_in = 3
+        self.total_tokens_out = 5
+        self.total_cost_usd = 0.25
+
+
+class _SpyTracker:
+    degraded = False
+    def __init__(self):
+        self.episodes = []
+        self.summaries = []
+        self.finished = []
+    def log_episode(self, episode_idx, outcome_summary):
+        self.episodes.append((episode_idx, outcome_summary))
+    def log_summary(self, summary, totals):
+        self.summaries.append((summary, totals))
+    def finish(self, artifact_paths):
+        self.finished.append(artifact_paths)
+
+
+def _run(tmp_path, monkeypatch, argv, env=None, fail_after=None):
+    from src import run_experiment as rx
+    _FakeHarness.calls = []
+    _FakeHarness.init_calls = 0
+    _FakeHarness.fail_after = fail_after
+    # NB: the pairs file is not read — load_pairs is stubbed below.
+    monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
+    monkeypatch.setattr(rx, "Harness", _FakeHarness)
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    # Runner resolves the fingerprint/meta/out paths relative to cwd; keep the
+    # audit gate satisfied inside tmp_path so no real data files are needed.
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text(
+        "{}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    return rx.main_parsed(argv, env=env or {"X_BASE_URL": "u", "X_API_KEY": "k",
+                                            "X_MODEL": "m"})
+
+
+def test_guard_aborts_noninteractive_without_key(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    out = tmp_path / "out.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        _run(tmp_path, monkeypatch,
+             ["--split", "dev", "--pairs", "p.jsonl",
+              "--no-interactive", "--model-config", "X", "--out", str(out)])
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "untracked" in (captured.out + captured.err).lower()
+    # Guard fires before any episode is started or output is written.
+    assert _FakeHarness.init_calls == 0
+    assert not out.exists()
+
+
+def test_allow_untracked_runs_and_annotates_lines(monkeypatch, tmp_path):
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out)])
+    assert rc == 0
+    lines = [json.loads(l) for l in out.read_text().splitlines()]
+    assert len(lines) == 2
+    assert lines[0]["model"] == "m"
+    assert "run_id" in lines[0] and "episode_id" in lines[0]
+    assert lines[0]["seed"] == 0
+    assert "total_cost_usd" in lines[0]
+    # Harness received tracking kwargs
+    assert _FakeHarness.calls[0]["model"] == "m"
+    assert _FakeHarness.calls[0]["seed"] == 0
+    assert _FakeHarness.calls[0]["episode_id"] == "p1_available"
+    # meta.json written under runs/<run_id>/
+    runs_dir = tmp_path / "runs"
+    metas = list(runs_dir.rglob("meta.json"))
+    assert len(metas) == 1
+
+
+def test_tracker_receives_episodes_summary_and_artifacts(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    spy = _SpyTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: spy)
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out)])
+    assert rc == 0
+    # One log call per episode, 1-indexed.
+    assert [idx for idx, _ in spy.episodes] == [1, 2]
+    assert [s["episode"] for _, s in spy.episodes] == [1, 2]
+    # One summary call carrying the client ledger totals.
+    assert len(spy.summaries) == 1
+    _, totals = spy.summaries[0]
+    assert {"total_cost_usd", "total_tokens_in", "total_tokens_out"} <= set(totals)
+    assert totals["total_cost_usd"] == 0.25
+    # Exactly one finish call with both artifacts (results + summary).
+    assert len(spy.finished) == 1
+    artifacts = spy.finished[0]
+    assert len(artifacts) == 2
+    assert artifacts[0] == str(out)
+    assert "summary_dev_evidence.json" in artifacts[1]
+
+
+@pytest.mark.parametrize("prices, expected", [({}, False),
+                                              ({"X_PRICE_IN": "1.5",
+                                                "X_PRICE_OUT": "2.5"}, True)])
+def test_cost_known_reflects_prices_in_meta(monkeypatch, tmp_path, prices,
+                                            expected):
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    for key in ("X_PRICE_IN", "X_PRICE_OUT"):
+        monkeypatch.delenv(key, raising=False)
+    env = {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m", **prices}
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out)], env=env)
+    assert rc == 0
+    meta = json.loads(next((tmp_path / "runs").rglob("meta.json")).read_text())
+    assert meta["cost_known"] is expected
+
+
+class _DegradedTracker:
+    """Mimics WandbTracker after a failed wandb.init (bad/expired key, 401)."""
+    degraded = True
+    def __init__(self):
+        self.calls = 0
+    def log_episode(self, episode_idx, outcome_summary):
+        self.calls += 1
+    def log_summary(self, summary, totals):
+        self.calls += 1
+    def finish(self, artifact_paths):
+        self.calls += 1
+
+
+def test_degraded_tracker_aborts_noninteractive(monkeypatch, tmp_path, capsys):
+    # Key present so build_run_context's guard passes; init failure is what
+    # makes the tracker degraded.
+    from src import run_experiment as rx
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    degraded = _DegradedTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: degraded)
+    out = tmp_path / "out.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        _run(tmp_path, monkeypatch,
+             ["--split", "dev", "--pairs", "p.jsonl",
+              "--no-interactive", "--model-config", "X", "--out", str(out)])
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "untracked" in (captured.out + captured.err).lower()
+    # Guard fires before any episode starts, logging, or output is written.
+    assert _FakeHarness.init_calls == 0
+    assert degraded.calls == 0
+    assert not out.exists()
+
+
+def test_degraded_tracker_allow_untracked_proceeds(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    degraded = _DegradedTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: degraded)
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X", "--out", str(out)])
+    assert rc == 0
+    assert _FakeHarness.init_calls == 1
+    assert out.exists()
+
+
+def test_episode_counts_renames_premature_abstention(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    from src.eval.metrics import Outcome
+    counts = rx._episode_counts([
+        Outcome("p1", "available", "abstain", False, "premature_refusal", 1),
+        Outcome("p1", "missing", "answer", True, "correct_abstention", 1),
+    ])
+    assert counts["categories/premature_abstention"] == 1
+    assert "categories/premature_refusal" not in counts
+
+
+def test_default_run_name_has_no_seed_tag(monkeypatch, tmp_path):
+    # Default params (seed=0) must not produce a seed tag in the run name;
+    # a non-default seed must.
+    from src import run_experiment as rx
+    from src.tracking.run_context import build_run_context
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(rx, "write_meta", lambda ctx: ctx.meta_path)
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+
+    def _ctx(seed):
+        args = type("A", (), {"seed": seed, "interactive": False,
+                              "policy": "evidence", "split": "dev",
+                              "model_config": "X"})()
+        cfg = type("C", (), {"model": "m", "price_in": None,
+                             "price_out": None})()
+        return rx.resolve_tracking(args, cfg, fingerprint_seed=None)[0]
+
+    default_ctx = _ctx(0)
+    assert "seed0" not in default_ctx.run_name
+    assert default_ctx.run_name.startswith("evidence_dev_")
+
+    seeded_ctx = _ctx(42)
+    assert "seed42" in seeded_ctx.run_name
+
+
+def test_build_run_context_seed_tag_via_runner_defaults(monkeypatch):
+    # Unit-level companion: the same params/defaults the runner builds.
+    from src.tracking.run_context import build_run_context
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    common = dict(model="m", provider="X", policy="evidence", split="dev",
+                  timestamp="20261109-153012")
+    defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+                "seed": 0, "cost_known": False}
+    base = dict(defaults, max_turns=15, seed=0, cost_known=False)
+    assert build_run_context(
+        seed=0, params=dict(base), defaults=defaults,
+        **common).run_name == "evidence_dev_20261109-153012"
+    assert "seed42" in build_run_context(
+        seed=42, params=dict(base, seed=42), defaults=defaults,
+        **common).run_name
+
+
+def test_mid_run_crash_still_finishes_tracker(monkeypatch, tmp_path):
+    # A crash after the first episode must still close the wandb run (finish
+    # called once, with the paths known before the loop).
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    spy = _SpyTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: spy)
+    out = tmp_path / "out.jsonl"
+    with pytest.raises(RuntimeError, match="mid-run crash"):
+        _run(tmp_path, monkeypatch,
+             ["--split", "dev", "--pairs", "p.jsonl",
+              "--no-interactive", "--model-config", "X", "--out", str(out)],
+             fail_after=1)
+    assert len(spy.finished) == 1
+    assert spy.finished[0][0] == str(out)
+
+
+def test_normal_run_finishes_exactly_once(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    spy = _SpyTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: spy)
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X", "--out", str(out)])
+    assert rc == 0
+    assert len(spy.finished) == 1

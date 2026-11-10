@@ -1,6 +1,7 @@
 """ReAct loop shared by all policies; policies differ in stopping layer only (spec §6)."""
 from __future__ import annotations
 import json
+from datetime import datetime, timezone
 from src.env.pool import Pool
 from src.env.tools import ToolRegistry, EpisodeEnd
 from src.env.evidence_record import EvidenceRecord
@@ -10,11 +11,17 @@ from src.agents.prompts import SYSTEM_STANDARD, SYSTEM_CONFIDENCE, SYSTEM_EVIDEN
 CONFIDENCE_THRESHOLD = 0.3
 
 class Harness:
-    def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15):
+    def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15,
+                 episode_id: str | None = None, model: str | None = None,
+                 seed: int | None = None):
         assert policy in {"standard", "confidence", "evidence"}
         self.llm = llm
         self.policy = policy
         self.max_turns = max_turns
+        self.episode_id = episode_id
+        self.model = model if model is not None else getattr(
+            getattr(llm, "cfg", None), "model", None)
+        self.seed = seed
 
     def run_episode(self, twin) -> dict:
         record = EvidenceRecord() if self.policy == "evidence" else None
@@ -35,7 +42,12 @@ class Harness:
             msg = self.llm.chat(messages, tools=tools)
             messages.append(msg)
             entry = {"turn": turn, "record_snapshot": None,
-                     "tool_calls": [], "content": None}
+                     "tool_calls": [], "content": None,
+                     "tokens_in": getattr(self.llm, "last_tokens_in", 0),
+                     "tokens_out": getattr(self.llm, "last_tokens_out", 0),
+                     "cost_usd": getattr(self.llm, "last_cost_usd", 0.0),
+                     "timestamp": datetime.now(timezone.utc).isoformat(),
+                     "model": self.model, "seed": self.seed}
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
                 # Any tool call counts as activity: an agent that keeps acting is
@@ -117,9 +129,13 @@ class Harness:
 
     def _finish(self, result: dict, turn: int, trace: list[dict],
                 confidence_parse_failures: int = 0) -> dict:
+        search_steps = sum(
+            1 for t in trace if "search" in (t.get("tool_calls") or []))
         return {"action": result["action"], "answer": result.get("answer"),
                 "reason": result.get("reason"), "turns": turn, "trace": trace,
-                "confidence_parse_failures": confidence_parse_failures}
+                "confidence_parse_failures": confidence_parse_failures,
+                "episode_id": self.episode_id, "model": self.model,
+                "seed": self.seed, "search_steps": search_steps}
 
 
 def _tool_call_name(tc) -> str:

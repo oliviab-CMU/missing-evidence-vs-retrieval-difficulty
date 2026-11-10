@@ -1,0 +1,68 @@
+# Modal setup
+
+**Prerequisites (one-time, all free — no containers started):**
+
+    pip install modal
+    modal setup          # authenticate; writes ~/.modal.toml
+    modal secret create <your-name> WANDB_API_KEY=<your-wandb-key>
+    # (or copy your .env wholesale:)
+    # modal secret create <your-name> --from-dotenv .env
+
+Pick any secret name you like; put it in your `.env`:
+
+    MODAL_SECRET_NAME=<your-name>
+
+Note: this `modal/` directory is a namespace portion of the `modal` package —
+Python's regular-package rule means the installed Modal SDK always wins over
+it, so the scripts here never shadow `import modal`.
+
+## Running experiments inside Modal (job-runner)
+
+    modal run modal/run_experiment_modal.py --policy evidence
+
+The container needs every provider env var the run reads (`SAIL_*` or
+`FIREWORKS_*`/`MODAL_*` for the episodes, `WANDB_API_KEY` for tracking).
+Add them to the Modal secret the same way you added the wandb key, or switch
+`modal/run_experiment_modal.py` to mount the values you need. The runner
+inside the container is non-interactive: either include a working
+`WANDB_API_KEY` in the secret or set `ALLOW_UNTRACKED=1` in the secret —
+without one of these the run refuses to start (credit protection).
+
+The secret must ALSO contain
+`WANDB_ENTITY=missing-evidence-vs-retrieval-difficulty`; without it the wandb
+project is unqualified (`<sanitized-model>` instead of
+`missing-evidence-vs-retrieval-difficulty/<sanitized-model>`).
+
+The pairs JSONL (e.g. `src/data/dev_pairs.jsonl`) and
+`src/data/pairs_fingerprint.json` must exist in the mounted repo — the image
+mounts the repo root, so committed data travels with it. If they are absent,
+run `--audit` once in-container first (it calls the judge API and spends
+credits).
+
+Per-model wandb projects are automatic: the project is
+`missing-evidence-vs-retrieval-difficulty/<sanitized-model-name>`, created on
+first log. Costs: `run` bills GPU/CPU only while the function executes;
+`scaledown_window` on the serving app keeps idle cost near zero.
+
+Tracking requires the `wandb` package; it is in `requirements.txt`, and the
+Modal image also installs it explicitly. Tests inject a fake wandb module,
+so the test suite never imports or contacts the real one.
+
+## Serving a self-hosted model with vLLM (OpenAI-compatible endpoint)
+
+    modal serve modal/serve_vllm.py
+
+This port-forwards `http://localhost:8000/v1` to a GPU container. Point the
+local runner at it:
+
+    # in .env
+    MODAL_BASE_URL=http://localhost:8000/v1
+    MODAL_API_KEY=dummy-local-serve
+    MODAL_MODEL=Qwen/Qwen3.5-9B
+
+    python -m src.run_experiment --model-config MODAL --policy evidence
+
+**Costs warning:** `modal serve` keeps a GPU container alive while the
+process runs. Ctrl-C stops it. Change `MODEL_ID`/`GPU_CONFIG` in
+`modal/serve_vllm.py` per experiment (defaults follow the proposal's
+Qwen3.5-9B on L40S, 16k context).

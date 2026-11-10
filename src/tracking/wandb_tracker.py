@@ -1,0 +1,112 @@
+"""wandb tracking behind a tracker interface; NullTracker fallback, degrade-not-crash."""
+from __future__ import annotations
+import os
+from typing import Protocol
+
+from src.tracking.run_context import RunContext
+
+# Summary keys renamed at the log boundary (code category -> proposal term).
+_RENAMES = {"premature_refusal": "premature_abstention"}
+
+
+class Tracker(Protocol):
+    degraded: bool
+    def log_episode(self, episode_idx: int, outcome_summary: dict) -> None:
+        ...
+    def log_summary(self, summary: dict, totals: dict) -> None:
+        ...
+    def finish(self, artifact_paths: list[str]) -> None:
+        ...
+
+
+class NullTracker:
+    degraded = False
+
+    def log_episode(self, episode_idx: int, outcome_summary: dict) -> None:
+        pass
+
+    def log_summary(self, summary: dict, totals: dict) -> None:
+        pass
+
+    def finish(self, artifact_paths: list[str]) -> None:
+        pass
+
+
+class WandbTracker:
+    def __init__(self, ctx: RunContext):
+        self.ctx = ctx
+        self.degraded = False
+        self._wandb = None
+        try:
+            import wandb  # lazy: only inside a live-tracking run
+            wandb.init(project=ctx.project, name=ctx.run_name,
+                       config=ctx.config,
+                       tags=[ctx.policy, ctx.split, ctx.provider])
+            self._wandb = wandb
+        except Exception as e:
+            self._degrade(f"wandb init failed: {e}")
+
+    def _degrade(self, reason: str) -> None:
+        # Warn at most once: any later failure is already degraded to no-op.
+        if self.degraded:
+            return
+        self.degraded = True
+        print(f"WARNING: wandb tracking unavailable ({reason}); "
+              "continuing with local-only logging.")
+
+    def _guard(self) -> bool:
+        return not self.degraded
+
+    def log_episode(self, episode_idx: int, outcome_summary: dict) -> None:
+        if not self._guard():
+            return
+        try:
+            self._wandb.log(outcome_summary, commit=True)
+        except Exception as e:
+            self._degrade(f"wandb.log failed: {e}")
+
+    def log_summary(self, summary: dict, totals: dict) -> None:
+        if not self._guard():
+            return
+        try:
+            s = self._wandb.run.summary
+            s["n_pairs"] = summary.get("n_pairs")
+            s["both_decisions_rate"] = summary.get("both_decisions_rate")
+            ci = summary.get("paired_ci") or {}
+            s["paired_ci/mean_diff"] = ci.get("mean_diff")
+            s["paired_ci/lo"] = ci.get("lo")
+            s["paired_ci/hi"] = ci.get("hi")
+            for cond in ("available", "missing"):
+                block = (summary.get("by_condition") or {}).get(cond) or {}
+                s[f"by_condition/{cond}/success_rate"] = block.get("success_rate")
+                s[f"by_condition/{cond}/mean_turns"] = block.get("mean_turns")
+                for cat, n in (block.get("categories") or {}).items():
+                    s[f"{cond}/{_RENAMES.get(cat, cat)}"] = n
+            for key, val in totals.items():
+                s[key] = val
+        except Exception as e:
+            self._degrade(f"wandb summary failed: {e}")
+
+    def finish(self, artifact_paths: list[str]) -> None:
+        if not self._guard():
+            return
+        try:
+            art = self._wandb.Artifact("results", type="run-results")
+            for p in artifact_paths:
+                if os.path.exists(p):
+                    art.add_file(p)
+            self._wandb.log_artifact(art)
+        except Exception as e:
+            self._degrade(f"wandb finish failed: {e}")
+        finally:
+            # Always close the run, even if artifact logging failed.
+            try:
+                self._wandb.finish()
+            except Exception as e:
+                self._degrade(f"wandb finish failed: {e}")
+
+
+def make_tracker(ctx: RunContext) -> Tracker:
+    if ctx.wandb_available:
+        return WandbTracker(ctx)
+    return NullTracker()

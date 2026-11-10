@@ -1,0 +1,132 @@
+import types
+from src.tracking.run_context import build_run_context
+from src.tracking.wandb_tracker import make_tracker, WandbTracker, NullTracker
+
+
+def _ctx(monkeypatch, tmp_path):
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.setenv("WANDB_ENTITY", "my-team")
+    # Ambient WANDB_MODE=disabled would make build_run_context refuse the run.
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    return build_run_context(model="m", provider="SAIL", policy="evidence",
+                             split="dev", seed=0, params={}, defaults={},
+                             timestamp="t", run_root=str(tmp_path))
+
+
+def test_null_tracker_without_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    ctx = build_run_context(model="m", provider="SAIL", policy="evidence",
+                            split="dev", seed=0, params={}, defaults={},
+                            timestamp="t", run_root=str(tmp_path),
+                            interactive=False)
+    tracker = make_tracker(ctx)
+    assert isinstance(tracker, NullTracker)
+    tracker.log_episode(0, {})      # no-op, no crash
+    tracker.log_summary({}, {})
+    tracker.finish([])
+
+
+def test_wandb_tracker_calls_through(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    calls = {"log": [], "summary": {}, "artifact": None, "finished": False}
+
+    fake = types.ModuleType("wandb")
+    # Minimal fix: item assignment needs __setitem__ on the type, not an instance.
+    class _Summary:
+        def __setitem__(self, k, v):
+            calls["summary"][k] = v
+    fake.run = types.SimpleNamespace(summary=_Summary())
+    fake.init = lambda **kw: calls.setdefault("init", kw)
+    fake.log = lambda d, commit=True: calls["log"].append(d)
+    fake.finish = lambda: calls.__setitem__("finished", True)
+
+    class _Art:
+        def __init__(self, name, type):
+            self.files = []
+        def add_file(self, p):
+            import os
+            if os.path.exists(p):
+                self.files.append(p)
+    fake.Artifact = _Art
+    fake.log_artifact = lambda a: calls.__setitem__("artifact", a.files)
+
+    monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
+    tracker = make_tracker(ctx)
+    assert isinstance(tracker, WandbTracker)
+    assert calls["init"]["project"] == "my-team/m"
+    assert calls["init"]["name"] == ctx.run_name
+    assert calls["init"]["tags"] == ["evidence", "dev", "SAIL"]
+
+    tracker.log_episode(3, {"episode": 3, "answered": 2})
+    assert calls["log"] == [{"episode": 3, "answered": 2}]
+
+    summary = {"n_pairs": 10,
+               "by_condition": {"available": {"categories": {"premature_refusal": 2},
+                                               "success_rate": 0.5,
+                                               "mean_turns": 3.0},
+                                "missing": {"categories": {"correct_abstention": 4},
+                                            "success_rate": 0.4,
+                                            "mean_turns": 2.0}},
+               "paired_ci": {"mean_diff": 0.1, "lo": 0.0, "hi": 0.2},
+               "both_decisions_rate": 0.3}
+    tracker.log_summary(summary, {"total_cost_usd": 1.5,
+                                  "total_tokens_in": 10, "total_tokens_out": 5})
+    assert calls["summary"]["n_pairs"] == 10
+    assert calls["summary"]["available/premature_abstention"] == 2
+    assert calls["summary"]["missing/correct_abstention"] == 4
+    assert calls["summary"]["paired_ci/lo"] == 0.0
+    assert calls["summary"]["total_cost_usd"] == 1.5
+
+    f = tmp_path / "res.jsonl"
+    f.write_text("{}", encoding="utf-8")
+    tracker.finish([str(f), str(tmp_path / "missing.json")])
+    assert calls["artifact"] == [str(f)]  # missing file skipped
+    assert calls["finished"] is True
+
+
+def test_wandb_tracker_degrades_on_init_failure(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    def boom():
+        raise RuntimeError("no network")
+    fake = types.ModuleType("wandb")
+    fake.init = boom
+    import sys
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+    tracker = make_tracker(ctx)
+    assert tracker.degraded is True
+    tracker.log_episode(0, {})   # no crash
+    tracker.finish([])
+
+
+def test_wandb_tracker_degrades_mid_run(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    calls = {"log": 0, "finished": False}
+
+    def _log(d, commit=True):
+        calls["log"] += 1
+        raise RuntimeError("network blip")
+
+    fake = types.ModuleType("wandb")
+    fake.init = lambda **kw: None
+    fake.log = _log
+    fake.finish = lambda: calls.__setitem__("finished", True)
+    fake.run = types.SimpleNamespace(summary=object())
+    fake.Artifact = object
+    fake.log_artifact = lambda a: None
+    import sys
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+
+    tracker = make_tracker(ctx)
+    assert tracker.degraded is False
+    tracker.log_episode(0, {"episode": 0})   # wandb.log raises -> degrade
+    assert tracker.degraded is True
+    assert calls["log"] == 1
+
+    # Subsequent calls are no-ops: no further wandb calls, no crash.
+    tracker.log_episode(1, {"episode": 1})
+    tracker.log_summary({"n_pairs": 1}, {})
+    tracker.finish([])
+    assert calls["log"] == 1
+    assert calls["finished"] is False
+
