@@ -1,0 +1,73 @@
+import json
+import pytest
+from src.tracking.run_context import (sanitize_model, variant_tags,
+                                      build_run_context, write_meta,
+                                      UntrackedRunError)
+
+def test_sanitize_model():
+    assert sanitize_model("Qwen3.5-9B") == "qwen3-5-9b"
+    assert sanitize_model("DeepSeek V4.1 Flash") == "deepseek-v4-1-flash"
+    assert sanitize_model("gpt-oss-20b--") == "gpt-oss-20b"
+
+def test_variant_tags_sorted_and_abbreviated():
+    tags = variant_tags({"seed": 42, "max_turns": 20, "confidence_threshold": 0.5},
+                        {"seed": 0, "max_turns": 15, "confidence_threshold": 0.3})
+    assert tags == ["maxturns20", "seed42", "thresh0.5"]
+
+def test_variant_tags_empty_when_defaults():
+    assert variant_tags({"seed": 0}, {"seed": 0}) == []
+
+def test_build_context_names(monkeypatch, tmp_path):
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.setenv("WANDB_ENTITY", "my-team")
+    ctx = build_run_context(
+        model="Qwen3.5-9B", provider="SAIL", policy="evidence", split="dev",
+        seed=42, params={"patience": 2},
+        defaults={"patience": 2, "max_turns": 15},
+        timestamp="20261109-153012", run_root=str(tmp_path))
+    assert ctx.project == "my-team/qwen3-5-9b"
+    assert ctx.run_id == "evidence_dev_20261109-153012"
+    assert ctx.run_name == "evidence_dev_20261109-153012"  # no non-default params
+    assert ctx.wandb_available is True
+    assert ctx.config["model"] == "Qwen3.5-9B"
+    assert ctx.config["provider"] == "SAIL"
+    assert "git_commit" in ctx.config
+
+def test_guard_noninteractive_refuses(monkeypatch, tmp_path):
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    with pytest.raises(UntrackedRunError, match="allow-untracked"):
+        build_run_context(model="m", provider="SAIL", policy="evidence",
+                           split="dev", seed=0, params={}, defaults={},
+                           timestamp="t", run_root=str(tmp_path),
+                           interactive=False)
+
+def test_guard_disabled_mode_counts_as_absent(monkeypatch, tmp_path):
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    with pytest.raises(UntrackedRunError):
+        build_run_context(model="m", provider="SAIL", policy="evidence",
+                          split="dev", seed=0, params={}, defaults={},
+                          timestamp="t", run_root=str(tmp_path),
+                          interactive=False)
+
+def test_guard_allow_untracked_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    ctx = build_run_context(model="m", provider="SAIL", policy="evidence",
+                            split="dev", seed=0, params={}, defaults={},
+                            timestamp="t", run_root=str(tmp_path),
+                            interactive=False)
+    assert ctx.wandb_available is False
+
+def test_write_meta_roundtrip(monkeypatch, tmp_path):
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.setenv("WANDB_ENTITY", "my-team")
+    ctx = build_run_context(model="m", provider="SAIL", policy="evidence",
+                            split="dev", seed=0, params={}, defaults={},
+                            timestamp="t", run_root=str(tmp_path))
+    path = write_meta(ctx)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["model"] == "m"
+    assert path.parent.name == ctx.run_id
