@@ -4,17 +4,47 @@ import os, random, time
 from dataclasses import dataclass
 
 
+class LLMConfigError(Exception):
+    pass
+
+
+def _env_or_error(prefix: str, name: str) -> str:
+    key = f"{prefix}_{name}"
+    val = os.environ.get(key)
+    if not val:
+        raise LLMConfigError(
+            f"`{key}` not set — copy .env_template to .env and fill it in")
+    return val
+
+
+def _env_price(prefix: str, name: str) -> float | None:
+    raw = os.environ.get(f"{prefix}_{name}")
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
 @dataclass
 class LLMConfig:
     base_url: str
     api_key: str
     model: str
+    price_in: float | None = None   # $/1M prompt tokens
+    price_out: float | None = None  # $/1M completion tokens
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
-        return LLMConfig(os.environ[f"{prefix}_BASE_URL"],
-                         os.environ[f"{prefix}_API_KEY"],
-                         os.environ[f"{prefix}_MODEL"])
+        # Validate API_KEY first: the brief's error message and its test expect
+        # the missing-key error to name `<PREFIX>_API_KEY`.
+        api_key = _env_or_error(prefix, "API_KEY")
+        return LLMConfig(_env_or_error(prefix, "BASE_URL"),
+                         api_key,
+                         _env_or_error(prefix, "MODEL"),
+                         price_in=_env_price(prefix, "PRICE_IN"),
+                         price_out=_env_price(prefix, "PRICE_OUT"))
 
 
 class LLMError(Exception):
@@ -28,6 +58,12 @@ class LLMClient:
         self.client = openai.OpenAI(base_url=cfg.base_url, api_key=cfg.api_key)
         self.total_tokens = 0
         self.last_usage = None
+        self.total_tokens_in = 0
+        self.total_tokens_out = 0
+        self.total_cost_usd = 0.0
+        self.last_cost_usd = 0.0
+        self.last_tokens_in = 0
+        self.last_tokens_out = 0
 
     def _raw_chat(self, messages, tools=None, response_format=None):
         kw = {"model": self.cfg.model, "messages": messages}
@@ -49,8 +85,23 @@ class LLMClient:
                                       response_format=response_format)
                 usage = getattr(resp, "usage", None)
                 if usage is not None:
-                    self.last_usage = {"total_tokens": usage.total_tokens}
+                    tin = getattr(usage, "prompt_tokens", 0) or 0
+                    tout = getattr(usage, "completion_tokens", 0) or 0
+                    self.last_usage = {"total_tokens": usage.total_tokens,
+                                       "prompt_tokens": tin,
+                                       "completion_tokens": tout}
                     self.total_tokens += usage.total_tokens
+                    self.last_tokens_in = tin
+                    self.last_tokens_out = tout
+                    self.total_tokens_in += tin
+                    self.total_tokens_out += tout
+                    cost = 0.0
+                    if self.cfg.price_in is not None:
+                        cost += tin / 1e6 * self.cfg.price_in
+                    if self.cfg.price_out is not None:
+                        cost += tout / 1e6 * self.cfg.price_out
+                    self.last_cost_usd = cost
+                    self.total_cost_usd += cost
                 return _message_dict(resp.choices[0].message)
             except transient as e:
                 if attempt >= max_retries:
@@ -76,6 +127,12 @@ class FakeLLM(LLMClient):
         self.total_tokens = 0
         self.last_usage = None
         self.cfg = None
+        self.total_tokens_in = 0
+        self.total_tokens_out = 0
+        self.total_cost_usd = 0.0
+        self.last_cost_usd = 0.0
+        self.last_tokens_in = 0
+        self.last_tokens_out = 0
 
     def chat(self, messages, tools=None, max_retries: int = 3,
              response_format=None) -> dict:

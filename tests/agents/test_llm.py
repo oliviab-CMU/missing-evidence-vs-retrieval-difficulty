@@ -161,3 +161,73 @@ def test_fake_llm_accepts_response_format():
     assert out["content"] == "hi"
     assert fake.calls[0]["response_format"] == {"type": "json_object"}
 
+
+def test_config_error_names_missing_var(monkeypatch):
+    import pytest
+    from src.agents.llm import LLMConfig, LLMConfigError
+    for k in ("FIREWORKS_BASE_URL", "FIREWORKS_API_KEY", "FIREWORKS_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    with pytest.raises(LLMConfigError, match="FIREWORKS_API_KEY"):
+        LLMConfig.from_env("FIREWORKS")
+
+def test_config_prices_default_none(monkeypatch):
+    from src.agents.llm import LLMConfig
+    monkeypatch.setenv("X_BASE_URL", "u"); monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    monkeypatch.delenv("X_PRICE_IN", raising=False)
+    cfg = LLMConfig.from_env("X")
+    assert cfg.price_in is None and cfg.price_out is None
+
+def test_config_prices_parsed(monkeypatch):
+    from src.agents.llm import LLMConfig
+    monkeypatch.setenv("X_BASE_URL", "u"); monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    monkeypatch.setenv("X_PRICE_IN", "0.5"); monkeypatch.setenv("X_PRICE_OUT", "2.0")
+    cfg = LLMConfig.from_env("X")
+    assert cfg.price_in == 0.5 and cfg.price_out == 2.0
+
+
+class _StubResp:
+    def __init__(self, content):
+        import types
+        msg = types.SimpleNamespace(
+            content=content,
+            model_dump=lambda exclude_none=True: {"role": "assistant",
+                                                   "content": content})
+        self.choices = [types.SimpleNamespace(message=msg)]
+        self.usage = types.SimpleNamespace(total_tokens=300, prompt_tokens=200,
+                                           completion_tokens=100)
+
+def test_client_ledger():
+    from src.agents import llm as m
+    cfg = m.LLMConfig("u", "k", "m", 0.5, 2.0)  # $/1M: in 0.5, out 2.0
+    client = m.LLMClient.__new__(m.LLMClient)
+    client.cfg = cfg
+    client.client = None
+    client.total_tokens = 0; client.total_tokens_in = 0; client.total_tokens_out = 0
+    client.total_cost_usd = 0.0; client.last_usage = None; client.last_cost_usd = 0.0
+    client.last_tokens_in = 0; client.last_tokens_out = 0
+    client._raw_chat = lambda **kw: _StubResp("hi")
+    out = client.chat([{"role": "user", "content": "x"}])
+    assert out["content"] == "hi"
+    assert client.last_tokens_in == 200 and client.last_tokens_out == 100
+    # 200/1M * 0.5 + 100/1M * 2.0 = 0.0001 + 0.0002
+    assert abs(client.last_cost_usd - 0.0003) < 1e-12
+    assert client.total_tokens == 300
+    assert abs(client.total_cost_usd - 0.0003) < 1e-12
+
+def test_client_no_usage_no_crash():
+    from src.agents import llm as m
+    import types
+    cfg = m.LLMConfig("u", "k", "m")
+    client = m.LLMClient.__new__(m.LLMClient)
+    client.cfg = cfg; client.client = None
+    client.total_tokens = 0; client.total_tokens_in = 0; client.total_tokens_out = 0
+    client.total_cost_usd = 0.0; client.last_usage = None; client.last_cost_usd = 0.0
+    client.last_tokens_in = 0; client.last_tokens_out = 0
+    resp = _StubResp("hi")
+    resp.usage = None
+    client._raw_chat = lambda **kw: resp
+    client.chat([{"role": "user", "content": "x"}])
+    assert client.last_cost_usd == 0.0
+
