@@ -1,6 +1,7 @@
 """CLI entry points: audit/freeze pipeline, episode runs, full-context control."""
 from __future__ import annotations
 import argparse, json, os, sys
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from src.pairs.schema import from_jsonl
@@ -34,7 +35,6 @@ class LLMJudge(JudgeClient):
         return msg.get("content") or ""
 
 def _episode_counts(outcomes) -> dict:
-    from collections import Counter
     counts = Counter(o.category for o in outcomes)
     acts = Counter(o.action for o in outcomes)
     return {"episode": len(outcomes),
@@ -45,11 +45,8 @@ def _episode_counts(outcomes) -> dict:
 def resolve_tracking(args, cfg, fingerprint_seed):
     """Build run context, enforce the untracked-run guard, and make a tracker.
 
-    Returns None for modes that spend no episode credits (--audit,
-    --full-context): tracking applies to episode runs only.
+    Episode runs only: callers return before this for --audit/--full-context.
     """
-    if args.audit or args.full_context:
-        return None
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     cost_known = cfg.price_in is not None and cfg.price_out is not None
     defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
@@ -57,10 +54,7 @@ def resolve_tracking(args, cfg, fingerprint_seed):
                 # keeps it out of the variant tags in the run name.
                 "cost_known": cost_known}
     params = {"max_turns": 15, "seed": args.seed, "cost_known": cost_known}
-    # Resolve auto (None) here, not inside confirm_untracked: None is falsy and
-    # would silently decline the prompt on a real TTY.
-    interactive = (args.interactive if args.interactive is not None
-                   else sys.stdin.isatty())
+    interactive = args.interactive  # None => build_run_context resolves via TTY
     try:
         ctx = build_run_context(
             model=cfg.model, provider=args.model_config, policy=args.policy,
@@ -69,8 +63,10 @@ def resolve_tracking(args, cfg, fingerprint_seed):
     except UntrackedRunError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         raise SystemExit(1)
-    if (ctx.wandb_available is False and interactive is not False
-            and not confirm_untracked(interactive)):
+    # build_run_context got the tri-state; confirm_untracked needs a real bool
+    # (None is falsy and would silently decline the prompt on a real TTY).
+    can_prompt = interactive if interactive is not None else sys.stdin.isatty()
+    if ctx.wandb_available is False and not confirm_untracked(can_prompt):
         print("Aborted: run without wandb tracking declined.", file=sys.stderr)
         raise SystemExit(1)
     # Provenance for the frozen pair set; kept out of params so it cannot
