@@ -1,5 +1,4 @@
 import types
-import pytest
 from src.tracking.run_context import build_run_context
 from src.tracking.wandb_tracker import make_tracker, WandbTracker, NullTracker
 
@@ -7,6 +6,8 @@ from src.tracking.wandb_tracker import make_tracker, WandbTracker, NullTracker
 def _ctx(monkeypatch, tmp_path):
     monkeypatch.setenv("WANDB_API_KEY", "k")
     monkeypatch.setenv("WANDB_ENTITY", "my-team")
+    # Ambient WANDB_MODE=disabled would make build_run_context refuse the run.
+    monkeypatch.delenv("WANDB_MODE", raising=False)
     return build_run_context(model="m", provider="SAIL", policy="evidence",
                              split="dev", seed=0, params={}, defaults={},
                              timestamp="t", run_root=str(tmp_path))
@@ -77,7 +78,6 @@ def test_wandb_tracker_calls_through(monkeypatch, tmp_path):
     assert calls["summary"]["paired_ci/lo"] == 0.0
     assert calls["summary"]["total_cost_usd"] == 1.5
 
-    import pathlib
     f = tmp_path / "res.jsonl"
     f.write_text("{}", encoding="utf-8")
     tracker.finish([str(f), str(tmp_path / "missing.json")])
@@ -97,3 +97,36 @@ def test_wandb_tracker_degrades_on_init_failure(monkeypatch, tmp_path):
     assert tracker.degraded is True
     tracker.log_episode(0, {})   # no crash
     tracker.finish([])
+
+
+def test_wandb_tracker_degrades_mid_run(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    calls = {"log": 0, "finished": False}
+
+    def _log(d, commit=True):
+        calls["log"] += 1
+        raise RuntimeError("network blip")
+
+    fake = types.ModuleType("wandb")
+    fake.init = lambda **kw: None
+    fake.log = _log
+    fake.finish = lambda: calls.__setitem__("finished", True)
+    fake.run = types.SimpleNamespace(summary=object())
+    fake.Artifact = object
+    fake.log_artifact = lambda a: None
+    import sys
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+
+    tracker = make_tracker(ctx)
+    assert tracker.degraded is False
+    tracker.log_episode(0, {"episode": 0})   # wandb.log raises -> degrade
+    assert tracker.degraded is True
+    assert calls["log"] == 1
+
+    # Subsequent calls are no-ops: no further wandb calls, no crash.
+    tracker.log_episode(1, {"episode": 1})
+    tracker.log_summary({"n_pairs": 1}, {})
+    tracker.finish([])
+    assert calls["log"] == 1
+    assert calls["finished"] is False
+

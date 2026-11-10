@@ -37,7 +37,6 @@ class WandbTracker:
         self.ctx = ctx
         self.degraded = False
         self._wandb = None
-        self._warned = False
         try:
             import wandb  # lazy: only inside a live-tracking run
             wandb.init(project=ctx.project, name=ctx.run_name,
@@ -48,17 +47,15 @@ class WandbTracker:
             self._degrade(f"wandb init failed: {e}")
 
     def _degrade(self, reason: str) -> None:
+        # Warn at most once: any later failure is already degraded to no-op.
+        if self.degraded:
+            return
         self.degraded = True
         print(f"WARNING: wandb tracking unavailable ({reason}); "
               "continuing with local-only logging.")
 
     def _guard(self) -> bool:
-        if self.degraded:
-            return False
-        if self._wandb is None:
-            self._degrade("not initialized")
-            return False
-        return True
+        return not self.degraded
 
     def log_episode(self, episode_idx: int, outcome_summary: dict) -> None:
         if not self._guard():
@@ -99,9 +96,14 @@ class WandbTracker:
                 if os.path.exists(p):
                     art.add_file(p)
             self._wandb.log_artifact(art)
-            self._wandb.finish()
         except Exception as e:
             self._degrade(f"wandb finish failed: {e}")
+        finally:
+            # Always close the run, even if artifact logging failed.
+            try:
+                self._wandb.finish()
+            except Exception as e:
+                self._degrade(f"wandb finish failed: {e}")
 
 
 def make_tracker(ctx: RunContext) -> Tracker:
