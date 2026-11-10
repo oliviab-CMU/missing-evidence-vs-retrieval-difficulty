@@ -102,6 +102,13 @@ class LLMClient:
                         cost += tout / 1e6 * self.cfg.price_out
                     self.last_cost_usd = cost
                     self.total_cost_usd += cost
+                else:
+                    # Per-call stats describe only the last response: do not let a
+                    # usage-less response leave stale values from a previous call.
+                    self.last_usage = None
+                    self.last_tokens_in = 0
+                    self.last_tokens_out = 0
+                    self.last_cost_usd = 0.0
                 return _message_dict(resp.choices[0].message)
             except transient as e:
                 if attempt >= max_retries:

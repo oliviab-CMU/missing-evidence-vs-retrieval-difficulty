@@ -215,6 +215,43 @@ def test_client_ledger():
     assert abs(client.last_cost_usd - 0.0003) < 1e-12
     assert client.total_tokens == 300
     assert abs(client.total_cost_usd - 0.0003) < 1e-12
+    # Second call accumulates cumulatively; per-call stats stay per-call.
+    client.chat([{"role": "user", "content": "y"}])
+    assert client.last_tokens_in == 200 and client.last_tokens_out == 100
+    assert abs(client.last_cost_usd - 0.0003) < 1e-12
+    assert client.total_tokens == 600
+    assert client.total_tokens_in == 400 and client.total_tokens_out == 200
+    assert abs(client.total_cost_usd - 0.0006) < 1e-12
+
+def test_client_no_usage_resets_per_call_stats():
+    from src.agents import llm as m
+    cfg = m.LLMConfig("u", "k", "m", 0.5, 2.0)
+    client = m.LLMClient.__new__(m.LLMClient)
+    client.cfg = cfg; client.client = None
+    client.total_tokens = 0; client.total_tokens_in = 0; client.total_tokens_out = 0
+    client.total_cost_usd = 0.0; client.last_usage = None; client.last_cost_usd = 0.0
+    client.last_tokens_in = 0; client.last_tokens_out = 0
+    responses = [_StubResp("hi"), _StubResp("hi")]
+    responses[1].usage = None
+    client._raw_chat = lambda **kw: responses.pop(0)
+    client.chat([{"role": "user", "content": "x"}])
+    assert client.last_tokens_in == 200 and client.last_tokens_out == 100
+    client.chat([{"role": "user", "content": "x"}])
+    assert client.last_tokens_in == 0 and client.last_tokens_out == 0
+    assert client.last_cost_usd == 0.0
+    assert client.last_usage is None
+    # Cumulative totals are untouched by the usage-less response.
+    assert client.total_tokens_in == 200 and client.total_tokens_out == 100
+    assert abs(client.total_cost_usd - 0.0003) < 1e-12
+
+def test_fake_llm_zero_initialized():
+    fake = FakeLLM([])
+    assert fake.total_tokens_in == 0
+    assert fake.total_tokens_out == 0
+    assert fake.total_cost_usd == 0.0
+    assert fake.last_cost_usd == 0.0
+    assert fake.last_tokens_in == 0
+    assert fake.last_tokens_out == 0
 
 def test_client_no_usage_no_crash():
     from src.agents import llm as m
