@@ -27,7 +27,7 @@ image = (
         "vllm==0.10.1",
         "huggingface-hub[hf_transfer]",
     )
-    .env_modal({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
+    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
 )
 
 

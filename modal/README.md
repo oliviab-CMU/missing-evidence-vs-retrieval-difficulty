@@ -12,6 +12,10 @@ Pick any secret name you like; put it in your `.env`:
 
     MODAL_SECRET_NAME=<your-name>
 
+Note: this `modal/` directory is a namespace portion of the `modal` package —
+Python's regular-package rule means the installed Modal SDK always wins over
+it, so the scripts here never shadow `import modal`.
+
 ## Running experiments inside Modal (job-runner)
 
     modal run modal/run_experiment_modal.py --policy evidence

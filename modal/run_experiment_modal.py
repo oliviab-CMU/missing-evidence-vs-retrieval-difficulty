@@ -3,8 +3,9 @@
 Usage (see modal/README.md first):
     modal run modal/run_experiment_modal.py --policy evidence --n 20
 
-The function creates a named Modal secret at deploy time (MODAL_SECRET_NAME
-from your local .env) and the wandb team entity/project resolve from
+The function references the named Modal secret (created beforehand via
+`modal secret create`) whose name comes from MODAL_SECRET_NAME in your local
+.env, and the wandb team entity/project resolve from
 WANDB_API_KEY/WANDB_ENTITY inside the container.
 
 NOT executed as part of scaffolding work — running functions costs credits.
@@ -55,4 +56,4 @@ def run(policy: str = "evidence", n: int = 20, seed: int = 0,
 
 if __name__ == "__main__":
     with app.run():
-        run()
+        run.local()
