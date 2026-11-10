@@ -173,3 +173,32 @@ def test_record_snapshot_is_post_mutation_not_start_of_turn():
     snap1, snap2 = r["trace"][0]["record_snapshot"], r["trace"][1]["record_snapshot"]
     assert "1" in snap1["relations"] and snap1["unresolved"] == [1]
     assert snap2["linked_passages"] == [(1, 0)] and snap2["unresolved"] == []
+
+
+def test_trace_has_usage_fields():
+    llm = FakeLLM([
+        tool_msg("search", {"query": "Nissedal"}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    h = Harness(llm, policy="standard", episode_id="e1",
+                model="qwen3.5-9b", seed=2026)
+    r = h.run_episode(twin())
+    assert r["episode_id"] == "e1" and r["model"] == "qwen3.5-9b"
+    assert r["seed"] == 2026 and r["search_steps"] == 1
+    for t in r["trace"]:
+        assert set(t) >= {"tokens_in", "tokens_out", "cost_usd",
+                          "timestamp", "model"}
+        assert t["model"] == "qwen3.5-9b"
+
+def test_search_steps_zero_when_none():
+    llm = FakeLLM([tool_msg("answer", {"text": "north"})])
+    h = Harness(llm, policy="standard")
+    r = h.run_episode(twin())
+    assert r["search_steps"] == 0
+    assert r["episode_id"] is None and r["seed"] is None
+
+def test_model_defaults_to_llm_cfg():
+    llm = FakeLLM([tool_msg("answer", {"text": "north"})])
+    llm.cfg = None
+    h = Harness(llm, policy="standard")
+    assert h.model is None
