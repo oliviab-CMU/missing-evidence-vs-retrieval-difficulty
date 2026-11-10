@@ -2,7 +2,7 @@ import json
 import pytest
 from src.tracking.run_context import (sanitize_model, variant_tags,
                                       build_run_context, write_meta,
-                                      UntrackedRunError)
+                                      confirm_untracked, UntrackedRunError)
 
 def test_sanitize_model():
     assert sanitize_model("Qwen3.5-9B") == "qwen3-5-9b"
@@ -19,6 +19,7 @@ def test_variant_tags_empty_when_defaults():
 
 def test_build_context_names(monkeypatch, tmp_path):
     monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
     monkeypatch.setenv("WANDB_ENTITY", "my-team")
     ctx = build_run_context(
         model="Qwen3.5-9B", provider="SAIL", policy="evidence", split="dev",
@@ -32,6 +33,28 @@ def test_build_context_names(monkeypatch, tmp_path):
     assert ctx.config["model"] == "Qwen3.5-9B"
     assert ctx.config["provider"] == "SAIL"
     assert "git_commit" in ctx.config
+
+def test_build_context_name_with_variant_tags(monkeypatch, tmp_path):
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    ctx = build_run_context(
+        model="m", provider="SAIL", policy="evidence", split="dev",
+        seed=42, params={"seed": 42, "confidence_threshold": 0.5},
+        defaults={"seed": 0, "confidence_threshold": 0.3},
+        timestamp="20261109-153012", run_root=str(tmp_path))
+    assert ctx.run_id == "evidence_dev_20261109-153012"
+    assert ctx.run_name == "evidence_dev_seed42_thresh0.5_20261109-153012"
+
+def test_confirm_untracked_short_circuit_and_noninteractive(monkeypatch):
+    def _boom(_prompt=""):
+        raise AssertionError("must not prompt when ALLOW_UNTRACKED=1")
+
+    monkeypatch.setattr("builtins.input", _boom)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    assert confirm_untracked(interactive=True) is True
+
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    assert confirm_untracked(interactive=False) is False
 
 def test_guard_noninteractive_refuses(monkeypatch, tmp_path):
     monkeypatch.delenv("WANDB_API_KEY", raising=False)
@@ -63,6 +86,7 @@ def test_guard_allow_untracked_env(monkeypatch, tmp_path):
 
 def test_write_meta_roundtrip(monkeypatch, tmp_path):
     monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
     monkeypatch.setenv("WANDB_ENTITY", "my-team")
     ctx = build_run_context(model="m", provider="SAIL", policy="evidence",
                             split="dev", seed=0, params={}, defaults={},

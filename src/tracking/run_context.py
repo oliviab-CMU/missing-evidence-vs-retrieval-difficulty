@@ -5,7 +5,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 PROMPT_SYSTEM_VERSION = "1"
@@ -86,6 +86,7 @@ def build_run_context(model: str, provider: str, policy: str, split: str,
     tags = variant_tags(params, defaults)
     run_name = "_".join([policy, split] + tags + [timestamp]) if tags else run_id
     entity = os.environ.get("WANDB_ENTITY", "")
+    # No entity configured: fall back to a bare (unqualified) project name.
     project = f"{entity}/{sanitize_model(model)}" if entity else sanitize_model(model)
     config = {
         "model": model,
