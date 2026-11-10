@@ -1,6 +1,7 @@
 """CLI entry points: audit/freeze pipeline, episode runs, full-context control."""
 from __future__ import annotations
-import argparse, json
+import argparse, json, os, sys
+from datetime import datetime
 from pathlib import Path
 from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
@@ -11,6 +12,10 @@ from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate
 from src.eval.full_context import run_full_context
+from src.tracking.dotenv import load_dotenv
+from src.tracking.run_context import (build_run_context, confirm_untracked,
+                                      write_meta, UntrackedRunError)
+from src.tracking.wandb_tracker import make_tracker
 
 def load_pairs(path: str):
     lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
@@ -28,7 +33,70 @@ class LLMJudge(JudgeClient):
             response_format={"type": "json_object"})
         return msg.get("content") or ""
 
+def _episode_counts(outcomes) -> dict:
+    from collections import Counter
+    counts = Counter(o.category for o in outcomes)
+    acts = Counter(o.action for o in outcomes)
+    return {"episode": len(outcomes),
+            **{f"categories/{k}": v for k, v in counts.items()},
+            **{f"action/{k}": v for k, v in acts.items()}}
+
+
+def resolve_tracking(args, cfg, fingerprint_seed):
+    """Build run context, enforce the untracked-run guard, and make a tracker.
+
+    Returns None for modes that spend no episode credits (--audit,
+    --full-context): tracking applies to episode runs only.
+    """
+    if args.audit or args.full_context:
+        return None
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    cost_known = cfg.price_in is not None and cfg.price_out is not None
+    defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+                # cost_known is derived, not tunable; mirroring it in defaults
+                # keeps it out of the variant tags in the run name.
+                "cost_known": cost_known}
+    params = {"max_turns": 15, "seed": args.seed, "cost_known": cost_known}
+    # Resolve auto (None) here, not inside confirm_untracked: None is falsy and
+    # would silently decline the prompt on a real TTY.
+    interactive = (args.interactive if args.interactive is not None
+                   else sys.stdin.isatty())
+    try:
+        ctx = build_run_context(
+            model=cfg.model, provider=args.model_config, policy=args.policy,
+            split=args.split, seed=args.seed, params=params, defaults=defaults,
+            timestamp=timestamp, interactive=interactive)
+    except UntrackedRunError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        raise SystemExit(1)
+    if (ctx.wandb_available is False and interactive is not False
+            and not confirm_untracked(interactive)):
+        print("Aborted: run without wandb tracking declined.", file=sys.stderr)
+        raise SystemExit(1)
+    # Provenance for the frozen pair set; kept out of params so it cannot
+    # produce a variant tag in the run name.
+    ctx.config["fingerprint_seed"] = fingerprint_seed
+    write_meta(ctx)  # hard failure here (OSError propagates) — before episodes
+    return ctx, make_tracker(ctx)
+
+
+def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | None:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8")).get("seed")
+    except (OSError, ValueError):
+        return None
+
+
 def main():
+    load_dotenv()
+    raise SystemExit(main_parsed(sys.argv[1:], env=dict(os.environ)))
+
+
+def main_parsed(argv: list[str], env: dict) -> int:
+    # Test seam: `env` supplies defaults for keys not already in the process
+    # environment (real environment always wins, matching load_dotenv).
+    for k, v in env.items():
+        os.environ.setdefault(k, v)
     ap = argparse.ArgumentParser()
     ap.add_argument("--audit", action="store_true")
     ap.add_argument("--n", type=int, default=1400)
@@ -40,7 +108,14 @@ def main():
     ap.add_argument("--split", type=str, default="dev")
     ap.add_argument("--full-context", action="store_true")
     ap.add_argument("--out", type=str, default=None)
-    args = ap.parse_args()
+    ap.add_argument("--allow-untracked", action="store_true")
+    ap.add_argument("--interactive", dest="interactive",
+                    action="store_true", default=None)
+    ap.add_argument("--no-interactive", dest="interactive",
+                    action="store_false")
+    args = ap.parse_args(argv)
+    if args.allow_untracked:
+        os.environ["ALLOW_UNTRACKED"] = "1"
 
     cfg = LLMConfig.from_env(args.model_config)
     client = LLMClient(cfg)
@@ -55,7 +130,7 @@ def main():
         Path("src/data/rejected_pairs.json").write_text(
             json.dumps(result.rejected, indent=2), encoding="utf-8")
         print(json.dumps(result.fingerprint))
-        return
+        return 0
 
     if not Path("src/data/pairs_fingerprint.json").exists():
         raise SystemExit("pairs_fingerprint.json missing — run --audit first (spec: no episodes before audit)")
@@ -69,22 +144,40 @@ def main():
             for r in fc:
                 f.write(json.dumps(r, default=str) + "\n")
         print(f"wrote {len(fc)} full-context results to {out_path}")
-        return
+        return 0
+
+    # --- tracking setup: guard, meta, tracker (episode runs only) ---
+    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed())
 
     outcomes = []
+    episode_idx = 0
     with open(out_path, "w", encoding="utf-8") as f:
         for pair in pairs:
-            harness = Harness(client, policy=args.policy)
+            harness = Harness(client, policy=args.policy, model=cfg.model,
+                              seed=args.seed)
             for condition in ("available", "missing"):
                 twin = pair.available if condition == "available" else pair.missing
+                episode_id = f"{pair.pair_id}_{condition}"
+                harness.episode_id = episode_id
                 result = harness.run_episode(twin)
                 f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
-                                    "policy": args.policy, "result": result}, default=str) + "\n")
+                                    "policy": args.policy, "result": result,
+                                    "model": cfg.model, "seed": args.seed,
+                                    "run_id": ctx.run_id, "episode_id": episode_id,
+                                    "total_cost_usd": client.total_cost_usd},
+                                   default=str) + "\n")
                 outcomes.append(classify_episode(pair, condition, result))
+                episode_idx += 1
+                tracker.log_episode(episode_idx, _episode_counts(outcomes))
     summary = aggregate(outcomes, pairs)
     sp = out_path.with_name(f"summary_{args.split}_{args.policy}.json")
     sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    tracker.log_summary(summary, {"total_cost_usd": client.total_cost_usd,
+                                   "total_tokens_in": client.total_tokens_in,
+                                   "total_tokens_out": client.total_tokens_out})
+    tracker.finish([str(out_path), str(sp)])
     print(json.dumps(summary["paired_ci"]))
+    return 0
 
 if __name__ == "__main__":
     main()
