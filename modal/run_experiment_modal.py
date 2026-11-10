@@ -17,7 +17,14 @@ from src.tracking.dotenv import load_dotenv
 load_dotenv()
 
 import os
+import pathlib
 import sys
+
+# Modal mounts only the entrypoint's directory (`modal/`) by default; mount the
+# repo root at /root so `import src...` works inside the container. copy=False
+# keeps it a mount (no image-layer copy). `.env` is excluded so local secrets
+# never travel into the container — the Modal secret supplies them instead.
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _secret_name = os.environ.get("MODAL_SECRET_NAME", "").strip()
 if not _secret_name:
@@ -28,9 +35,14 @@ if not _secret_name:
 
 app = modal.App("run-experiment")
 
-image = modal.Image.debian_slim(python_version="3.11").pip_install(
-    "datasets==5.1.0", "rank_bm25==0.2.2", "openai==2.24.0", "httpx==0.28.1",
-    "wandb",
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install(
+        "datasets==5.1.0", "rank_bm25==0.2.2", "openai==2.24.0",
+        "httpx==0.28.1", "wandb",
+    )
+    .add_local_dir(str(_REPO_ROOT), "/root", copy=False,
+                   ignore=["**/.env", "**/__pycache__/**"])
 )
 
 
@@ -54,6 +66,7 @@ def run(policy: str = "evidence", n: int = 20, seed: int = 0,
         raise SystemExit(rc)
 
 
-if __name__ == "__main__":
-    with app.run():
-        run.local()
+# No __main__ block on purpose: running this file directly with plain `python`
+# would execute the experiment on the local machine (no tracking, real credits).
+# Launch the cloud job instead:
+#     modal run modal/run_experiment_modal.py --policy evidence --n 20

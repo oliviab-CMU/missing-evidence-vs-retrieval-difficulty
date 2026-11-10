@@ -28,10 +28,25 @@ inside the container is non-interactive: either include a working
 `WANDB_API_KEY` in the secret or set `ALLOW_UNTRACKED=1` in the secret —
 without one of these the run refuses to start (credit protection).
 
+The secret must ALSO contain
+`WANDB_ENTITY=missing-evidence-vs-retrieval-difficulty`; without it the wandb
+project is unqualified (`<sanitized-model>` instead of
+`missing-evidence-vs-retrieval-difficulty/<sanitized-model>`).
+
+The pairs JSONL (e.g. `src/data/dev_pairs.jsonl`) and
+`src/data/pairs_fingerprint.json` must exist in the mounted repo — the image
+mounts the repo root, so committed data travels with it. If they are absent,
+run `--audit` once in-container first (it calls the judge API and spends
+credits).
+
 Per-model wandb projects are automatic: the project is
 `missing-evidence-vs-retrieval-difficulty/<sanitized-model-name>`, created on
 first log. Costs: `run` bills GPU/CPU only while the function executes;
 `scaledown_window` on the serving app keeps idle cost near zero.
+
+Tracking requires the `wandb` package; the Modal image installs it explicitly
+(it is not in `requirements.txt` by design — local runs need it for live
+tracking, CI/tests never import it).
 
 ## Serving a self-hosted model with vLLM (OpenAI-compatible endpoint)
 

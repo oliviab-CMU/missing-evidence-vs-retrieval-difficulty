@@ -34,8 +34,14 @@ class LLMJudge(JudgeClient):
             response_format={"type": "json_object"})
         return msg.get("content") or ""
 
+# Category renamed at the logging boundary (code term -> proposal term); the
+# summary uses the same rename, so per-episode and summary keys stay aligned.
+_CATEGORY_RENAMES = {"premature_refusal": "premature_abstention"}
+
+
 def _episode_counts(outcomes) -> dict:
-    counts = Counter(o.category for o in outcomes)
+    counts = Counter(_CATEGORY_RENAMES.get(o.category, o.category)
+                     for o in outcomes)
     acts = Counter(o.action for o in outcomes)
     return {"episode": len(outcomes),
             **{f"categories/{k}": v for k, v in counts.items()},
@@ -50,6 +56,9 @@ def resolve_tracking(args, cfg, fingerprint_seed):
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     cost_known = cfg.price_in is not None and cfg.price_out is not None
     defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+                # seed defaults to 0; without this every default run would be
+                # tagged seed0. Only non-zero seeds are variants.
+                "seed": 0,
                 # cost_known is derived, not tunable; mirroring it in defaults
                 # keeps it out of the variant tags in the run name.
                 "cost_known": cost_known}
@@ -73,7 +82,15 @@ def resolve_tracking(args, cfg, fingerprint_seed):
     # produce a variant tag in the run name.
     ctx.config["fingerprint_seed"] = fingerprint_seed
     write_meta(ctx)  # hard failure here (OSError propagates) — before episodes
-    return ctx, make_tracker(ctx)
+    tracker = make_tracker(ctx)
+    # wandb key present but unusable (bad/expired key, 401): WandbTracker
+    # degrades to a no-op at init. That is the same credit risk as no key at
+    # all, so re-apply the untracked-run protection before any episode starts.
+    if tracker.degraded and not confirm_untracked(can_prompt):
+        print("Aborted: untracked run declined "
+              "(wandb initialization failed).", file=sys.stderr)
+        raise SystemExit(1)
+    return ctx, tracker
 
 
 def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | None:
@@ -147,33 +164,43 @@ def main_parsed(argv: list[str], env: dict) -> int:
 
     outcomes = []
     episode_idx = 0
-    with open(out_path, "w", encoding="utf-8") as f:
-        for pair in pairs:
-            harness = Harness(client, policy=args.policy, model=cfg.model,
-                              seed=args.seed)
-            for condition in ("available", "missing"):
-                twin = pair.available if condition == "available" else pair.missing
-                episode_id = f"{pair.pair_id}_{condition}"
-                harness.episode_id = episode_id
-                result = harness.run_episode(twin)
-                f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
-                                    "policy": args.policy, "result": result,
-                                    "model": cfg.model, "seed": args.seed,
-                                    "run_id": ctx.run_id, "episode_id": episode_id,
-                                    "total_cost_usd": client.total_cost_usd},
-                                   default=str) + "\n")
-                outcomes.append(classify_episode(pair, condition, result))
-                episode_idx += 1
-                tracker.log_episode(episode_idx, _episode_counts(outcomes))
-    summary = aggregate(outcomes, pairs)
     sp = out_path.with_name(f"summary_{args.split}_{args.policy}.json")
-    sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    tracker.log_summary(summary, {"total_cost_usd": client.total_cost_usd,
-                                   "total_tokens_in": client.total_tokens_in,
-                                   "total_tokens_out": client.total_tokens_out})
-    tracker.finish([str(out_path), str(sp)])
-    print(json.dumps(summary["paired_ci"]))
-    return 0
+    # Artifacts known before the loop so a mid-run crash can still close the
+    # wandb run; finish() skips paths that do not exist yet (summary).
+    artifact_paths = [str(out_path), str(sp)]
+    finished = False
+    try:
+        with open(out_path, "w", encoding="utf-8") as f:
+            for pair in pairs:
+                harness = Harness(client, policy=args.policy, model=cfg.model,
+                                  seed=args.seed)
+                for condition in ("available", "missing"):
+                    twin = pair.available if condition == "available" else pair.missing
+                    episode_id = f"{pair.pair_id}_{condition}"
+                    harness.episode_id = episode_id
+                    result = harness.run_episode(twin)
+                    f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
+                                        "policy": args.policy, "result": result,
+                                        "model": cfg.model, "seed": args.seed,
+                                        "run_id": ctx.run_id, "episode_id": episode_id,
+                                        "total_cost_usd": client.total_cost_usd},
+                                       default=str) + "\n")
+                    outcomes.append(classify_episode(pair, condition, result))
+                    episode_idx += 1
+                    tracker.log_episode(episode_idx, _episode_counts(outcomes))
+        summary = aggregate(outcomes, pairs)
+        sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        tracker.log_summary(summary, {"total_cost_usd": client.total_cost_usd,
+                                       "total_tokens_in": client.total_tokens_in,
+                                       "total_tokens_out": client.total_tokens_out})
+        finished = True  # set before the call: finish runs at most once
+        tracker.finish(artifact_paths)
+        print(json.dumps(summary["paired_ci"]))
+        return 0
+    finally:
+        # Crash mid-run: close the wandb run with whatever artifacts exist.
+        if not finished:
+            tracker.finish(artifact_paths)
 
 if __name__ == "__main__":
     main()

@@ -114,8 +114,8 @@ def confirm_untracked(interactive: bool) -> bool:
     if not interactive:
         return False
     print("WARNING: wandb tracking unavailable. Episodes will call "
-          f"{os.environ.get('MODEL_CONFIG', 'the model provider')} and may "
-          "spend credits while logging only locally.")
+          "the model provider and may spend credits while logging only "
+          "locally.")
     answer = input("Proceed without wandb tracking? [y/N] ").strip().lower()
     return answer in ("y", "yes")
 

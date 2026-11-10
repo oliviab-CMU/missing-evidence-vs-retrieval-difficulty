@@ -187,8 +187,9 @@ def test_trace_has_usage_fields():
     assert r["seed"] == 2026 and r["search_steps"] == 1
     for t in r["trace"]:
         assert set(t) >= {"tokens_in", "tokens_out", "cost_usd",
-                          "timestamp", "model"}
+                          "timestamp", "model", "seed"}
         assert t["model"] == "qwen3.5-9b"
+        assert t["seed"] == 2026
 
 def test_search_steps_zero_when_none():
     llm = FakeLLM([tool_msg("answer", {"text": "north"})])

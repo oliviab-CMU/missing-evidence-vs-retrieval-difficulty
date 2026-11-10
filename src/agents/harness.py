@@ -47,7 +47,7 @@ class Harness:
                      "tokens_out": getattr(self.llm, "last_tokens_out", 0),
                      "cost_usd": getattr(self.llm, "last_cost_usd", 0.0),
                      "timestamp": datetime.now(timezone.utc).isoformat(),
-                     "model": self.model}
+                     "model": self.model, "seed": self.seed}
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
                 # Any tool call counts as activity: an agent that keeps acting is
