@@ -44,9 +44,9 @@ Per-model wandb projects are automatic: the project is
 first log. Costs: `run` bills GPU/CPU only while the function executes;
 `scaledown_window` on the serving app keeps idle cost near zero.
 
-Tracking requires the `wandb` package; the Modal image installs it explicitly
-(it is not in `requirements.txt` by design — local runs need it for live
-tracking, CI/tests never import it).
+Tracking requires the `wandb` package; it is in `requirements.txt`, and the
+Modal image also installs it explicitly. Tests inject a fake wandb module,
+so the test suite never imports or contacts the real one.
 
 ## Serving a self-hosted model with vLLM (OpenAI-compatible endpoint)
 

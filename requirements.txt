@@ -5,3 +5,5 @@ rank_bm25==0.2.2
 openai==2.24.0
 # Required by the test suite (openai SDK transport; also used to build error fixtures).
 httpx==0.28.1
+# Experiment tracking (wandb_tracker imports it lazily on live-tracked runs only).
+wandb==0.31.0
