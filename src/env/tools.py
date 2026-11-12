@@ -1,6 +1,7 @@
 """Tool registry. Same four task tools for every policy; evidence actions only for
 the evidence-record policy (record is not None)."""
 from __future__ import annotations
+import math
 from typing import Any
 from src.env.pool import Pool
 from src.env.evidence_record import EvidenceRecord
@@ -39,16 +40,23 @@ def _require_int(args: dict, key: str, default: Any = None) -> int:
 
 
 def _require_float(args: dict, key: str) -> float:
-    """Coerce float-ish values; bools are rejected (isinstance(True, int) is True)."""
+    """Coerce float-ish values; bools and non-finite values are rejected.
+
+    NaN/inf would break strict JSON in traces, and NaN compares False against
+    the threshold (silently resetting the low-confidence streak).
+    """
     if key not in args or args.get(key) is None:
         raise ToolArgError(f"'{key}' is required")
     value = args[key]
     if isinstance(value, bool):
-        raise ToolArgError(f"'{key}' must be a number, got {value!r}")
+        raise ToolArgError(f"'{key}' must be a finite number, got {value!r}")
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
-        raise ToolArgError(f"'{key}' must be a number, got {value!r}") from None
+        raise ToolArgError(f"'{key}' must be a finite number, got {value!r}") from None
+    if not math.isfinite(number):
+        raise ToolArgError(f"'{key}' must be a finite number, got {value!r}")
+    return number
 
 
 class ToolRegistry:
@@ -121,8 +129,6 @@ class ToolRegistry:
         if name == "abstain":
             raise EpisodeEnd({"action": "abstain", "reason": _require_str(args, "reason")})
         if name == "report_confidence":
-            if not self.confidence_mode:
-                raise ValueError(f"Unknown tool: {name}")
             return {"confidence": _require_float(args, "confidence")}
         if self.record is not None:
             if name == "note_relation":

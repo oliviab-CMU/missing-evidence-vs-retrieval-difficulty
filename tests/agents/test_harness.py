@@ -206,6 +206,24 @@ def test_confidence_kwargs_control_stopping():
     assert r2["action"] == "abstain" and r2["turns"] == 2
 
 
+def test_reports_made_counts_reporting_turns_not_calls():
+    # Two report_confidence calls in one turn count once: engagement measures
+    # participation (turns with a report), not call volume.
+    msg = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function",
+         "function": {"name": "report_confidence",
+                      "arguments": json.dumps({"confidence": 0.9})}},
+        {"id": "c2", "type": "function",
+         "function": {"name": "report_confidence",
+                      "arguments": json.dumps({"confidence": 0.8})}},
+    ]}
+    llm = FakeLLM([msg, tool_msg("answer", {"text": "north"})])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "answer"
+    assert r["engagement"]["reports_made"] == 1
+    assert r["engagement"]["unreported_turns"] == 1
+
+
 def test_confidence_forced_abstain_reason_wording():
     llm = FakeLLM([tool_msg("report_confidence", {"confidence": 0.1})] * 2)
     r = Harness(llm, policy="confidence").run_episode(twin())

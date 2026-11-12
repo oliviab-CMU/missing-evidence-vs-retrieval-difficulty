@@ -37,7 +37,9 @@ def test_report_confidence_call_echoes_value_and_is_not_terminal():
 
 def test_report_confidence_rejects_bad_args():
     reg = ToolRegistry(Pool(twin()), record=None, confidence_mode=True)
-    for bad in ({"confidence": True}, {"confidence": None}, {"confidence": "high"}, {}):
+    for bad in ({"confidence": True}, {"confidence": None},
+                {"confidence": "high"}, {}, {"confidence": float("nan")},
+                {"confidence": float("inf")}, {"confidence": "-inf"}):
         with pytest.raises(ToolArgError):
             reg.call("report_confidence", bad)
 

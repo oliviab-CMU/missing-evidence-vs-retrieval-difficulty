@@ -83,6 +83,9 @@ class Harness:
                                      "content": json.dumps(result, default=str)})
                 # Count this turn's reports (or lack of them) before any early
                 # return so a terminal turn is still accounted for.
+                # reports_made counts REPORTING TURNS, not report calls: a turn
+                # with several report_confidence calls counts once (engagement
+                # measures participation, not call volume).
                 if confidence:
                     if reported is None:
                         unreported_turns += 1  # I8: make degeneration visible
@@ -135,24 +138,6 @@ class Harness:
         raw_args = tc["function"]["arguments"]
         args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
         return registry.call(tc["function"]["name"], args)
-
-    def _parse_confidence(self, text: str) -> float | None:
-        try:
-            start = text.find("{")
-            end = text.rfind("}")
-            if start == -1 or end == -1:
-                return None
-            data = json.loads(text[start:end + 1])
-            if not isinstance(data, dict):
-                return None
-            value = data.get("confidence")
-            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-                return None
-            if isinstance(value, str):
-                return float(value.strip())  # e.g. "0.85"
-            return float(value)
-        except (ValueError, TypeError, json.JSONDecodeError):
-            return None
 
     def _finish(self, result: dict, turn: int, trace: list[dict],
                 confidence_unreported_turns: int = 0,
