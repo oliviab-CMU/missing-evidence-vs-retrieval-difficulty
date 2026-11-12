@@ -250,6 +250,20 @@ def test_standard_policy_has_no_engagement_and_zero_unreported():
     assert r["confidence_unreported_turns"] == 0
 
 
+def test_evidence_engagement_fields():
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "bridge fact"}),
+        tool_msg("search", {"query": "bridge"}),
+        tool_msg("search", {"query": "bridge again"}),
+        tool_msg("search", {"query": "still nothing"}),
+    ])
+    r = Harness(llm, policy="evidence").run_episode(twin())
+    assert r["engagement"]["relations_noted"] == 1
+    assert r["engagement"]["links_made"] == 0
+    assert r["engagement"]["forced_abstain"] is True
+    assert r["engagement"]["progress_stall_turn"] == 3
+
+
 def _raw_tool_msg(name, raw_arguments, call_id="c"):
     return {"role": "assistant", "content": None,
             "tool_calls": [{"id": call_id, "type": "function",

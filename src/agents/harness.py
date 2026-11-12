@@ -41,6 +41,8 @@ class Harness:
         unreported_turns = 0
         reports_made = 0
         low_conf_turns = 0
+        relations_noted = 0
+        links_made = 0
         while turn < self.max_turns:
             turn += 1
             if self.policy == "evidence" and record is not None:
@@ -57,6 +59,11 @@ class Harness:
             reported = None  # most recent report_confidence value this turn
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
+                # Engagement telemetry for the evidence policy: count record
+                # mutations the model attempted (call names, per the spec).
+                if record is not None:
+                    relations_noted += entry["tool_calls"].count("note_relation")
+                    links_made += entry["tool_calls"].count("link_passage")
                 # Activity is logged for trace analysis; stopping is
                 # progress-based (see EvidenceRecord.should_abstain).
                 if record is not None:
@@ -100,7 +107,10 @@ class Harness:
                     trace.append(entry)
                     return self._finish(ended.result, turn, trace,
                                         unreported_turns,
-                                        self._engagement(reports_made, unreported_turns))
+                                        self._engagement(
+                                            reports_made, unreported_turns,
+                                            relations_noted=relations_noted,
+                                            links_made=links_made))
             else:
                 entry["content"] = msg.get("content")
                 if confidence:
@@ -121,13 +131,26 @@ class Harness:
                 return self._finish(
                     {"action": "abstain",
                      "reason": "unresolved evidence, agent stalled"},
-                    turn, trace, unreported_turns)
+                    turn, trace, unreported_turns,
+                    self._engagement(
+                        reports_made, unreported_turns,
+                        relations_noted=relations_noted, links_made=links_made,
+                        forced_abstain=True, progress_stall_turn=turn))
         return self._finish({"action": "exhausted", "answer": None, "reason": "turn cap"},
                             turn, trace, unreported_turns,
-                            self._engagement(reports_made, unreported_turns))
+                            self._engagement(
+                                reports_made, unreported_turns,
+                                relations_noted=relations_noted,
+                                links_made=links_made))
 
     def _engagement(self, reports_made: int, unreported_turns: int,
-                    forced_abstain: bool = False) -> dict | None:
+                    forced_abstain: bool = False,
+                    relations_noted: int = 0, links_made: int = 0,
+                    progress_stall_turn: int | None = None) -> dict | None:
+        if self.policy == "evidence":
+            return {"relations_noted": relations_noted, "links_made": links_made,
+                    "forced_abstain": forced_abstain,
+                    "progress_stall_turn": progress_stall_turn}
         if self.policy != "confidence":
             return None
         return {"reports_made": reports_made, "unreported_turns": unreported_turns,

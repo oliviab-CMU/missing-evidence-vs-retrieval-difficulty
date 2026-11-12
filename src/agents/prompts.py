@@ -21,8 +21,8 @@ note_relation (register a relation the question requires), link_passage (attach 
 passage to a relation as support), flag_unresolved (mark a relation you could not find).
 Maintain the EVIDENCE RECORD shown in your context: note every required relation, link
 passages as soon as you find support, flag relations that stay missing.
-The harness will abstain on your behalf if the record keeps unresolved relations and stops
-improving. Answer only when every required relation has linked support."""
+The harness will abstain on your behalf if required relations stay unresolved while you
+stop finding new evidence. Answer only when every required relation has linked support."""
 
 def render_task(twin) -> str:
     titles = "\n".join(f"[{p.idx}] {p.title}" for p in twin.paragraphs)
