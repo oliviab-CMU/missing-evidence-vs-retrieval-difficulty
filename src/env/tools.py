@@ -129,6 +129,10 @@ class ToolRegistry:
         if name == "abstain":
             raise EpisodeEnd({"action": "abstain", "reason": _require_str(args, "reason")})
         if name == "report_confidence":
+            # Only the confidence policy exposes this tool; otherwise the name
+            # falls through to the Unknown-tool raise below.
+            if not self.confidence_mode:
+                raise ValueError(f"Unknown tool: {name}")
             return {"confidence": _require_float(args, "confidence")}
         if self.record is not None:
             if name == "note_relation":

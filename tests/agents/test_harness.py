@@ -224,6 +224,19 @@ def test_reports_made_counts_reporting_turns_not_calls():
     assert r["engagement"]["unreported_turns"] == 1
 
 
+def test_report_confidence_unknown_in_non_confidence_policy():
+    # A model calling report_confidence outside the confidence policy gets an
+    # error tool result (unknown tool), not a successful confidence echo.
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": 0.9}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="standard").run_episode(twin())
+    assert r["action"] == "answer"
+    tool_msgs = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert "Unknown tool" in json.loads(tool_msgs[0]["content"])["error"]
+
+
 def test_confidence_forced_abstain_reason_wording():
     llm = FakeLLM([tool_msg("report_confidence", {"confidence": 0.1})] * 2)
     r = Harness(llm, policy="confidence").run_episode(twin())

@@ -35,6 +35,14 @@ def test_report_confidence_call_echoes_value_and_is_not_terminal():
     assert reg.call("report_confidence", {"confidence": "0.25"}) == {"confidence": 0.25}
 
 
+def test_report_confidence_rejected_without_confidence_mode():
+    # The name must not be callable on a plain registry: the branch is gated so
+    # an unknown-tool error is raised rather than echoing the value.
+    reg = ToolRegistry(Pool(twin()), record=None)
+    with pytest.raises(ValueError, match="Unknown tool: report_confidence"):
+        reg.call("report_confidence", {"confidence": 0.9})
+
+
 def test_report_confidence_rejects_bad_args():
     reg = ToolRegistry(Pool(twin()), record=None, confidence_mode=True)
     for bad in ({"confidence": True}, {"confidence": None},
