@@ -25,6 +25,10 @@ def load_pairs(path: str):
 class LLMJudge(JudgeClient):
     def __init__(self, client: LLMClient):
         self.client = client
+    @property
+    def total_cost_usd(self):
+        """Audit cost ledger lives on the wrapped client; expose it to callers."""
+        return self.client.total_cost_usd
     def complete(self, system: str, user: str) -> str:
         # Route through LLMClient.chat so judge calls get retries + token
         # accounting on the judge's own client (separate from episode budget).
@@ -143,9 +147,13 @@ def main_parsed(argv: list[str], env: dict) -> int:
                   "(JUDGE_* unset or incomplete) — gate verdicts share the "
                   "agent's blindspots", file=sys.stderr)
         judge_client = LLMClient(judge_cfg)
+        judge = LLMJudge(judge_client)
         examples = filter_2hop(load_examples())
         cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
-        result = audit_and_freeze(cands, LLMJudge(judge_client), dev_n=100,
+        # No judge_cost snapshot here: the judge spends during the audit, so
+        # audit_and_freeze reads the ledger after the gates have run (LLMJudge
+        # exposes the wrapped client's total_cost_usd for that read).
+        result = audit_and_freeze(cands, judge, dev_n=100,
                                   heldout_n=250, seed=args.seed)
         write_sets(result, "src/data")
         # Persist rejected pairs so gate failures are reported, not silently dropped.

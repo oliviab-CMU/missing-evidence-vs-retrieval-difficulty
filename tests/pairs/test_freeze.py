@@ -77,6 +77,49 @@ def test_rejected_pairs_are_reported():
     assert result.dev == [] and result.heldout == []
     assert result.rejected == [("p000", "gate2_missing_unanswerable")]
 
+def test_fingerprint_reports_yield_and_cost():
+    # Yield must be measurable so `--n` can be sized from observed audit costs.
+    class TwoPassJudge(AllPassJudge):
+        def __init__(self):
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                if self.gate2_calls > 2:
+                    return json.dumps({"derivable": True, "answer": "leak"})
+            return super().complete(system, user)
+
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(5)]
+    result = audit_and_freeze(pairs, TwoPassJudge(), dev_n=5, heldout_n=0,
+                              judge_cost=0.25)
+    assert result.fingerprint["yield"] == {"passed": 2, "candidates": 5,
+                                           "rate": 0.4}
+    assert result.fingerprint["audit_cost_usd"] == 0.25
+
+
+def test_fingerprint_yield_with_no_candidates():
+    result = audit_and_freeze([], AllPassJudge(), dev_n=1, heldout_n=1)
+    assert result.fingerprint["yield"] == {"passed": 0, "candidates": 0,
+                                           "rate": 0.0}
+    # No cost source supplied -> explicit None, not a fabricated zero.
+    assert result.fingerprint["audit_cost_usd"] is None
+
+
+def test_fingerprint_reads_cost_from_judge_ledger():
+    # The --audit path does not thread a cost arg: the judge's own ledger is
+    # read after the gates ran, so the fingerprint reflects real audit spend.
+    class CostlyJudge(AllPassJudge):
+        total_cost_usd = 0.0
+        def complete(self, system, user):
+            self.total_cost_usd += 0.01
+            return super().complete(system, user)
+
+    judge = CostlyJudge()
+    result = audit_and_freeze([(toy_pair("p000"), [])], judge, dev_n=1, heldout_n=0)
+    assert result.fingerprint["audit_cost_usd"] == judge.total_cost_usd
+    assert result.fingerprint["audit_cost_usd"] > 0
+
+
 def toy_example(eid, name):
     paras = [
         Paragraph(idx=0, title=name, text=f"{name} is a place.", is_supporting=True),

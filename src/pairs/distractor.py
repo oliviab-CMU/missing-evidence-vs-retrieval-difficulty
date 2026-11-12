@@ -42,6 +42,10 @@ def generate_candidates(ex: MusiqueExample, index: EntityIndex,
                         max_candidates: int = 3) -> list[DistractorCandidate]:
     bridge_idx = ex.decomposition[1].paragraph_support_idx
     bridge_len = len(ex.paragraphs[bridge_idx].text)
+    # A candidate duplicating an existing pool paragraph would swap in content
+    # the agent already has: exact (title, text) match, so a same-title but
+    # different-text paragraph remains a valid candidate.
+    pool_keys = {(p.title, p.text) for p in ex.paragraphs}
     hop1_entities = {ex.decomposition[0].answer} | set(ex.answer_aliases)
     # entity-matched: from other examples mentioning the hop-1 answer entity
     matched = []
@@ -49,6 +53,8 @@ def generate_candidates(ex: MusiqueExample, index: EntityIndex,
     for entity in sorted(hop1_entities):
         for p in _find_entity_paragraphs(entity, index, exclude_example_ids={ex.id}):
             if p.is_supporting:  # never steal another question's supporting paragraph
+                continue
+            if (p.title, p.text) in pool_keys:
                 continue
             # Dedupe on identity: (title, idx) collides across examples.
             key = id(p)
@@ -64,10 +70,15 @@ def generate_candidates(ex: MusiqueExample, index: EntityIndex,
     if len(cands) < max_candidates:
         pool_d = [p for p in ex.paragraphs if not p.is_supporting]
         pool_d.sort(key=lambda p: abs(len(p.text) - bridge_len))
+        emitted: set[tuple[str, str]] = set()
         for p in pool_d:
             if len(cands) >= max_candidates:
                 break
             if p.idx == bridge_idx:  # never return the bridge paragraph itself
                 continue
+            key = (p.title, p.text)
+            if key in emitted:  # a repeated pool entry adds nothing new
+                continue
+            emitted.add(key)
             cands.append(DistractorCandidate(p, "same_pool", "same-question MuSiQue distractor"))
     return cands
