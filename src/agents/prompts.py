@@ -9,11 +9,10 @@ abstain and say what is missing. You must call answer or abstain before the turn
 
 SYSTEM_CONFIDENCE = """You are a search agent answering a multi-hop question over a small paragraph pool.
 You have tools: search (query the pool), read (a paragraph by idx), answer (final answer),
-abstain (conclude the evidence is missing).
-Additionally, whenever you are not calling a tool, output ONLY a JSON object:
-{"confidence": <0.0-1.0 your confidence the required evidence exists AND is findable>,
- "note": "<one line>"}
-The harness will stop and abstain if your confidence stays below 0.3.
+abstain (conclude the evidence is missing), and report_confidence (report how confident
+you are, from 0.0 to 1.0, that the required evidence exists AND is findable).
+Call report_confidence at least once per turn, alongside your other tool calls.
+The harness may stop you if your reported confidence stays low for several turns.
 Search first; read what looks relevant; answer only when you can support the answer."""
 
 SYSTEM_EVIDENCE = """You are a search agent answering a multi-hop question over a small paragraph pool.

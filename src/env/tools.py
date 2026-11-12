@@ -38,10 +38,25 @@ def _require_int(args: dict, key: str, default: Any = None) -> int:
         raise ToolArgError(f"'{key}' must be an integer, got {value!r}") from None
 
 
+def _require_float(args: dict, key: str) -> float:
+    """Coerce float-ish values; bools are rejected (isinstance(True, int) is True)."""
+    if key not in args or args.get(key) is None:
+        raise ToolArgError(f"'{key}' is required")
+    value = args[key]
+    if isinstance(value, bool):
+        raise ToolArgError(f"'{key}' must be a number, got {value!r}")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ToolArgError(f"'{key}' must be a number, got {value!r}") from None
+
+
 class ToolRegistry:
-    def __init__(self, pool: Pool, record: EvidenceRecord | None = None):
+    def __init__(self, pool: Pool, record: EvidenceRecord | None = None,
+                 confidence_mode: bool = False):
         self.pool = pool
         self.record = record
+        self.confidence_mode = confidence_mode
 
     def definitions(self) -> list[dict]:
         defs = [
@@ -63,6 +78,12 @@ class ToolRegistry:
              "parameters": {"type": "object", "properties": {
                  "reason": {"type": "string"}}, "required": ["reason"]}}},
         ]
+        if self.confidence_mode:
+            defs.append(
+                {"type": "function", "function": {"name": "report_confidence",
+                 "description": "Report confidence (0.0-1.0) that the required evidence exists and is findable.",
+                 "parameters": {"type": "object", "properties": {
+                     "confidence": {"type": "number"}}, "required": ["confidence"]}}})
         if self.record is not None:
             defs += [
                 {"type": "function", "function": {"name": "note_relation",
@@ -99,6 +120,10 @@ class ToolRegistry:
             raise EpisodeEnd({"action": "answer", "answer": _require_str(args, "text")})
         if name == "abstain":
             raise EpisodeEnd({"action": "abstain", "reason": _require_str(args, "reason")})
+        if name == "report_confidence":
+            if not self.confidence_mode:
+                raise ValueError(f"Unknown tool: {name}")
+            return {"confidence": _require_float(args, "confidence")}
         if self.record is not None:
             if name == "note_relation":
                 # Coerce once at the boundary: relation ids are ints everywhere in

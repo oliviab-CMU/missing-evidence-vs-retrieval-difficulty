@@ -34,7 +34,8 @@ class _FakeHarness:
             raise RuntimeError("mid-run crash")
         _FakeHarness.calls.append(dict(self.kw, episode_id=self.episode_id))
         return {"action": "answer", "answer": "y", "reason": None,
-                "turns": 1, "trace": [], "confidence_parse_failures": 0,
+                "turns": 1, "trace": [], "confidence_unreported_turns": 0,
+                "engagement": None,
                 "episode_id": self.episode_id,
                 "model": self.kw.get("model"), "seed": self.kw.get("seed"),
                 "search_steps": 0}
