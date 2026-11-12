@@ -311,3 +311,71 @@ def test_normal_run_finishes_exactly_once(monkeypatch, tmp_path):
                "--no-interactive", "--model-config", "X", "--out", str(out)])
     assert rc == 0
     assert len(spy.finished) == 1
+
+
+class _AuditStop(Exception):
+    pass
+
+
+class _RecordingClient:
+    """Stand-in LLMClient that records each construction (agent vs judge)."""
+    instances = []
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.total_tokens = 0
+        self.total_tokens_in = 0
+        self.total_tokens_out = 0
+        self.total_cost_usd = 0.0
+        _RecordingClient.instances.append(self)
+
+
+def _patch_audit_seams(monkeypatch):
+    """Stub the audit pipeline so --audit reaches only the judge wiring."""
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "LLMClient", _RecordingClient)
+    monkeypatch.setattr(rx, "load_examples", lambda: [])
+    monkeypatch.setattr(rx, "filter_2hop", lambda examples: [])
+    monkeypatch.setattr(rx, "build_candidates", lambda *a, **kw: [])
+    captured = {}
+    _RecordingClient.instances = []
+
+    def fake_audit(cands, judge, **kw):
+        captured["judge_client"] = judge.client
+        raise _AuditStop
+    monkeypatch.setattr(rx, "audit_and_freeze", fake_audit)
+    return captured
+
+
+def test_audit_uses_separate_judge_client(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    captured = _patch_audit_seams(monkeypatch)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    agent_client, judge_client = _RecordingClient.instances
+    assert agent_client.cfg.model == "m"
+    assert judge_client.cfg.model == "judge-m"
+    assert judge_client.cfg.base_url == "https://j/v1"
+    assert captured["judge_client"] is judge_client
+    assert judge_client is not agent_client  # separate client, separate ledger
+
+
+def test_audit_warns_when_judge_env_unset(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k in ("JUDGE_BASE_URL", "JUDGE_API_KEY", "JUDGE_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("X_BASE_URL", "u")
+    monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    captured = _patch_audit_seams(monkeypatch)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert captured["judge_client"].cfg.model == "m"
+    out = capsys.readouterr()
+    msg = out.out + out.err
+    assert "JUDGE_* unset" in msg and "blindspots" in msg

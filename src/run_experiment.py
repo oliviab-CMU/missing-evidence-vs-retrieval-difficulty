@@ -8,7 +8,7 @@ from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets
 from src.pairs.audit import JudgeClient
-from src.agents.llm import LLMConfig, LLMClient
+from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate
@@ -134,9 +134,18 @@ def main_parsed(argv: list[str], env: dict) -> int:
     client = LLMClient(cfg)
 
     if args.audit:
+        # Gate verdicts must not come from the model under test: a judge that
+        # shares the agent's model shares its blindspots and biases the frozen
+        # set toward what that model happens to get right.
+        judge_cfg, judge_separate = judge_config_from_env(cfg)
+        if not judge_separate:
+            print("WARNING: audit uses the same model as the agent "
+                  "(JUDGE_* unset) — gate verdicts share the agent's blindspots",
+                  file=sys.stderr)
+        judge_client = LLMClient(judge_cfg)
         examples = filter_2hop(load_examples())
         cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
-        result = audit_and_freeze(cands, LLMJudge(client), dev_n=100,
+        result = audit_and_freeze(cands, LLMJudge(judge_client), dev_n=100,
                                   heldout_n=250, seed=args.seed)
         write_sets(result, "src/data")
         # Persist rejected pairs so gate failures are reported, not silently dropped.
