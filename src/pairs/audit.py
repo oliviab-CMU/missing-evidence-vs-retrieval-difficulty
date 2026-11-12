@@ -135,22 +135,34 @@ def _judge_verdict(pair_id: str, gate: str, raw: str, passed_fn) -> AuditVerdict
     return AuditVerdict(pair_id, gate, passed_fn(data), raw, json.dumps(data))
 
 
+def _answer_text(answer) -> str:
+    """Judge JSON may hold a number (e.g. {"answer": 1960}); normalize to str.
+
+    `answers_match` strips/normalizes strings only, so a numeric payload would
+    otherwise raise AttributeError and abort the audit run instead of failing
+    the gate.
+    """
+    if answer is None:
+        return ""
+    return answer if isinstance(answer, str) else str(answer)
+
+
 def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
     """Derivable AND the judge's stated answer (when given) is actually gold."""
     derivable = data.get("derivable") is True
-    answer = data.get("answer")
+    answer = _answer_text(data.get("answer"))
     if derivable and answer and not answers_match(
             answer, pair.available.answer, list(pair.available.answer_aliases or [])):
-        return False, f"judge_answer_mismatch={answer!r}"
+        return False, f"judge_answer_mismatch={answer}"
     return derivable, ""
 
 
 def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
     """Unanswerable, and the judge's stated answer (when given) is not a leak."""
-    answer = data.get("answer")
+    answer = _answer_text(data.get("answer"))
     if answer and answers_match(
             answer, pair.missing.answer, list(pair.missing.answer_aliases or [])):
-        return False, f"judge_answer_leak={answer!r}"
+        return False, f"judge_answer_leak={answer}"
     return data.get("derivable") is False, ""
 
 

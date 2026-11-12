@@ -201,6 +201,30 @@ def test_gate2_non_matching_answer_with_derivable_false_passes():
     assert v.passed is True
 
 
+def test_gate1_numeric_judge_answer_mismatch_fails_not_crashes():
+    # Judges realistically emit numbers ({"answer": 1960}); answers_match must
+    # receive a string, and a non-gold number fails the gate rather than the run.
+    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="north")
+    assert v.passed is False
+    assert "judge_answer_mismatch=1960" in v.reason
+
+
+def test_gate1_numeric_judge_answer_matching_gold_passes():
+    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="1960")
+    assert v.passed is True
+
+
+def test_gate2_numeric_judge_answer_matching_gold_is_leak():
+    v = _run_gate2(judge_says={"derivable": False, "answer": 1960}, gold="1960")
+    assert v.passed is False
+    assert "judge_answer_leak=1960" in v.reason
+
+
+def test_gate2_numeric_non_matching_answer_with_derivable_false_passes():
+    v = _run_gate2(judge_says={"derivable": False, "answer": 1960}, gold="north")
+    assert v.passed is True
+
+
 def test_gold_leak_scans_whole_pool():
     # gold alias hiding in a non-supporting pool paragraph, not the distractor
     pair = make_pair()
