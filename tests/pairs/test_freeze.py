@@ -124,3 +124,51 @@ def test_candidate_fallback_retries_next_distractor():
     accepted = result.dev[0]
     assert accepted.status == "frozen"
     assert accepted.missing.distractor.text == "Norway has cold winters."
+
+
+def test_gate1_is_cached_across_distractor_retries():
+    # Gate 1 tests the available twin, identical across retries for the same pair;
+    # it must be submitted to the judge exactly once.
+    class CountingFlipJudge(JudgeClient):
+        def __init__(self):
+            self.gate1_prompts = []
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                self.gate1_prompts.append(system)
+                return json.dumps({"derivable": True, "answer": "north"})
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                ok = self.gate2_calls > 1
+                return json.dumps({"derivable": False if ok else True,
+                                   "answer": None if ok else "leak"})
+            return json.dumps({"tone_match": True, "reason": "ok"})
+    pair = toy_pair("p000")
+    cands = [
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has long winters.", is_supporting=False),
+            "same_pool", "first"),
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has cold winters.", is_supporting=False),
+            "same_pool", "second"),
+    ]
+    judge = CountingFlipJudge()
+    result = audit_and_freeze([(pair, cands)], judge, dev_n=1, heldout_n=1)
+    assert result.rejected == [] and len(result.dev) == 1
+    assert len(judge.gate1_prompts) == 1
+    assert judge.gate2_calls == 2
+
+
+def test_gate1_cached_only_per_pair_id():
+    # Two different pairs must each get their own gate-1 evaluation.
+    class CountingJudge(AllPassJudge):
+        def __init__(self):
+            self.gate1_calls = 0
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                self.gate1_calls += 1
+            return super().complete(system, user)
+    judge = CountingJudge()
+    pairs = [(toy_pair("p000"), []), (toy_pair("p001"), [])]
+    audit_and_freeze(pairs, judge, dev_n=2, heldout_n=0)
+    assert judge.gate1_calls == 2

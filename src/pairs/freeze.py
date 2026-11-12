@@ -7,7 +7,7 @@ from src.pairs.load_musique import MusiqueExample
 from src.pairs.entity_index import EntityIndex
 from src.pairs.distractor import generate_candidates, DistractorCandidate
 from src.pairs.build_twins import build_pair
-from src.pairs.audit import audit_pair, JudgeClient
+from src.pairs.audit import audit_pair, JudgeClient, AuditVerdict
 from src.pairs.schema import Pair, to_jsonl
 
 @dataclass
@@ -40,12 +40,18 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      dev_n: int = 100, heldout_n: int = 250,
                      seed: int = 0) -> FreezeResult:
     frozen, rejected = [], []
+    gate1_cache: dict[str, AuditVerdict] = {}
     for pair, cands in pairs_with_cands:
         # try the current pair first, then remaining candidate distractors
         ex_cands = [c for c in cands[1:]]
         current = pair
         while True:
-            verdicts = audit_pair(current, judge)
+            # Gate 1 tests the available twin, which a distractor swap never
+            # touches -- reuse the first verdict for retries of the same pair.
+            verdicts = audit_pair(current, judge,
+                                  gate1_verdict=gate1_cache.get(current.pair_id))
+            if current.pair_id not in gate1_cache:
+                gate1_cache[current.pair_id] = verdicts[0]
             failed = [v for v in verdicts if not v.passed]
             if not failed:
                 frozen.append(current)
