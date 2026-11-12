@@ -14,35 +14,51 @@ def test_note_link_resolve_flow():
     assert r.unresolved == {2}
 
 
-def test_should_abstain_requires_stale_unresolved():
+def test_should_abstain_progress_based():
     r = EvidenceRecord()
+    r.note_relation(1, "bridge fact")
+    r.mark_progress(2)                                # harness records progress at the note
+    # searching without finding must NOT reset the clock
+    r.mark_activity(5)
+    assert r.should_abstain(3, patience=2) is False   # within patience of progress
+    assert r.should_abstain(4, patience=2) is True    # 2 turns since last progress
+    r.link_passage(1, 3)                              # new link resets clock
+    r.mark_progress(4)                                # harness records progress at the link
+    r.flag_unresolved(1)
+    assert r.should_abstain(5, patience=2) is False
+    # no unresolved relations -> never abstain
+    r.resolve(1)
+    assert r.should_abstain(99, patience=2) is False
+
+
+def test_should_abstain_requires_unresolved_and_stale_progress():
+    r = EvidenceRecord()
+    assert r.should_abstain(turn=5) is False         # nothing unresolved
     r.note_relation(1, "r1")
-    # No tool calls ever occurred (last_activity_turn stays 0): by turn 5 this is
-    # stalled (>= patience) with unresolved evidence, so abstention is warranted.
-    assert r.should_abstain(turn=5, last_activity_turn=0) is True
+    assert r.should_abstain(turn=1) is False         # within patience of progress
+    assert r.should_abstain(turn=2) is True          # 2 turns since last progress
     r.link_passage(1, 0)
-    r.mark_progress(2)                            # harness records progress at the link
+    r.mark_progress(2)                               # harness records progress at the link
     r.note_relation(2, "r2")
-    assert r.should_abstain(turn=3, last_activity_turn=2) is False  # acted at turn 2
-    assert r.should_abstain(turn=4, last_activity_turn=2) is True   # 2 turns stalled
+    assert r.should_abstain(turn=3) is False         # within patience of progress
+    assert r.should_abstain(turn=4) is True          # 2 turns since progress
 
 
-def test_should_abstain_respects_patience_and_unresolved():
+def test_should_abstain_respects_patience():
     r = EvidenceRecord()
-    assert r.should_abstain(turn=5, last_activity_turn=0) is False  # nothing unresolved
-    r.note_relation(1, "r1")
-    assert r.should_abstain(turn=1, last_activity_turn=0, patience=2) is False
-    assert r.should_abstain(turn=2, last_activity_turn=0, patience=2) is True
-    # Still acting (tool calls every turn): never stalled, regardless of progress.
-    assert r.should_abstain(turn=15, last_activity_turn=15) is False
+    r.note_relation(1, "r1")                         # last_progress_turn stays 0
+    assert r.should_abstain(turn=1, patience=2) is False
+    assert r.should_abstain(turn=2, patience=2) is True
+    assert r.should_abstain(turn=2, patience=3) is False
+    assert r.should_abstain(turn=3, patience=3) is True
 
 
-def test_should_abstain_activity_based_not_progress_based():
+def test_should_abstain_activity_does_not_reset_clock():
     r = EvidenceRecord()
     r.note_relation(1, "r1")
-    # No new relation/link for many turns, but the agent kept calling tools.
-    r.mark_progress(0)
-    assert r.should_abstain(turn=10, last_activity_turn=10) is False
+    # Activity is logged only (kept for traces); it no longer drives stopping.
+    r.mark_activity(10)
+    assert r.should_abstain(turn=10) is True
 
 
 def test_render_and_snapshot_roundtrip():

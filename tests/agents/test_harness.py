@@ -43,32 +43,63 @@ def test_turn_cap_exhausts():
     r = h.run_episode(twin())
     assert r["action"] == "exhausted" and r["turns"] == 3
 
-def test_evidence_policy_forced_abstain_after_stall():
-    # Establish an unresolved relation, then stop calling tools: two consecutive
-    # tool-free turns mean the agent has stalled, so the harness forces abstention.
+def test_evidence_policy_forced_abstain_after_progress_stall():
+    # An unresolved relation, then the agent keeps *calling tools* (search) while
+    # finding no new evidence. Searching without finding does not reset the
+    # progress clock, so the harness force-abstains after 2 stalled turns.
     llm = FakeLLM([
         tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
         tool_msg("flag_unresolved", {"relation_id": 1}),
-        {"role": "assistant", "content": "thinking, no tool"},
-        {"role": "assistant", "content": "still thinking, no tool"},
+        tool_msg("search", {"query": "norway named"}),
+        tool_msg("search", {"query": "norway named after"}),
+        tool_msg("search", {"query": "still nothing"}),
     ])
     h = Harness(llm, policy="evidence", max_turns=15)
     r = h.run_episode(twin())
     assert r["action"] == "abstain"
+    # note_relation at turn 1; no progress at turns 2-3 -> abstain at turn 3.
+    assert r["turns"] == 3
     assert any("relation" in json.dumps(t) for t in r["trace"])
 
 
-def test_evidence_policy_active_searching_never_force_abstains():
-    # Regression for C1: an agent that keeps calling tools with an unresolved
-    # relation must NOT be force-abstained; it runs to the turn cap (exhausted).
+def test_evidence_policy_progressing_agent_never_force_abstains():
+    # An agent that keeps making progress (a new relation or linked passage every
+    # turn) is never force-abstained; it runs to the turn cap (exhausted).
     llm = FakeLLM([
-        tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
-        tool_msg("flag_unresolved", {"relation_id": 1}),
-    ] + [tool_msg("search", {"query": "norway named"})] * 10)
+        tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+        tool_msg("note_relation", {"relation_id": 2, "description": "r2"}),
+        tool_msg("link_passage", {"relation_id": 2, "paragraph_idx": 1}),
+    ])
     h = Harness(llm, policy="evidence", max_turns=4)
     r = h.run_episode(twin())
     assert r["action"] == "exhausted"
     assert r["turns"] == 4
+
+
+def test_evidence_policy_honors_evidence_patience_arg():
+    # Same stalled-search script, but a larger patience delays the forced abstain.
+    stalled = [
+        tool_msg("note_relation", {"relation_id": 1, "description": "bridge"}),
+        tool_msg("flag_unresolved", {"relation_id": 1}),
+    ] + [tool_msg("search", {"query": "nothing"})] * 3
+    r = Harness(FakeLLM(stalled), policy="evidence", max_turns=15,
+                evidence_patience=4).run_episode(twin())
+    assert r["action"] == "abstain"
+    # progress at turn 1, none after -> abstain once the 4th turn without progress ends.
+    assert r["turns"] == 5
+
+
+def test_harness_policy_kwargs_are_stored():
+    llm = FakeLLM([])
+    h = Harness(llm, policy="evidence", evidence_patience=4,
+                confidence_threshold=0.5, conf_patience=3)
+    assert h.evidence_patience == 4
+    assert h.confidence_threshold == 0.5
+    assert h.conf_patience == 3
+    defaults = Harness(llm, policy="evidence")
+    assert (defaults.evidence_patience, defaults.confidence_threshold,
+            defaults.conf_patience) == (2, 0.3, 2)
 
 
 def test_confidence_policy_low_confidence_abstains():

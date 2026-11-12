@@ -13,7 +13,8 @@ CONFIDENCE_THRESHOLD = 0.3
 class Harness:
     def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15,
                  episode_id: str | None = None, model: str | None = None,
-                 seed: int | None = None):
+                 seed: int | None = None, evidence_patience: int = 2,
+                 confidence_threshold: float = 0.3, conf_patience: int = 2):
         assert policy in {"standard", "confidence", "evidence"}
         self.llm = llm
         self.policy = policy
@@ -22,6 +23,9 @@ class Harness:
         self.model = model if model is not None else getattr(
             getattr(llm, "cfg", None), "model", None)
         self.seed = seed
+        self.evidence_patience = evidence_patience
+        self.confidence_threshold = confidence_threshold
+        self.conf_patience = conf_patience
 
     def run_episode(self, twin) -> dict:
         record = EvidenceRecord() if self.policy == "evidence" else None
@@ -84,7 +88,7 @@ class Harness:
                     conf = self._parse_confidence(msg.get("content") or "")
                     if conf is None:
                         parse_failures += 1  # I8: make degeneration visible
-                    elif conf < CONFIDENCE_THRESHOLD:
+                    elif conf < self.confidence_threshold:
                         entry["record_snapshot"] = record.snapshot() if record else None
                         trace.append(entry)
                         return self._finish(
@@ -95,7 +99,7 @@ class Harness:
             entry["record_snapshot"] = record.snapshot() if record else None
             trace.append(entry)
             if self.policy == "evidence" and record is not None and record.should_abstain(
-                    turn, record.last_activity_turn):
+                    turn, self.evidence_patience):
                 return self._finish(
                     {"action": "abstain",
                      "reason": "unresolved evidence, agent stalled"},
