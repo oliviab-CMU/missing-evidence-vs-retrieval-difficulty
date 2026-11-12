@@ -54,8 +54,8 @@ class Harness:
                      "model": self.model, "seed": self.seed}
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
-                # Any tool call counts as activity: an agent that keeps acting is
-                # never force-abstained, even without new evidence (C1).
+                # Activity is logged for trace analysis; stopping is
+                # progress-based (see EvidenceRecord.should_abstain).
                 if record is not None:
                     record.mark_activity(turn)
                 ended = None

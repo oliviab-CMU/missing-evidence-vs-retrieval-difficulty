@@ -31,26 +31,19 @@ def test_should_abstain_progress_based():
     assert r.should_abstain(99, patience=2) is False
 
 
-def test_should_abstain_requires_unresolved_and_stale_progress():
+def test_should_abstain_requires_unresolved_and_respects_patience():
     r = EvidenceRecord()
     assert r.should_abstain(turn=5) is False         # nothing unresolved
-    r.note_relation(1, "r1")
-    assert r.should_abstain(turn=1) is False         # within patience of progress
-    assert r.should_abstain(turn=2) is True          # 2 turns since last progress
-    r.link_passage(1, 0)
-    r.mark_progress(2)                               # harness records progress at the link
-    r.note_relation(2, "r2")
-    assert r.should_abstain(turn=3) is False         # within patience of progress
-    assert r.should_abstain(turn=4) is True          # 2 turns since progress
-
-
-def test_should_abstain_respects_patience():
-    r = EvidenceRecord()
     r.note_relation(1, "r1")                         # last_progress_turn stays 0
     assert r.should_abstain(turn=1, patience=2) is False
     assert r.should_abstain(turn=2, patience=2) is True
     assert r.should_abstain(turn=2, patience=3) is False
     assert r.should_abstain(turn=3, patience=3) is True
+    r.link_passage(1, 0)
+    r.mark_progress(2)                               # harness records progress at the link
+    r.note_relation(2, "r2")
+    assert r.should_abstain(turn=3, patience=2) is False  # within patience of progress
+    assert r.should_abstain(turn=4, patience=2) is True   # 2 turns since progress
 
 
 def test_should_abstain_activity_does_not_reset_clock():
