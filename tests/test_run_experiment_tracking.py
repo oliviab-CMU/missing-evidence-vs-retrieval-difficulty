@@ -378,4 +378,5 @@ def test_audit_warns_when_judge_env_unset(monkeypatch, tmp_path, capsys):
     assert captured["judge_client"].cfg.model == "m"
     out = capsys.readouterr()
     msg = out.out + out.err
-    assert "JUDGE_* unset" in msg and "blindspots" in msg
+    assert msg.count("JUDGE_* unset") == 1
+    assert "blindspots" in msg

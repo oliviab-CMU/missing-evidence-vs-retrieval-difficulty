@@ -26,8 +26,8 @@ class LLMJudge(JudgeClient):
     def __init__(self, client: LLMClient):
         self.client = client
     def complete(self, system: str, user: str) -> str:
-        # Route through LLMClient.chat so judge calls get retries + token accounting
-        # against the same budget as episodes.
+        # Route through LLMClient.chat so judge calls get retries + token
+        # accounting on the judge's own client (separate from episode budget).
         msg = self.client.chat(
             [{"role": "system", "content": system},
              {"role": "user", "content": user}],
@@ -140,8 +140,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
         judge_cfg, judge_separate = judge_config_from_env(cfg)
         if not judge_separate:
             print("WARNING: audit uses the same model as the agent "
-                  "(JUDGE_* unset) — gate verdicts share the agent's blindspots",
-                  file=sys.stderr)
+                  "(JUDGE_* unset or incomplete) — gate verdicts share the "
+                  "agent's blindspots", file=sys.stderr)
         judge_client = LLMClient(judge_cfg)
         examples = filter_2hop(load_examples())
         cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
