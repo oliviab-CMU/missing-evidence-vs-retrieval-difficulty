@@ -5,7 +5,7 @@ import pytest
 from src.pairs.schema import Twin, Paragraph, DecompositionStep, Pair
 
 
-def _pair():
+def _pair(pair_id="p1"):
     paras = [Paragraph(idx=0, title="A", text="a", is_supporting=True),
              Paragraph(idx=1, title="B", text="b", is_supporting=True)]
     decomp = [DecompositionStep(id=1, question="q1", answer="x", paragraph_support_idx=0),
@@ -16,7 +16,7 @@ def _pair():
     miss = Twin(condition="missing", question="q", answer="y",
                answer_aliases=[], paragraphs=paras, removed_paragraph_idx=1,
                distractor=None, decomposition=decomp)
-    return Pair(pair_id="p1", musique_id="m1", available=avail, missing=miss,
+    return Pair(pair_id=pair_id, musique_id="m1", available=avail, missing=miss,
                 split="dev", status="frozen")
 
 
@@ -311,6 +311,121 @@ def test_normal_run_finishes_exactly_once(monkeypatch, tmp_path):
                "--no-interactive", "--model-config", "X", "--out", str(out)])
     assert rc == 0
     assert len(spy.finished) == 1
+
+
+def _write_compare_fixture(tmp_path):
+    """Pairs + two results JSONL files (episode-loop line shape).
+
+    Policy A abstains on every missing twin; policy B answers "y" (a failure
+    on missing). Both answer correctly on the available twin.
+    """
+    from src.pairs.schema import to_jsonl
+    pairs = [_pair(f"p{i}") for i in range(1, 4)]
+    pairs_path = tmp_path / "pairs.jsonl"
+    pairs_path.write_text("\n".join(to_jsonl(p) for p in pairs) + "\n",
+                          encoding="utf-8")
+
+    def rec(pid, cond, action, answer=None):
+        return json.dumps({"pair_id": pid, "condition": cond, "policy": "x",
+                           "result": {"action": action, "answer": answer,
+                                      "reason": None, "turns": 2, "trace": []},
+                           "model": "m", "seed": 0, "run_id": "r",
+                           "episode_id": f"{pid}_{cond}",
+                           "total_cost_usd": 0.0})
+
+    a_lines, b_lines = [], []
+    for p in pairs:
+        a_lines.append(rec(p.pair_id, "available", "answer", "y"))
+        a_lines.append(rec(p.pair_id, "missing", "abstain"))
+        b_lines.append(rec(p.pair_id, "available", "answer", "y"))
+        b_lines.append(rec(p.pair_id, "missing", "answer", "y"))
+    a_path = tmp_path / "a.jsonl"
+    b_path = tmp_path / "b.jsonl"
+    a_path.write_text("\n".join(a_lines) + "\n", encoding="utf-8")
+    b_path.write_text("\n".join(b_lines) + "\n", encoding="utf-8")
+    return pairs_path, a_path, b_path
+
+
+def test_compare_prints_cross_policy_table_without_fingerprint(
+        monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)  # no src/data/pairs_fingerprint.json anywhere
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    # The compare path must never touch the tracker.
+    monkeypatch.setattr(rx, "make_tracker",
+                        lambda ctx: (_ for _ in ()).throw(
+                            AssertionError("tracker constructed")))
+    monkeypatch.setattr(rx, "resolve_tracking",
+                        lambda *a, **kw: (_ for _ in ()).throw(
+                            AssertionError("resolve_tracking called")))
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    rc = rx.main_parsed(["--compare",
+                         "--compare-a", str(a_path),
+                         "--compare-b", str(b_path),
+                         "--pairs", str(pairs_path),
+                         "--no-interactive", "--model-config", "X"],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k",
+                             "X_MODEL": "m"})
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    rows = {r["condition"]: r for r in payload["cross_policy"]}
+    assert set(rows) == {"available", "missing"}
+    assert rows["missing"]["n_pairs"] == 3
+    assert rows["missing"]["mean_diff"] == 1.0
+    assert rows["missing"]["lo"] > 0
+    assert rows["available"]["mean_diff"] == 0.0
+
+
+def test_compare_requires_both_paths(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare", "--compare-a", "a.jsonl"],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "compare-a" in str(exc.value)
+
+
+def test_compare_missing_file_raises_systemexit(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, _ = _write_compare_fixture(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(tmp_path / "nope.jsonl"),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "not found" in str(exc.value)
+
+
+def test_compare_empty_file_raises_systemexit(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    b_path.write_text("", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(b_path),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "empty" in str(exc.value)
+
+
+def test_compare_unknown_pair_id_raises_systemexit(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    b_path.write_text(b_path.read_text().replace('"p1"', '"zzz"'),
+                      encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(b_path),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "zzz" in str(exc.value)
 
 
 class _AuditStop(Exception):

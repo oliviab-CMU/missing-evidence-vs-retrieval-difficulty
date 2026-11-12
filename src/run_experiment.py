@@ -12,6 +12,7 @@ from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate
+from src.eval.cross_policy import cross_policy_ci, outcome_from_record
 from src.eval.full_context import run_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, confirm_untracked,
@@ -104,6 +105,41 @@ def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | No
         return None
 
 
+def _read_results(path: str) -> list[dict]:
+    """Read an episode-loop results JSONL file; SystemExit if absent/empty."""
+    p = Path(path)
+    if not p.is_file():
+        raise SystemExit(f"compare results file not found: {path}")
+    records = [json.loads(line) for line in
+               p.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not records:
+        raise SystemExit(f"compare results file is empty: {path}")
+    return records
+
+
+def _compare(path_a: str, path_b: str, pairs) -> dict:
+    """Cross-policy paired CI per condition over two results files.
+
+    Runs offline: no tracker, no model client, no network.
+    """
+    by_id = {p.pair_id: p for p in pairs}
+    outs = {}
+    for path in (path_a, path_b):
+        classified = []
+        for rec in _read_results(path):
+            pair = by_id.get(rec["pair_id"])
+            if pair is None:
+                raise SystemExit(
+                    f"pair_id {rec['pair_id']!r} in {path} is not in the pairs "
+                    f"file — pass the matching --pairs")
+            classified.append(outcome_from_record(pair, rec["condition"],
+                                                  rec["result"]))
+        outs[path] = classified
+    a_out, b_out = outs[path_a], outs[path_b]
+    return {"cross_policy": [cross_policy_ci(a_out, b_out, cond)
+                             for cond in ("available", "missing")]}
+
+
 def main():
     load_dotenv()
     raise SystemExit(main_parsed(sys.argv[1:], env=dict(os.environ)))
@@ -125,6 +161,9 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--split", type=str, default="dev")
     ap.add_argument("--full-context", action="store_true")
     ap.add_argument("--out", type=str, default=None)
+    ap.add_argument("--compare", action="store_true")
+    ap.add_argument("--compare-a", type=str, default=None)
+    ap.add_argument("--compare-b", type=str, default=None)
     ap.add_argument("--allow-untracked", action="store_true")
     ap.add_argument("--interactive", dest="interactive",
                     action="store_true", default=None)
@@ -133,6 +172,16 @@ def main_parsed(argv: list[str], env: dict) -> int:
     args = ap.parse_args(argv)
     if args.allow_untracked:
         os.environ["ALLOW_UNTRACKED"] = "1"
+
+    if args.compare:
+        # Offline analysis path: no model client, no tracker, and deliberately
+        # before the audit-fingerprint gate (comparing existing results must
+        # never require re-running the audit or wandb).
+        if not args.compare_a or not args.compare_b:
+            raise SystemExit("--compare requires both --compare-a and --compare-b")
+        print(json.dumps(_compare(args.compare_a, args.compare_b,
+                                  load_pairs(args.pairs))))
+        return 0
 
     cfg = LLMConfig.from_env(args.model_config)
     client = LLMClient(cfg)
@@ -212,7 +261,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
                                        "total_tokens_out": client.total_tokens_out})
         finished = True  # set before the call: finish runs at most once
         tracker.finish(artifact_paths)
-        print(json.dumps(summary["paired_ci"]))
+        print(json.dumps(summary["within_condition_paired_ci"]))
         return 0
     finally:
         # Crash mid-run: close the wandb run with whatever artifacts exist.
