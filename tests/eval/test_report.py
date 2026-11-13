@@ -1,5 +1,5 @@
 import json
-from src.eval.report import aggregate
+from src.eval.report import aggregate, engagement_summary
 from src.eval.metrics import Outcome, classify_episode
 from tests.eval.test_metrics import pair as make_pair
 
@@ -57,3 +57,68 @@ def test_within_condition_paired_ci_is_order_independent():
     b = aggregate(list(reversed(outcomes)),
                   list(reversed(pairs)))["within_condition_paired_ci"]
     assert a == b
+
+
+# --- engagement_summary: evidence vs confidence field ownership ---
+
+def _ep_result(engagement):
+    return {"action": "answer", "answer": "x", "reason": None, "turns": 2,
+            "trace": [], "engagement": engagement}
+
+
+def test_engagement_summary_evidence_episodes_report_relation_fields_only():
+    # Evidence episodes carry relation/link fields; report fields stay None.
+    results = [
+        _ep_result({"relations_noted": 3, "links_made": 2,
+                    "forced_abstain": True, "progress_stall_turn": 4}),
+        _ep_result({"relations_noted": 1, "links_made": 4,
+                    "forced_abstain": False, "progress_stall_turn": None}),
+    ]
+    summary = engagement_summary(results)
+    assert summary["n"] == 2
+    assert summary["mean_relations_noted"] == 2.0
+    assert summary["mean_links_made"] == 3.0
+    assert summary["forced_abstain_rate"] == 0.5
+    assert summary["mean_reports_made"] is None
+    assert summary["mean_unreported_turns"] is None
+
+
+def test_engagement_summary_confidence_episodes_report_report_fields_only():
+    results = [
+        _ep_result({"reports_made": 2, "unreported_turns": 1,
+                    "forced_abstain": True}),
+        _ep_result({"reports_made": 4, "unreported_turns": 3,
+                    "forced_abstain": False}),
+    ]
+    summary = engagement_summary(results)
+    assert summary["n"] == 2
+    assert summary["mean_reports_made"] == 3.0
+    assert summary["mean_unreported_turns"] == 2.0
+    assert summary["forced_abstain_rate"] == 0.5
+    assert summary["mean_relations_noted"] is None
+    assert summary["mean_links_made"] is None
+
+
+def test_engagement_summary_empty_is_all_none():
+    summary = engagement_summary([])
+    assert summary["n"] == 0
+    for key in ("mean_relations_noted", "mean_links_made", "mean_reports_made",
+                "mean_unreported_turns", "forced_abstain_rate"):
+        assert summary[key] is None
+
+
+def test_engagement_summary_missing_engagement_is_ignored():
+    # Standard-policy / pre-telemetry episodes have engagement=None; they must
+    # not be counted as zero-valued observations.
+    results = [
+        _ep_result(None),
+        {"action": "answer"},  # no engagement key at all
+        _ep_result({"relations_noted": 5, "links_made": 1,
+                    "forced_abstain": False, "progress_stall_turn": None}),
+    ]
+    summary = engagement_summary(results)
+    assert summary["n"] == 1
+    assert summary["mean_relations_noted"] == 5.0
+    assert summary["mean_links_made"] == 1.0
+    assert summary["forced_abstain_rate"] == 0.0
+    assert summary["mean_reports_made"] is None
