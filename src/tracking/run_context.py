@@ -15,12 +15,10 @@ _ABBREVIATIONS = {
     "confidence_threshold": "thresh",
     "evidence_patience": "evpatience",
     "conf_patience": "confpat",
-    "max_turns": "maxturns",
     "seed": "seed",
     "temperature": "temp",
     "max_tokens": "maxtok",
     "api_seed": "apiseed",
-    "fullcontext": "fullcontext",
 }
 
 
@@ -82,14 +80,10 @@ class RunContext:
     run_name: str
     artifact_stem: str     # filename stem for results/summary artifacts
     project: str          # entity-qualified wandb project
-    entity: str
-    model: str
     provider: str
     policy: str
     split: str
-    seed: int
     config: dict
-    git_commit: str
     wandb_available: bool
     meta_path: Path
 
@@ -131,10 +125,8 @@ def build_run_context(model: str, provider: str, policy: str, split: str,
         "prompt_system_version": PROMPT_SYSTEM_VERSION,
     }
     return RunContext(run_id=run_id, run_name=run_name, artifact_stem=stem,
-                      project=project,
-                      entity=entity, model=model, provider=provider,
-                      policy=policy, split=split, seed=seed, config=config,
-                      git_commit=config["git_commit"],
+                      project=project, provider=provider,
+                      policy=policy, split=split, config=config,
                       wandb_available=wandb_available,
                       meta_path=_unique_meta_path(Path(run_root) / run_id))
 

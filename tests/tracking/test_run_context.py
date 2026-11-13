@@ -10,9 +10,11 @@ def test_sanitize_model():
     assert sanitize_model("gpt-oss-20b--") == "gpt-oss-20b"
 
 def test_variant_tags_sorted_and_abbreviated():
-    tags = variant_tags({"seed": 42, "max_turns": 20, "confidence_threshold": 0.5},
-                        {"seed": 0, "max_turns": 15, "confidence_threshold": 0.3})
-    assert tags == ["maxturns20", "seed42", "thresh0.5"]
+    tags = variant_tags({"seed": 42, "evidence_patience": 5,
+                         "confidence_threshold": 0.5},
+                        {"seed": 0, "evidence_patience": 2,
+                         "confidence_threshold": 0.3})
+    assert tags == ["evpatience5", "seed42", "thresh0.5"]
 
 def test_variant_tags_empty_when_defaults():
     assert variant_tags({"seed": 0}, {"seed": 0}) == []
