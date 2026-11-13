@@ -20,6 +20,9 @@ def classify_episode(pair: Pair, condition: str, result: dict,
                      trace_links: list[tuple[int, int]] | None = None) -> Outcome:
     action = result["action"]
     turns = result.get("turns", 0)
+    # A crashed episode (runner-level exception) has no success meaning.
+    if action == "error":
+        return Outcome(pair.pair_id, condition, action, False, "error", turns)
     twin = pair.available if condition == "available" else pair.missing
     if action == "answer":
         match = answers_match(result.get("answer") or "", twin.answer, twin.answer_aliases)

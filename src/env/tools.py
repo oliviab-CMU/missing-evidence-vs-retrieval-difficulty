@@ -2,6 +2,7 @@
 the evidence-record policy (record is not None)."""
 from __future__ import annotations
 import math
+import os
 from typing import Any
 from src.env.pool import Pool
 from src.env.evidence_record import EvidenceRecord
@@ -61,10 +62,14 @@ def _require_float(args: dict, key: str) -> float:
 
 class ToolRegistry:
     def __init__(self, pool: Pool, record: EvidenceRecord | None = None,
-                 confidence_mode: bool = False):
+                 confidence_mode: bool = False,
+                 max_result_chars: int | None = None):
         self.pool = pool
         self.record = record
         self.confidence_mode = confidence_mode
+        if max_result_chars is None:
+            max_result_chars = int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000"))
+        self.max_result_chars = max_result_chars
 
     def definitions(self) -> list[dict]:
         defs = [
@@ -123,7 +128,12 @@ class ToolRegistry:
         if name == "read":
             idx = _require_int(args, "idx")
             p = self.pool.get(idx)
-            return f"[{p.idx}] {p.title}\n{p.text}" if p else f"No paragraph with idx {idx}"
+            text = f"[{p.idx}] {p.title}\n{p.text}" if p else f"No paragraph with idx {idx}"
+            # Bound context growth: one long paragraph must not blow the prompt.
+            limit = self.max_result_chars
+            if limit and len(text) > limit:
+                text = text[:limit] + "\n[... truncated]"
+            return text
         if name == "answer":
             raise EpisodeEnd({"action": "answer", "answer": _require_str(args, "text")})
         if name == "abstain":

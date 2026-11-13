@@ -143,7 +143,18 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                 twin = pair.available if condition == "available" else pair.missing
                 episode_id = f"{pair.pair_id}_{condition}"
                 harness.episode_id = episode_id
-                result = harness.run_episode(twin)
+                try:
+                    result = harness.run_episode(twin)
+                except Exception as e:
+                    # One episode's crash must not abort the whole run: record a
+                    # terminal "error" outcome and continue (classify_episode
+                    # maps it to the "error" category).
+                    result = {"action": "error", "answer": None,
+                              "reason": str(e) or type(e).__name__,
+                              "turns": 0, "trace": [], "engagement": None,
+                              "confidence_unreported_turns": 0,
+                              "episode_id": episode_id,
+                              "model": model, "seed": seed, "search_steps": 0}
                 episode_results.append(result)
                 if f is not None:
                     f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
@@ -165,6 +176,8 @@ def _pilot(args, cfg, client) -> int:
     a pilot is explicitly allowed to be untracked, and it must run before the
     audit freeze. Output is ``results/pilot/<split>_<policy>_<timestamp>.jsonl``.
     """
+    if not Path(args.pairs).is_file():
+        raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first, or pass --pairs")
     os.environ["ALLOW_UNTRACKED"] = "1"
     print("pilot run: credit-light diagnostic, local logging only")
     pairs = load_pairs(args.pairs)[:args.n]
@@ -202,6 +215,8 @@ def _calibrate(args, cfg, client) -> int:
     """
     if args.policy != "confidence":
         raise SystemExit("--calibrate requires --policy confidence")
+    if not Path(args.pairs).is_file():
+        raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first, or pass --pairs")
     pairs = load_pairs(args.pairs)[:args.n]
     table = {}
     for threshold in _parse_grid(args.threshold_grid):
@@ -273,7 +288,10 @@ def _compare(path_a: str, path_b: str, pairs) -> dict:
         outs[path] = classified
     a_out, b_out = outs[path_a], outs[path_b]
     return {"cross_policy": [cross_policy_ci(a_out, b_out, cond)
-                             for cond in ("available", "missing")]}
+                             for cond in ("available", "missing")],
+            "cross_policy_lenient": [cross_policy_ci(a_out, b_out, cond,
+                                                     metric="lenient")
+                                     for cond in ("available", "missing")]}
 
 
 def main():
@@ -310,13 +328,21 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--evidence-patience", type=int, default=2)
     ap.add_argument("--conf-patience", type=int, default=2)
     ap.add_argument("--allow-untracked", action="store_true")
+    # Escape hatch for the audit judge guard: records judge_shared=true in the
+    # frozen fingerprint so a shared-model gate is visible in the artifacts.
+    ap.add_argument("--allow-shared-judge", action="store_true")
     ap.add_argument("--interactive", dest="interactive",
                     action="store_true", default=None)
     ap.add_argument("--no-interactive", dest="interactive",
                     action="store_false")
     args = ap.parse_args(argv)
     if args.n is None:
-        args.n = 20 if (args.pilot or args.calibrate) else 1400
+        # --audit needs a candidate budget; pilot/calibrate are small diagnostics.
+        # Main and --full-context runs default to all pairs in --pairs.
+        if args.audit:
+            args.n = 1400
+        elif args.pilot or args.calibrate:
+            args.n = 20
     if args.allow_untracked:
         os.environ["ALLOW_UNTRACKED"] = "1"
     # Checked before the client is built so the intended message wins even in
@@ -342,10 +368,16 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # shares the agent's model shares its blindspots and biases the frozen
         # set toward what that model happens to get right.
         judge_cfg, judge_separate = judge_config_from_env(cfg)
-        if not judge_separate:
-            print("WARNING: audit uses the same model as the agent "
-                  "(JUDGE_* unset or incomplete) — gate verdicts share the "
-                  "agent's blindspots", file=sys.stderr)
+        same_model = judge_cfg.model == cfg.model
+        judge_shared = (not judge_separate) or same_model
+        if judge_shared:
+            if not args.allow_shared_judge:
+                raise SystemExit(
+                    "audit judge shares the agent's model — set JUDGE_BASE_URL/"
+                    "JUDGE_API_KEY/JUDGE_MODEL to a different model, or pass "
+                    "--allow-shared-judge (records judge_shared=true).")
+            print("WARNING: auditing with the agent's own model family — "
+                  "gate verdicts share its blindspots", file=sys.stderr)
         judge_client = LLMClient(judge_cfg)
         judge = LLMJudge(judge_client)
         examples = filter_2hop(load_examples())
@@ -355,6 +387,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # exposes the wrapped client's total_cost_usd for that read).
         result = audit_and_freeze(cands, judge, dev_n=100,
                                   heldout_n=250, seed=args.seed)
+        # Provenance: a shared-model gate must be visible in the frozen set.
+        result.fingerprint["judge_shared"] = judge_shared
         write_sets(result, "src/data")
         # Persist rejected pairs so gate failures are reported, not silently dropped.
         Path("src/data/rejected_pairs.json").write_text(
@@ -372,6 +406,10 @@ def main_parsed(argv: list[str], env: dict) -> int:
     if not Path("src/data/pairs_fingerprint.json").exists():
         raise SystemExit("pairs_fingerprint.json missing — run --audit first (spec: no episodes before audit)")
     pairs = load_pairs(args.pairs)
+    # Explicit --n slices; unset means "all pairs in --pairs" on this path.
+    if args.n is not None:
+        pairs = pairs[:args.n]
+    print(f"running {len(pairs)} pairs")
     out_path = Path(args.out or f"results/{args.split}_{args.policy}.jsonl")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
