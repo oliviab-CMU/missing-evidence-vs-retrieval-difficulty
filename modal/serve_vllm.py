@@ -1,6 +1,7 @@
 """Serve a self-hosted model on Modal via vLLM's OpenAI-compatible server.
 
 Usage (from repo root; see modal/README.md first):
+    # in .env: MODAL_MODELS=Qwen/Qwen3.5-9B:hermes
     modal serve modal/serve_vllm.py        # local port-forward: http://localhost:8000/v1
 Then set MODAL_BASE_URL/MODAL_API_KEY/MODAL_MODEL in .env and run
 src/run_experiment.py --model-config MODAL.
@@ -11,20 +12,24 @@ a live vLLM container (no credits spent). vLLM 0.10.x's build_app expects an
 argparse.Namespace populated the way `vllm serve` does, hence the Namespace.
 """
 import argparse
+import os
 
 import modal
 
+from src.agents.model_registry import resolve
 from src.tracking.dotenv import load_dotenv
 
+# Load .env before resolve() reads MODAL_MODELS / MODAL_SERVE_MODEL.
 load_dotenv()
 
-import os
-
-MODEL_ID = "Qwen/Qwen3.5-9B"  # change per experiment; documented in modal/README.md
+# Model + tool-call parser come from the registry (`MODAL_MODELS`), optionally
+# selected by `MODAL_SERVE_MODEL`; documented in modal/README.md and .env_template.
+_spec = resolve("MODAL", os.environ.get("MODAL_SERVE_MODEL"))
+MODEL_ID = _spec.id
 GPU_CONFIG = "L40S:1"
 MAX_MODEL_LEN = 16384
 
-app = modal.App("serve-vllm")
+app = modal.App(f"serve-{MODEL_ID.split('/')[-1].lower()}")
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -75,9 +80,11 @@ def _serve_args(model: str, max_model_len: int,
         swap_space=4,
         disable_sliding_window=False,
         enable_chunked_prefill=None,
-        # OpenAI server feature toggles
-        enable_auto_tool_choice=False,
-        tool_call_parser=None,
+        # OpenAI server feature toggles: tool calling must be enabled and the
+        # parser must match the model family, or the served model returns plain
+        # text and the agent can never emit tool calls.
+        enable_auto_tool_choice=True,
+        tool_call_parser=_spec.parser,
         reasoning_parser=None,
     )
 

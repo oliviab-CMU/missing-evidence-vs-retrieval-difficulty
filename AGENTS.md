@@ -86,13 +86,15 @@ to 3 candidate distractors:
    gold leak anywhere in the missing pool except the hop-1 paragraph.
 4. Tone/register/length match between bridge and distractor (judge).
 
-Judge model: `JUDGE_BASE_URL`/`JUDGE_API_KEY`/`JUDGE_MODEL` (all three or
-fallback to the agent's `--model-config` with a warning). **Never audit with
-the same model family as the agents under test if you can avoid it** — the
-agent model's blindspots bias the frozen set. The fingerprint
-(`src/data/pairs_fingerprint.json`) records yield and audit cost; size
-`--n` as `350 / observed_yield`. No episodes run before the fingerprint
-exists (the CLI enforces it).
+Judge model: `JUDGE_BASE_URL`/`JUDGE_API_KEY`/`JUDGE_MODEL`. `--audit` refuses
+to run on a shared judge — either a partial/missing `JUDGE_*` set or the same
+model as the agent — unless `--allow-shared-judge` is passed (which records
+`judge_shared: true` in the fingerprint). **Never audit with the same model
+family as the agents under test if you can avoid it** — the agent model's
+blindspots bias the frozen set. The fingerprint
+(`src/data/pairs_fingerprint.json`) records yield, audit cost, and
+`judge_shared`; size `--n` as `350 / observed_yield`. No episodes run before
+the fingerprint exists (the CLI enforces it).
 
 ## CLI (`python -m src.run_experiment`)
 
@@ -145,7 +147,8 @@ sweeps the threshold from `--threshold-grid` and ignores
   `within_condition_paired_ci` (descriptive); cross-policy is the
   `cross_policy` table from `--compare` (primary). `premature_refusal` is
   renamed to `premature_abstention` at the logging boundary — search for
-  both.
+  both. The lenient metric (`success_rate_lenient`) is descriptive only;
+  strict matching (`success_rate` / `cross_policy`) stays the primary metric.
 - The BM25 tokenization in `src/env/retrieval.py` MUST match
   `src/pairs/audit.py`'s `bm25_rank` (whitespace lowercase). Don't change
   one without the other.

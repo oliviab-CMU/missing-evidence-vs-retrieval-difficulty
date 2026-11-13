@@ -55,6 +55,10 @@ The 2026-11-10 methodological review is addressed in
 
 ## Calibration & pilot
 
+Run these in order: `--audit` first (it builds and freezes the pair sets),
+then `--pilot`, then the main episode run. `--pilot` reads the frozen
+`src/data/dev_pairs.jsonl`, so `--audit` must have produced it.
+
 Main episode runs print two JSON lines to stdout: the within-condition
 paired-CI line first, then the engagement-summary line.
 

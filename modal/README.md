@@ -42,7 +42,9 @@ run `--audit` once in-container first (it calls the judge API and spends
 credits). If you invoke `--audit` inside Modal (via a custom entrypoint — the
 standard `run()` entrypoint does not forward it), the Modal secret must also
 carry `JUDGE_BASE_URL`, `JUDGE_API_KEY`, and `JUDGE_MODEL` in addition to the
-agent keys; without them the judge falls back to the agent model and warns.
+agent keys; without them a shared judge is refused unless
+`--allow-shared-judge` is passed (recorded as `judge_shared: true` in the
+fingerprint).
 
 Per-model wandb projects are automatic: the project is
 `missing-evidence-vs-retrieval-difficulty/<sanitized-model-name>`, created on
@@ -64,10 +66,20 @@ local runner at it:
     MODAL_BASE_URL=http://localhost:8000/v1
     MODAL_API_KEY=dummy-local-serve
     MODAL_MODEL=Qwen/Qwen3.5-9B
+    MODAL_MODELS=Qwen/Qwen3.5-9B:hermes
 
     python -m src.run_experiment --model-config MODAL --policy evidence
 
+Choose the served model with the model registry instead of editing code:
+`MODAL_MODELS` is a comma-separated list of `id:parser` entries (the parser
+is the vLLM tool-call parser for that model family, e.g. `hermes`,
+`llama3_json`). `MODAL_SERVE_MODEL` optionally selects one entry by `id`;
+when empty the first entry is served. The Modal app is named after the model
+slug (`serve-qwen3.5-9b`). The registry entry's parser is wired into vLLM as
+`tool_call_parser` with `enable_auto_tool_choice=True` — without these the
+served model returns plain text and the agent can never emit tool calls.
+
 **Costs warning:** `modal serve` keeps a GPU container alive while the
-process runs. Ctrl-C stops it. Change `MODEL_ID`/`GPU_CONFIG` in
-`modal/serve_vllm.py` per experiment (defaults follow the proposal's
-Qwen3.5-9B on L40S, 16k context).
+process runs. Ctrl-C stops it. `GPU_CONFIG`/`MAX_MODEL_LEN` in
+`modal/serve_vllm.py` still need editing per experiment (defaults follow the
+proposal's Qwen3.5-9B on L40S, 16k context).
