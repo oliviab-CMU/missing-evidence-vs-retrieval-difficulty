@@ -116,7 +116,7 @@ sweeps the threshold from `--threshold-grid` and ignores
 1. **Never spend credits or start containers as part of code changes.**
    All tests use `FakeLLM` (src/agents/llm.py) and fake wandb modules; the
    suite runs fully offline. Real runs are the users' decision.
-2. **All work on the `config` branch** (this is a research repo on a
+2. **All work on a branch** (this is a research repo on a
    deadline; main stays for merges the team approves).
 3. **Full suite must pass**: `python -m pytest tests/ -q` from repo root
    (~220 tests, <30s). Imports are `from src.<pkg> import ...` (conftest
