@@ -56,7 +56,8 @@ def _episode_counts(outcomes) -> dict:
 def resolve_tracking(args, cfg, fingerprint_seed):
     """Build run context, enforce the untracked-run guard, and make a tracker.
 
-    Episode runs only: callers return before this for --audit/--full-context.
+    Episode runs only: callers return before this for --audit. --full-context
+    also goes through here so the untracked-run guard applies to it.
     """
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     cost_known = cfg.price_in is not None and cfg.price_out is not None
@@ -65,6 +66,9 @@ def resolve_tracking(args, cfg, fingerprint_seed):
                 # seed defaults to 0; without this every default run would be
                 # tagged seed0. Only non-zero seeds are variants.
                 "seed": 0,
+                # Sampling defaults mirror LLMConfig; at default there is no
+                # tag, matching the seed convention above.
+                "temperature": 0.0, "max_tokens": 1024, "api_seed": None,
                 # cost_known is derived, not tunable; mirroring it in defaults
                 # keeps it out of the variant tags in the run name.
                 "cost_known": cost_known}
@@ -72,7 +76,9 @@ def resolve_tracking(args, cfg, fingerprint_seed):
               "confidence_threshold": args.confidence_threshold,
               "evidence_patience": args.evidence_patience,
               "conf_patience": args.conf_patience,
-              "seed": args.seed, "cost_known": cost_known}
+              "seed": args.seed,
+              "temperature": cfg.temperature, "max_tokens": cfg.max_tokens,
+              "api_seed": cfg.api_seed, "cost_known": cost_known}
     interactive = args.interactive  # None => build_run_context resolves via TTY
     try:
         ctx = build_run_context(
@@ -369,16 +375,30 @@ def main_parsed(argv: list[str], env: dict) -> int:
     out_path = Path(args.out or f"results/{args.split}_{args.policy}.jsonl")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # --- tracking setup: guard, meta, tracker (episode + full-context runs) ---
+    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed())
+
     if args.full_context:
+        # Distinct default path: the control must never clobber the episode
+        # results. --out still wins when explicitly given.
         fc = run_full_context(pairs, client)
-        with open(out_path, "w", encoding="utf-8") as f:
+        fc_path = Path(args.out or f"results/{args.split}_fullcontext.jsonl")
+        fc_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(fc_path, "w", encoding="utf-8") as f:
             for r in fc:
                 f.write(json.dumps(r, default=str) + "\n")
-        print(f"wrote {len(fc)} full-context results to {out_path}")
+        leaked = sum(1 for r in fc if r.get("leakage"))
+        refused = sum(1 for r in fc if r.get("status") == "refused")
+        tracker.log_summary(
+            {"n_pairs": len({r["pair_id"] for r in fc}),
+             "full_context": {"leakage_rate": leaked / len(fc) if fc else 0.0,
+                              "refused_rate": refused / len(fc) if fc else 0.0}},
+            {"total_cost_usd": client.total_cost_usd,
+             "total_tokens_in": client.total_tokens_in,
+             "total_tokens_out": client.total_tokens_out})
+        tracker.finish([str(fc_path)])
+        print(f"wrote {len(fc)} full-context results to {fc_path}")
         return 0
-
-    # --- tracking setup: guard, meta, tracker (episode runs only) ---
-    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed())
 
     sp = out_path.with_name(f"summary_{args.split}_{args.policy}.json")
     # Artifacts known before the loop so a mid-run crash can still close the

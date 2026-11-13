@@ -17,6 +17,9 @@ _ABBREVIATIONS = {
     "conf_patience": "confpat",
     "max_turns": "maxturns",
     "seed": "seed",
+    "temperature": "temp",
+    "max_tokens": "maxtok",
+    "api_seed": "apiseed",
     "fullcontext": "fullcontext",
 }
 

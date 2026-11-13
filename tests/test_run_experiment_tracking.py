@@ -255,7 +255,8 @@ def test_default_run_name_has_no_seed_tag(monkeypatch, tmp_path):
                               "evidence_patience": 2,
                               "conf_patience": 2})()
         cfg = type("C", (), {"model": "m", "price_in": None,
-                             "price_out": None})()
+                             "price_out": None, "temperature": 0.0,
+                             "max_tokens": 1024, "api_seed": None})()
         return rx.resolve_tracking(args, cfg, fingerprint_seed=None)[0]
 
     default_ctx = _ctx(0)
@@ -328,6 +329,32 @@ def test_build_run_context_seed_tag_via_runner_defaults(monkeypatch):
         **common).run_name
 
 
+def test_runner_params_include_sampling_values(monkeypatch, tmp_path):
+    # resolve_tracking must read sampling knobs off the LLMConfig into params,
+    # so they land in wandb config and (when non-default) in the run name.
+    from src import run_experiment as rx
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(rx, "write_meta", lambda ctx: ctx.meta_path)
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+    args = type("A", (), {"seed": 0, "interactive": False,
+                          "policy": "evidence", "split": "dev",
+                          "model_config": "X",
+                          "confidence_threshold": 0.3,
+                          "evidence_patience": 2,
+                          "conf_patience": 2})()
+    cfg = type("C", (), {"model": "m", "price_in": None, "price_out": None,
+                         "temperature": 0.7, "max_tokens": 2048,
+                         "api_seed": 42})()
+    ctx = rx.resolve_tracking(args, cfg, fingerprint_seed=None)[0]
+    assert ctx.config["params"]["temperature"] == 0.7
+    assert ctx.config["params"]["max_tokens"] == 2048
+    assert ctx.config["params"]["api_seed"] == 42
+    for tag in ("temp0.7", "maxtok2048", "apiseed42"):
+        assert tag in ctx.run_name
+
+
 def test_mid_run_crash_still_finishes_tracker(monkeypatch, tmp_path):
     # A crash after the first episode must still close the wandb run (finish
     # called once, with the paths known before the loop).
@@ -358,6 +385,72 @@ def test_normal_run_finishes_exactly_once(monkeypatch, tmp_path):
                "--no-interactive", "--model-config", "X", "--out", str(out)])
     assert rc == 0
     assert len(spy.finished) == 1
+
+
+def test_full_context_does_not_write_episode_path(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
+    monkeypatch.setattr(rx, "run_full_context",
+                        lambda pairs, client: [{"pair_id": "p1", "condition": "available",
+                                                "answered_with": None, "leakage": False,
+                                                "status": "wrong", "raw_response": ""}])
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    with pytest.raises(SystemExit):
+        rx.main_parsed(["--full-context", "--model-config", "X",
+                        "--no-interactive"],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert not (tmp_path / "results" / "dev_evidence.jsonl").exists()
+
+
+def test_full_context_writes_fullcontext_path_when_allowed(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
+    monkeypatch.setattr(rx, "run_full_context",
+                        lambda pairs, client: [{"pair_id": "p1", "condition": "available",
+                                                "answered_with": None, "leakage": False,
+                                                "status": "wrong", "raw_response": ""}])
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    rc = rx.main_parsed(["--full-context", "--model-config", "X",
+                        "--no-interactive"],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                             "ALLOW_UNTRACKED": "1"})
+    assert rc == 0
+    assert (tmp_path / "results" / "dev_fullcontext.jsonl").exists()
+
+
+def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
+    monkeypatch.setattr(rx, "run_full_context",
+                        lambda pairs, client: [{"pair_id": "p1", "condition": "missing",
+                                                "answered_with": "y", "leakage": True,
+                                                "status": "matched", "raw_response": "y"}])
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    spy = _SpyTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: spy)
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "custom" / "fc.jsonl"
+    rc = rx.main_parsed(["--full-context", "--out", str(out),
+                        "--model-config", "X", "--no-interactive"],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                             "ALLOW_UNTRACKED": "1"})
+    assert rc == 0
+    assert out.exists()
+    assert not (tmp_path / "results" / "dev_fullcontext.jsonl").exists()
+    assert spy.summaries[0][0]["full_context"]["leakage_rate"] == 1.0
+    assert spy.finished == [[str(out)]]
 
 
 def _write_compare_fixture(tmp_path):

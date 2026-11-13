@@ -25,6 +25,17 @@ def test_variant_tags_abbreviate_harness_stopping_args():
          "conf_patience": 2})
     assert tags == ["confpat3", "evpatience3", "thresh0.5"]
 
+def test_sampling_variant_tags():
+    defaults = {"temperature": 0.0, "max_tokens": 1024, "api_seed": None}
+    tags = variant_tags({"temperature": 0.7, "max_tokens": 2048,
+                         "api_seed": 42}, defaults)
+    assert "temp0.7" in tags and "maxtok2048" in tags and "apiseed42" in tags
+
+def test_sampling_defaults_produce_no_tags():
+    defaults = {"temperature": 0.0, "max_tokens": 1024, "api_seed": None}
+    assert variant_tags({"temperature": 0.0, "max_tokens": 1024,
+                         "api_seed": None}, defaults) == []
+
 def test_build_context_names(monkeypatch, tmp_path):
     monkeypatch.setenv("WANDB_API_KEY", "k")
     monkeypatch.delenv("WANDB_MODE", raising=False)
