@@ -27,6 +27,36 @@ def _env_price(prefix: str, name: str) -> float | None:
         return None
 
 
+def _env_float(prefix, name, default):
+    raw = os.environ.get(f"{prefix}_{name}")
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _env_int(prefix, name, default):
+    raw = os.environ.get(f"{prefix}_{name}")
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _env_int_or_none(prefix, name):
+    raw = os.environ.get(f"{prefix}_{name}")
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 @dataclass
 class LLMConfig:
     base_url: str
@@ -34,17 +64,23 @@ class LLMConfig:
     model: str
     price_in: float | None = None   # $/1M prompt tokens
     price_out: float | None = None  # $/1M completion tokens
+    temperature: float = 0.0
+    max_tokens: int = 1024
+    api_seed: int | None = None
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
         # Validate API_KEY first: the brief's error message and its test expect
         # the missing-key error to name `<PREFIX>_API_KEY`.
         api_key = _env_or_error(prefix, "API_KEY")
-        return LLMConfig(_env_or_error(prefix, "BASE_URL"),
-                         api_key,
-                         _env_or_error(prefix, "MODEL"),
-                         price_in=_env_price(prefix, "PRICE_IN"),
-                         price_out=_env_price(prefix, "PRICE_OUT"))
+        return LLMConfig(
+            _env_or_error(prefix, "BASE_URL"), api_key,
+            _env_or_error(prefix, "MODEL"),
+            price_in=_env_price(prefix, "PRICE_IN"),
+            price_out=_env_price(prefix, "PRICE_OUT"),
+            temperature=_env_float(prefix, "TEMPERATURE", 0.0),
+            max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
+            api_seed=_env_int_or_none(prefix, "SEED"))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -69,6 +105,9 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
         model=values["MODEL"],
         price_in=_env_price("JUDGE", "PRICE_IN"),
         price_out=_env_price("JUDGE", "PRICE_OUT"),
+        temperature=_env_float("JUDGE", "TEMPERATURE", 0.0),
+        max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
+        api_seed=_env_int_or_none("JUDGE", "SEED"),
     ), True
 
 
@@ -91,7 +130,11 @@ class LLMClient:
         self.last_tokens_out = 0
 
     def _raw_chat(self, messages, tools=None, response_format=None):
-        kw = {"model": self.cfg.model, "messages": messages}
+        kw = {"model": self.cfg.model, "messages": messages,
+              "temperature": self.cfg.temperature,
+              "max_tokens": self.cfg.max_tokens}
+        if self.cfg.api_seed is not None:
+            kw["seed"] = self.cfg.api_seed
         if tools:
             kw["tools"] = tools
         if response_format:

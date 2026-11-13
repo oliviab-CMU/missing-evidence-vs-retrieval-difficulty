@@ -318,3 +318,57 @@ def test_client_no_usage_no_crash():
     client.chat([{"role": "user", "content": "x"}])
     assert client.last_cost_usd == 0.0
 
+
+def test_from_env_sampling_defaults(monkeypatch):
+    monkeypatch.setenv("SAIL_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("SAIL_API_KEY", "k")
+    monkeypatch.setenv("SAIL_MODEL", "m")
+    cfg = LLMConfig.from_env("SAIL")
+    assert cfg.temperature == 0.0
+    assert cfg.max_tokens == 1024
+    assert cfg.api_seed is None
+
+
+def test_from_env_sampling_overrides(monkeypatch):
+    monkeypatch.setenv("SAIL_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("SAIL_API_KEY", "k")
+    monkeypatch.setenv("SAIL_MODEL", "m")
+    monkeypatch.setenv("SAIL_TEMPERATURE", "0.7")
+    monkeypatch.setenv("SAIL_MAX_TOKENS", "2048")
+    monkeypatch.setenv("SAIL_SEED", "42")
+    cfg = LLMConfig.from_env("SAIL")
+    assert (cfg.temperature, cfg.max_tokens, cfg.api_seed) == (0.7, 2048, 42)
+
+
+def test_raw_chat_sends_sampling_params(monkeypatch):
+    captured = {}
+
+    class Cap:
+        def create(self, **kw):
+            captured.update(kw)
+            return _chat_completion("ok")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m", temperature=0.3,
+                                 max_tokens=64, api_seed=7))
+    client.client = type("P", (), {
+        "chat": type("C", (), {"completions": Cap()})})()
+    client.chat([{"role": "user", "content": "q"}])
+    assert captured["temperature"] == 0.3
+    assert captured["max_tokens"] == 64
+    assert captured["seed"] == 7
+
+
+def test_raw_chat_omits_none_seed(monkeypatch):
+    captured = {}
+
+    class Cap:
+        def create(self, **kw):
+            captured.update(kw)
+            return _chat_completion("ok")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client.client = type("P", (), {
+        "chat": type("C", (), {"completions": Cap()})})()
+    client.chat([{"role": "user", "content": "q"}])
+    assert "seed" not in captured
+
