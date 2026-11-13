@@ -23,10 +23,11 @@ Key documents, in the order a newcomer should read them:
    core experimental design (pairs, distractors, audit gates, three
    policies, full-context control).
 3. `docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md` —
-   methodological fixes that supersede parts of the 11-09 spec §5/§6:
-   tool-based confidence reporting, progress-based evidence patience,
-   separate `JUDGE_*` audit judge with answer verification, cross-policy CI
-   as primary statistic. **Where the two specs disagree, the 11-12 spec wins.**
+   the methodological fixes: tool-based confidence reporting, progress-based
+   evidence patience, separate `JUDGE_*` audit judge with answer verification,
+   cross-policy CI as primary statistic. The 11-09 spec's §5/§6 are amended
+   to match this spec (as of 2026-11-12), so the two documents agree; read
+   this one for the rationale behind those amendments.
 4. `docs/superpowers/specs/2026-11-09-tracking-scaffolding-design.md` —
    tracking/provider scaffolding.
 
