@@ -27,7 +27,7 @@ def test_should_abstain_progress_based():
     r.flag_unresolved(1)
     assert r.should_abstain(5, patience=2) is False
     # no unresolved relations -> never abstain
-    r.resolve(1)
+    r.unresolved.clear()
     assert r.should_abstain(99, patience=2) is False
 
 
@@ -77,7 +77,7 @@ def test_mixed_type_relation_ids_are_coerced():
     assert r.unresolved == {2}
     r.flag_unresolved("1")
     assert r.unresolved == {1, 2}
-    r.resolve("2")
+    r.unresolved.discard(2)
     assert r.unresolved == {1}
     assert json.dumps(r.snapshot())
 

@@ -1,6 +1,6 @@
 """Load MuSiQue answerable config, normalize, filter to clean 2-hop."""
 from __future__ import annotations
-import json, os, hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from src.pairs.schema import Paragraph, DecompositionStep
@@ -30,8 +30,8 @@ def _normalize(row) -> MusiqueExample:
                     for p in row["paragraphs"]],
     )
 
-def load_examples(cache_dir: str | None = None) -> list[MusiqueExample]:
-    cache = Path(cache_dir) / "answerable.jsonl" if cache_dir else CACHE
+def load_examples() -> list[MusiqueExample]:
+    cache = CACHE
     if not cache.exists():
         from datasets import load_dataset
         cache.parent.mkdir(parents=True, exist_ok=True)

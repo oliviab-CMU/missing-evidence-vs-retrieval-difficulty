@@ -16,8 +16,7 @@ class Outcome:
     success_lenient: bool = False
 
 
-def classify_episode(pair: Pair, condition: str, result: dict,
-                     trace_links: list[tuple[int, int]] | None = None) -> Outcome:
+def classify_episode(pair: Pair, condition: str, result: dict) -> Outcome:
     action = result["action"]
     turns = result.get("turns", 0)
     # A crashed episode (runner-level exception) has no success meaning.
