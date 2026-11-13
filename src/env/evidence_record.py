@@ -42,9 +42,6 @@ class EvidenceRecord:
         if relation_id in self.relations:
             self.unresolved.add(relation_id)
 
-    def resolve(self, relation_id: int) -> None:
-        self.unresolved.discard(_relation_id(relation_id))
-
     def mark_progress(self, turn: int) -> None:
         self.last_progress_turn = turn
 

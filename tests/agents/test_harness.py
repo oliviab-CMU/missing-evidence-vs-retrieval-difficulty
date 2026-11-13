@@ -1,6 +1,6 @@
 import json
 from src.agents.harness import Harness
-from src.agents.llm import FakeLLM
+from tests.fakes import FakeLLM
 from src.pairs.schema import Twin, Paragraph, DecompositionStep
 
 def twin():
@@ -344,3 +344,57 @@ def test_model_defaults_to_llm_cfg():
     llm.cfg = None
     h = Harness(llm, policy="standard")
     assert h.model is None
+
+
+def _snapshotting_llm(scripted):
+    """FakeLLM copy that records a deep copy of messages at call time.
+
+    FakeLLM stores the list by reference, so the harness's later edits would
+    rewrite history after the fact; a snapshot is what the model actually saw.
+    """
+    import copy
+
+    class SnapshottingLLM(FakeLLM):
+        def __init__(self, scripted):
+            super().__init__(scripted)
+            self.snapshots = []
+
+        def chat(self, messages, tools=None, **kw):
+            self.snapshots.append(copy.deepcopy(messages))
+            return super().chat(messages, tools=tools, **kw)
+
+    return SnapshottingLLM(scripted)
+
+
+def _record_messages(messages):
+    return [m for m in messages if m.get("role") == "user"
+            and str(m.get("content", "")).startswith("EVIDENCE RECORD")]
+
+
+def test_record_message_replaced_and_always_last_before_model_call():
+    # The record is current environment state: each model call must see exactly
+    # one record, as its last message, and it must be the up-to-date one, not N
+    # stale copies or a record appended behind later turns.
+    llm = _snapshotting_llm([
+        tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
+        tool_msg("search", {"query": "a"}),
+        tool_msg("search", {"query": "b"}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    # High patience: the stalled searches must not force an abstain.
+    r = Harness(llm, policy="evidence", max_turns=10,
+                evidence_patience=10).run_episode(twin())
+    assert r["action"] == "answer"
+    assert len(llm.snapshots) == 4
+    for snapshot in llm.snapshots:
+        assert len(_record_messages(snapshot)) == 1
+        assert str(snapshot[-1].get("content", "")).startswith("EVIDENCE RECORD")
+    # The final call's record reflects the noted relation (current state).
+    assert "r1" in _record_messages(llm.snapshots[-1])[0]["content"]
+
+
+def test_non_evidence_policies_never_inject_record():
+    for policy in ("standard", "confidence"):
+        llm = _snapshotting_llm([tool_msg("answer", {"text": "north"})])
+        Harness(llm, policy=policy).run_episode(twin())
+        assert _record_messages(llm.snapshots[-1]) == []

@@ -1,4 +1,4 @@
-"""OpenAI-compatible client with retries and token accounting; FakeLLM test double."""
+"""OpenAI-compatible client with retries and token accounting."""
 from __future__ import annotations
 import os, random, time
 from dataclasses import dataclass
@@ -17,14 +17,24 @@ def _env_or_error(prefix: str, name: str) -> str:
     return val
 
 
-def _env_price(prefix: str, name: str) -> float | None:
+def _env_float(prefix, name, default):
     raw = os.environ.get(f"{prefix}_{name}")
     if raw is None or raw.strip() == "":
-        return None
+        return default
     try:
         return float(raw)
     except ValueError:
-        return None
+        return default
+
+
+def _env_int(prefix, name, default):
+    raw = os.environ.get(f"{prefix}_{name}")
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
 
 
 @dataclass
@@ -34,17 +44,23 @@ class LLMConfig:
     model: str
     price_in: float | None = None   # $/1M prompt tokens
     price_out: float | None = None  # $/1M completion tokens
+    temperature: float = 0.0
+    max_tokens: int = 1024
+    api_seed: int | None = None
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
         # Validate API_KEY first: the brief's error message and its test expect
         # the missing-key error to name `<PREFIX>_API_KEY`.
         api_key = _env_or_error(prefix, "API_KEY")
-        return LLMConfig(_env_or_error(prefix, "BASE_URL"),
-                         api_key,
-                         _env_or_error(prefix, "MODEL"),
-                         price_in=_env_price(prefix, "PRICE_IN"),
-                         price_out=_env_price(prefix, "PRICE_OUT"))
+        return LLMConfig(
+            _env_or_error(prefix, "BASE_URL"), api_key,
+            _env_or_error(prefix, "MODEL"),
+            price_in=_env_float(prefix, "PRICE_IN", None),
+            price_out=_env_float(prefix, "PRICE_OUT", None),
+            temperature=_env_float(prefix, "TEMPERATURE", 0.0),
+            max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
+            api_seed=_env_int(prefix, "SEED", None))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -67,8 +83,11 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
         base_url=values["BASE_URL"],
         api_key=values["API_KEY"],
         model=values["MODEL"],
-        price_in=_env_price("JUDGE", "PRICE_IN"),
-        price_out=_env_price("JUDGE", "PRICE_OUT"),
+        price_in=_env_float("JUDGE", "PRICE_IN", None),
+        price_out=_env_float("JUDGE", "PRICE_OUT", None),
+        temperature=_env_float("JUDGE", "TEMPERATURE", 0.0),
+        max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
+        api_seed=_env_int("JUDGE", "SEED", None),
     ), True
 
 
@@ -91,7 +110,11 @@ class LLMClient:
         self.last_tokens_out = 0
 
     def _raw_chat(self, messages, tools=None, response_format=None):
-        kw = {"model": self.cfg.model, "messages": messages}
+        kw = {"model": self.cfg.model, "messages": messages,
+              "temperature": self.cfg.temperature,
+              "max_tokens": self.cfg.max_tokens}
+        if self.cfg.api_seed is not None:
+            kw["seed"] = self.cfg.api_seed
         if tools:
             kw["tools"] = tools
         if response_format:
@@ -150,26 +173,3 @@ def _message_dict(message) -> dict:
     if hasattr(message, "model_dump"):
         return message.model_dump(exclude_none=True)
     return {k: v for k, v in dict(message).items() if v is not None}
-
-
-class FakeLLM(LLMClient):
-    def __init__(self, scripted: list[dict]):
-        self.scripted = list(scripted)
-        self.calls = []
-        self.total_tokens = 0
-        self.last_usage = None
-        self.cfg = None
-        self.total_tokens_in = 0
-        self.total_tokens_out = 0
-        self.total_cost_usd = 0.0
-        self.last_cost_usd = 0.0
-        self.last_tokens_in = 0
-        self.last_tokens_out = 0
-
-    def chat(self, messages, tools=None, max_retries: int = 3,
-             response_format=None) -> dict:
-        self.calls.append({"messages": messages, "tools": tools,
-                           "response_format": response_format})
-        if not self.scripted:
-            raise LLMError("FakeLLM out of scripted messages")
-        return self.scripted.pop(0)

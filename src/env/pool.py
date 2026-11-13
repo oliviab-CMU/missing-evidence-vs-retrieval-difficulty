@@ -11,9 +11,6 @@ class Pool:
     def get(self, idx: int) -> Paragraph | None:
         return self.paragraphs.get(idx)
 
-    def titles(self) -> list[tuple[int, str]]:
-        return [(p.idx, p.title) for p in self.paragraphs.values()]
-
     def search_results(self, query: str, k: int = 5) -> list[tuple[int, str, str]]:
         paras = list(self.paragraphs.values())
         bm25 = build_bm25(paras)

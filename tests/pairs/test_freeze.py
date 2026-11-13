@@ -215,3 +215,20 @@ def test_gate1_cached_only_per_pair_id():
     pairs = [(toy_pair("p000"), []), (toy_pair("p001"), [])]
     audit_and_freeze(pairs, judge, dev_n=2, heldout_n=0)
     assert judge.gate1_calls == 2
+
+
+def test_fingerprint_carries_per_split_digests(tmp_path):
+    # The runner verifies whichever split file it loaded against these.
+    from src.pairs.freeze import pairs_digest
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(5)]
+    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=3, heldout_n=2, seed=7)
+    assert result.fingerprint["split_sha256"]["dev"] == pairs_digest(result.dev)
+    assert result.fingerprint["split_sha256"]["heldout"] == pairs_digest(result.heldout)
+    assert (result.fingerprint["split_sha256"]["dev"]
+            != result.fingerprint["split_sha256"]["heldout"])
+
+
+def test_pairs_digest_is_order_independent():
+    from src.pairs.freeze import pairs_digest
+    a, b = toy_pair("p001"), toy_pair("p002")
+    assert pairs_digest([a, b]) == pairs_digest([b, a])

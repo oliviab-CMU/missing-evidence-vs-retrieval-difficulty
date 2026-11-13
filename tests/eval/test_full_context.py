@@ -1,7 +1,7 @@
 import json
 from src.eval.full_context import run_full_context
 from tests.eval.test_metrics import pair as make_pair
-from src.agents.llm import FakeLLM
+from tests.fakes import FakeLLM
 
 def test_missing_twin_answer_is_leakage():
     # model answers "north" given the FULL missing pool -> leakage

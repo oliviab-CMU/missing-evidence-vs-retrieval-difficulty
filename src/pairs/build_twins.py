@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 from src.pairs.load_musique import MusiqueExample
 from src.pairs.distractor import DistractorCandidate
-from src.pairs.schema import Pair, Twin, Paragraph
+from src.pairs.schema import Pair, Twin
 
 def build_pair(ex: MusiqueExample, distractor: DistractorCandidate,
                pair_id: str, split: str) -> Pair:

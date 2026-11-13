@@ -1,8 +1,8 @@
 # Policy Engagement & Statistical Validity Fixes — Design Spec
 
 **Date:** 2026-11-12
-**Status:** Approved (user approved approach via Q&A: tool-based confidence, progress-based evidence patience, separate JUDGE_\* prefix, scaffold-only pilot)
-**Supersedes parts of:** `2026-11-09-experiment-framework-design.md` §6 (policy mechanics), §5 (audit judge)
+**Status:** Approved (user approved approach via Q&A: tool-based confidence, progress-based evidence patience, separate JUDGE_\* prefix, scaffold-only pilot); implemented and merged into the 2026-11-09 framework spec
+**Supersedes parts of:** `2026-11-09-experiment-framework-design.md` §6 (policy mechanics), §5 (audit judge) — as of 2026-11-12 that document's §5/§6 are amended to match this spec, so the two no longer disagree
 
 ## Problem
 
@@ -93,7 +93,7 @@ into a new CLI entry `run_experiment.py --compare` that loads two results
 JSONL files (`--compare-a`, `--compare-b`) and prints/writes the CI table.
 The within-condition paired CI is retained (descriptive), clearly labeled
 `within_condition_paired_ci` in the summary; the cross-policy CI is added as
-`cross_policy_paired_ci`. `aggregate()` also gains `mean_turns_to_abstain`
+`cross_policy`. `aggregate()` also gains `mean_turns_to_abstain`
 per condition (mean turns over episodes ending in abstain only).
 
 ## Decision 6: audit efficiency + construction fixes

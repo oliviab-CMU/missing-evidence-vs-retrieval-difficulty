@@ -37,6 +37,7 @@ class Harness:
                     {"role": "user", "content": render_task(twin)}]
         tools = registry.definitions()
         trace = []
+        record_msg_index = None  # position of the single live record message
         turn = 0
         unreported_turns = 0
         reports_made = 0
@@ -46,6 +47,14 @@ class Harness:
         while turn < self.max_turns:
             turn += 1
             if self.policy == "evidence" and record is not None:
+                # The record is current state, not history. Remove last turn's
+                # copy and append the fresh render at the end, so exactly one
+                # record sits immediately before each model call and earlier
+                # turns are not cluttered with stale snapshots. Removing it
+                # first keeps the recorded index valid as messages grow.
+                if record_msg_index is not None:
+                    del messages[record_msg_index]
+                record_msg_index = len(messages)
                 messages.append({"role": "user", "content": record.render()})
             msg = self.llm.chat(messages, tools=tools)
             messages.append(msg)

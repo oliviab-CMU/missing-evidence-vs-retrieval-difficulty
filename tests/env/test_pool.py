@@ -12,11 +12,10 @@ def twin():
                 paragraphs=paras, removed_paragraph_idx=None, distractor=None, decomposition=decomp)
 
 
-def test_get_and_titles():
+def test_get():
     p = Pool(twin())
     assert p.get(1).title == "Norway"
     assert p.get(99) is None
-    assert p.titles() == [(0, "Nissedal"), (1, "Norway"), (2, "Filler")]
 
 
 def test_search_returns_snippets():

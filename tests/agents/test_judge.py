@@ -1,5 +1,6 @@
 import json
-from src.agents.llm import FakeLLM, LLMConfig, LLMClient
+from src.agents.llm import LLMConfig, LLMClient
+from tests.fakes import FakeLLM
 from src.run_experiment import LLMJudge
 
 

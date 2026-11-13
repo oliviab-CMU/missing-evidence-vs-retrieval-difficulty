@@ -23,10 +23,11 @@ Key documents, in the order a newcomer should read them:
    core experimental design (pairs, distractors, audit gates, three
    policies, full-context control).
 3. `docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md` —
-   methodological fixes that supersede parts of the 11-09 spec §5/§6:
-   tool-based confidence reporting, progress-based evidence patience,
-   separate `JUDGE_*` audit judge with answer verification, cross-policy CI
-   as primary statistic. **Where the two specs disagree, the 11-12 spec wins.**
+   the methodological fixes: tool-based confidence reporting, progress-based
+   evidence patience, separate `JUDGE_*` audit judge with answer verification,
+   cross-policy CI as primary statistic. The 11-09 spec's §5/§6 are amended
+   to match this spec (as of 2026-11-12), so the two documents agree; read
+   this one for the rationale behind those amendments.
 4. `docs/superpowers/specs/2026-11-09-tracking-scaffolding-design.md` —
    tracking/provider scaffolding.
 
@@ -66,6 +67,9 @@ tests/            # mirror tests per module; FakeLLM doubles, no network
   `evidence_patience` turns. **Progress-based, not activity-based** —
   searching without finding does not reset the clock. This is deliberate
   (see 11-12 spec Decision 2); do not "fix" it back to activity-based.
+  The record is current state, not history: the harness keeps exactly one
+  record message at the end of the context, replacing it each turn (see
+  11-12 spec Decision 9).
 
 All three share identical task tools, context limits, and turn caps. Episode
 results carry `engagement` dicts (relations_noted/links_made for evidence;
@@ -85,13 +89,24 @@ to 3 candidate distractors:
    gold leak anywhere in the missing pool except the hop-1 paragraph.
 4. Tone/register/length match between bridge and distractor (judge).
 
-Judge model: `JUDGE_BASE_URL`/`JUDGE_API_KEY`/`JUDGE_MODEL` (all three or
-fallback to the agent's `--model-config` with a warning). **Never audit with
-the same model family as the agents under test if you can avoid it** — the
-agent model's blindspots bias the frozen set. The fingerprint
-(`src/data/pairs_fingerprint.json`) records yield and audit cost; size
-`--n` as `350 / observed_yield`. No episodes run before the fingerprint
-exists (the CLI enforces it).
+Judge model: `JUDGE_BASE_URL`/`JUDGE_API_KEY`/`JUDGE_MODEL`. `--audit` refuses
+to run on a shared judge — either a partial/missing `JUDGE_*` set or the same
+model as the agent — unless `--allow-shared-judge` is passed (which records
+`judge_shared: true` in the fingerprint). "Same model" is decided after
+normalization (case, separators, provider prefix), so `Qwen/Qwen3.5-9B` and
+`qwen3_5_9b` count as one model. **Never audit with the same model
+family as the agents under test if you can avoid it** — the agent model's
+blindspots bias the frozen set. The fingerprint
+(`src/data/pairs_fingerprint.json`) records yield, audit cost, and
+`judge_shared`; size `--n` as `350 / observed_yield`. No episodes run before
+the fingerprint exists (the CLI enforces it).
+
+The fingerprint also carries per-split sha256 digests (`split_sha256`). Before
+any episode, the runner checks that every pair in `--pairs` belongs to
+`--split` and that the file matches the frozen digest for that split; a
+mismatch exits before spending credits. The check runs before `--n` slicing
+(`--n` is a view of the frozen set). Fingerprints written before per-split
+digests existed still run on the split-field check alone.
 
 ## CLI (`python -m src.run_experiment`)
 
@@ -110,15 +125,23 @@ wandb run name (`thresh0.5`, `confpat3`, `evpatience3`). `--calibrate`
 sweeps the threshold from `--threshold-grid` and ignores
 `--confidence-threshold`.
 
+Default artifact paths carry policy, split, model slug, and any non-default
+params: `results/<policy>_<split>_<model>[_<tags>].jsonl`, with
+`_fullcontext` / `summary_` variants alongside. Two runs that differ only in
+model or in a stopping/sampling parameter therefore cannot overwrite each
+other. `--out` still overrides. Per-episode errors are isolated, but 5
+consecutive errors abort the run (`EpisodeErrorStreak`, exit 2) rather than
+report 0% success as a finding; partial rows stay on disk for diagnosis.
+
 ## Hard constraints
 
 1. **Never spend credits or start containers as part of code changes.**
-   All tests use `FakeLLM` (src/agents/llm.py) and fake wandb modules; the
+   All tests use `FakeLLM` (tests/fakes.py) and fake wandb modules; the
    suite runs fully offline. Real runs are the users' decision.
-2. **All work on the `config` branch** (this is a research repo on a
+2. **All work on a branch** (this is a research repo on a
    deadline; main stays for merges the team approves).
 3. **Full suite must pass**: `python -m pytest tests/ -q` from repo root
-   (~220 tests, <30s). Imports are `from src.<pkg> import ...` (conftest
+   (~276 tests, <30s). Imports are `from src.<pkg> import ...` (conftest
    puts the root on sys.path).
 4. `.env` is gitignored; `.env_template` documents every variable. Real
    environment variables always override `.env` values.
@@ -144,7 +167,8 @@ sweeps the threshold from `--threshold-grid` and ignores
   `within_condition_paired_ci` (descriptive); cross-policy is the
   `cross_policy` table from `--compare` (primary). `premature_refusal` is
   renamed to `premature_abstention` at the logging boundary — search for
-  both.
+  both. The lenient metric (`success_rate_lenient`) is descriptive only;
+  strict matching (`success_rate` / `cross_policy`) stays the primary metric.
 - The BM25 tokenization in `src/env/retrieval.py` MUST match
   `src/pairs/audit.py`'s `bm25_rank` (whitespace lowercase). Don't change
   one without the other.

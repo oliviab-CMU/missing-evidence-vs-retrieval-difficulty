@@ -52,7 +52,27 @@ def test_missing_exhausted():
     assert not o.success and o.category == "exhausted"
 
 
+def test_success_lenient_available():
+    o = classify_episode(pair(), "available",
+                         {"action": "answer", "answer": "north, Norway",
+                          "reason": None, "turns": 2, "trace": []})
+    assert o.success is False and o.success_lenient is True
+
+
+def test_success_lenient_missing_stays_false():
+    o = classify_episode(pair(), "missing",
+                         {"action": "answer", "answer": "north, Norway",
+                          "reason": None, "turns": 2, "trace": []})
+    assert o.success is False and o.success_lenient is False
+
+
 def test_outcome_carries_turns():
     o = classify_episode(pair(), "available", {"action": "answer", "answer": "north",
                                                "reason": None, "turns": 3, "trace": []})
     assert o.turns == 3
+
+
+def test_error_action_classified_as_error():
+    o = classify_episode(pair(), "available",
+                         {"action": "error", "reason": "boom", "turns": 0, "trace": []})
+    assert not o.success and o.category == "error"

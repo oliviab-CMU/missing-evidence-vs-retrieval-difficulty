@@ -51,16 +51,20 @@ image = (
     secrets=[modal.Secret.from_name(_secret_name)],
     timeout=4 * 60 * 60,
 )
-def run(policy: str = "evidence", n: int = 20, seed: int = 0,
+def run(policy: str = "evidence", n: int | None = None, seed: int = 0,
         model_config: str = "SAIL", split: str = "dev"):
     # Inside the container: SAIL_API_KEY etc. must come from the Modal secret,
     # so the secret must also carry the provider env vars the run needs.
     # modal/README.md documents this; the runner's .env loader is a no-op here.
     sys.path.insert(0, "/root")
     from src.run_experiment import main_parsed
-    argv = ["--policy", policy, "--n", str(n), "--seed", str(seed),
+    # Only forward --n when the caller set it; a hardcoded default would
+    # silently truncate the run to that many pairs.
+    argv = ["--policy", policy, "--seed", str(seed),
             "--model-config", model_config, "--split", split,
             "--no-interactive"]
+    if n is not None:
+        argv += ["--n", str(n)]
     rc = main_parsed(argv, env={})
     if rc != 0:
         raise SystemExit(rc)

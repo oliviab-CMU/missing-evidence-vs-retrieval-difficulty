@@ -6,7 +6,8 @@ from typing import Protocol
 from src.tracking.run_context import RunContext
 
 # Summary keys renamed at the log boundary (code category -> proposal term).
-_RENAMES = {"premature_refusal": "premature_abstention"}
+# Shared with run_experiment's per-episode counters so both stay aligned.
+CATEGORY_RENAMES = {"premature_refusal": "premature_abstention"}
 
 
 class Tracker(Protocol):
@@ -82,7 +83,7 @@ class WandbTracker:
                 s[f"by_condition/{cond}/mean_turns"] = block.get("mean_turns")
                 s[f"by_condition/{cond}/mean_turns_to_abstain"] = block.get("mean_turns_to_abstain")
                 for cat, n in (block.get("categories") or {}).items():
-                    s[f"{cond}/{_RENAMES.get(cat, cat)}"] = n
+                    s[f"{cond}/{CATEGORY_RENAMES.get(cat, cat)}"] = n
             # Per-policy engagement means; fields a policy does not emit are
             # None in the summary and stay absent from run.summary.
             for key, val in (summary.get("policy_engagement") or {}).items():

@@ -94,3 +94,10 @@ def test_link_passage_rejects_unknown_paragraph_idx():
     with pytest.raises(ToolArgError):
         reg.call("link_passage", {"relation_id": 1, "paragraph_idx": 999})
     assert rec.linked_passages == [] and rec.unresolved == {1}
+
+
+def test_read_truncates_to_result_bound():
+    reg = ToolRegistry(Pool(twin()), record=None, max_result_chars=20)
+    out = reg.call("read", {"idx": 1})
+    assert out.endswith("[... truncated]")
+    assert len(out) == 20 + len("\n[... truncated]")

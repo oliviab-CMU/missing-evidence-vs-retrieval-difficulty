@@ -17,6 +17,8 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
         by_cond[cond] = {
             "n": len(sub),
             "success_rate": sum(o.success for o in sub) / len(sub) if sub else 0.0,
+            "success_rate_lenient": (sum(getattr(o, "success_lenient", False)
+                                         for o in sub) / len(sub) if sub else 0.0),
             "mean_turns": (sum(_turns(o) for o in sub) / len(sub)) if sub else 0.0,
             "mean_turns_to_abstain": _mean_turns_to_abstain(sub),
             "categories": dict(cats),

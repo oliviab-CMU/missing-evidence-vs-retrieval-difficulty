@@ -25,6 +25,3 @@ class EntityIndex:
                 seen.add(key)
                 hits.append(p)
         return hits
-
-    def titles_for(self, entity: str) -> set[str]:
-        return {p.title for _, p in self._mentions.get(entity.lower().strip(), [])}
