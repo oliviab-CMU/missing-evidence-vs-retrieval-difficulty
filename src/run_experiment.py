@@ -170,11 +170,14 @@ class EpisodeErrorStreak(RuntimeError):
     """Raised when consecutive episodes fail; the run is systemically broken."""
 
 
+# Spec-fixed threshold: five consecutive episode errors mean the run is broken.
+_MAX_CONSECUTIVE_ERRORS = 5
+
+
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  out_path: Path | None, tracker, run_id: str,
                  confidence_threshold: float = 0.3,
-                 evidence_patience: int = 2, conf_patience: int = 2,
-                 max_consecutive_errors: int = 5):
+                 evidence_patience: int = 2, conf_patience: int = 2):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path and --pilot (which passes a NullTracker).
@@ -184,7 +187,7 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
 
     Per-episode isolation (Decision 4) must not launder a systemic failure: a
     wrong key or an unloaded model makes *every* episode fail. After
-    ``max_consecutive_errors`` failures in a row, raise ``EpisodeErrorStreak``
+    ``_MAX_CONSECUTIVE_ERRORS`` failures in a row, raise ``EpisodeErrorStreak``
     instead of finishing the run and reporting 0% success as a finding.
     """
     outcomes = []
@@ -233,7 +236,7 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                 outcomes.append(classify_episode(pair, condition, result))
                 episode_idx += 1
                 tracker.log_episode(episode_idx, _episode_counts(outcomes))
-                if error_streak >= max_consecutive_errors:
+                if error_streak >= _MAX_CONSECUTIVE_ERRORS:
                     # Rows already written stay on disk for diagnosis; the run
                     # itself stops rather than reporting a whole set of errors
                     # as a 0%-success result.
