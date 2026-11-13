@@ -13,7 +13,7 @@ from src.agents.model_registry import models_from_env, resolve, ModelRegistryErr
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate, engagement_summary
-from src.eval.cross_policy import cross_policy_ci, outcome_from_record
+from src.eval.cross_policy import cross_policy_ci
 from src.eval.full_context import run_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, confirm_untracked,
@@ -377,8 +377,8 @@ def _compare(path_a: str, path_b: str, pairs) -> dict:
                 raise SystemExit(
                     f"pair_id {rec['pair_id']!r} in {path} is not in the pairs "
                     f"file — pass the matching --pairs")
-            classified.append(outcome_from_record(pair, rec["condition"],
-                                                  rec["result"]))
+            classified.append(classify_episode(pair, rec["condition"],
+                                               rec["result"]))
         outs[path] = classified
     a_out, b_out = outs[path_a], outs[path_b]
     return {"cross_policy": [cross_policy_ci(a_out, b_out, cond)

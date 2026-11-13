@@ -1,6 +1,5 @@
-from src.eval.cross_policy import cross_policy_ci, outcome_from_record
+from src.eval.cross_policy import cross_policy_ci
 from src.eval.metrics import Outcome
-from tests.eval.test_metrics import pair as make_pair
 
 
 def _outcomes(pair_ids, condition, success):
@@ -50,14 +49,3 @@ def test_cross_policy_ci_empty_overlap_returns_zeros():
     r = cross_policy_ci([], [], condition="missing")
     assert r == {"condition": "missing", "n_pairs": 0, "dropped_pairs": 0,
                  "mean_diff": 0.0, "lo": 0.0, "hi": 0.0}
-
-
-def test_outcome_from_record_mirrors_classify_episode():
-    p = make_pair()
-    o = outcome_from_record(
-        p, "missing",
-        {"action": "abstain", "answer": None, "reason": None, "turns": 4, "trace": []})
-    assert o.pair_id == p.pair_id
-    assert o.condition == "missing"
-    assert o.success is True and o.category == "correct_abstention"
-    assert o.turns == 4

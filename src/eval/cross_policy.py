@@ -2,11 +2,6 @@
 from src.eval.paired_ci import paired_bootstrap_ci
 
 
-def outcome_from_record(pair, condition, result):
-    from src.eval.metrics import classify_episode
-    return classify_episode(pair, condition, result)
-
-
 def cross_policy_ci(a: list, b: list, condition: str, n_boot: int = 10000,
                     seed: int = 0, metric: str = "strict") -> dict:
     """`a` and `b` are Outcome lists for the two policies (any conditions mixed);
