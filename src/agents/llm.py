@@ -17,16 +17,6 @@ def _env_or_error(prefix: str, name: str) -> str:
     return val
 
 
-def _env_price(prefix: str, name: str) -> float | None:
-    raw = os.environ.get(f"{prefix}_{name}")
-    if raw is None or raw.strip() == "":
-        return None
-    try:
-        return float(raw)
-    except ValueError:
-        return None
-
-
 def _env_float(prefix, name, default):
     raw = os.environ.get(f"{prefix}_{name}")
     if raw is None or raw.strip() == "":
@@ -45,16 +35,6 @@ def _env_int(prefix, name, default):
         return int(raw)
     except ValueError:
         return default
-
-
-def _env_int_or_none(prefix, name):
-    raw = os.environ.get(f"{prefix}_{name}")
-    if raw is None or raw.strip() == "":
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        return None
 
 
 @dataclass
@@ -76,11 +56,11 @@ class LLMConfig:
         return LLMConfig(
             _env_or_error(prefix, "BASE_URL"), api_key,
             _env_or_error(prefix, "MODEL"),
-            price_in=_env_price(prefix, "PRICE_IN"),
-            price_out=_env_price(prefix, "PRICE_OUT"),
+            price_in=_env_float(prefix, "PRICE_IN", None),
+            price_out=_env_float(prefix, "PRICE_OUT", None),
             temperature=_env_float(prefix, "TEMPERATURE", 0.0),
             max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
-            api_seed=_env_int_or_none(prefix, "SEED"))
+            api_seed=_env_int(prefix, "SEED", None))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -103,11 +83,11 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
         base_url=values["BASE_URL"],
         api_key=values["API_KEY"],
         model=values["MODEL"],
-        price_in=_env_price("JUDGE", "PRICE_IN"),
-        price_out=_env_price("JUDGE", "PRICE_OUT"),
+        price_in=_env_float("JUDGE", "PRICE_IN", None),
+        price_out=_env_float("JUDGE", "PRICE_OUT", None),
         temperature=_env_float("JUDGE", "TEMPERATURE", 0.0),
         max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
-        api_seed=_env_int_or_none("JUDGE", "SEED"),
+        api_seed=_env_int("JUDGE", "SEED", None),
     ), True
 
 
