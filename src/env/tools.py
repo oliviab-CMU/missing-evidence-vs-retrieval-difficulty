@@ -63,8 +63,10 @@ def _require_float(args: dict, key: str) -> float:
 class ToolRegistry:
     def __init__(self, pool: Pool, record: EvidenceRecord | None = None,
                  confidence_mode: bool = False,
-                 max_result_chars: int | None = None):
+                 max_result_chars: int | None = None, scratchpad_mode: bool = False):
         self.pool = pool
+        self.read_indices: set[int] = set()
+        self.scratchpad_mode = scratchpad_mode
         self.record = record
         self.confidence_mode = confidence_mode
         if max_result_chars is None:
@@ -91,6 +93,11 @@ class ToolRegistry:
              "parameters": {"type": "object", "properties": {
                  "reason": {"type": "string"}}, "required": ["reason"]}}},
         ]
+        if self.scratchpad_mode:
+            defs.append({"type": "function", "function": {"name": "write_scratchpad",
+                "description": "Write required relations, observed passage IDs, and unresolved gaps in your conversation notes.",
+                "parameters": {"type": "object", "properties": {"text": {"type": "string"}},
+                               "required": ["text"]}}})
         if self.confidence_mode:
             defs.append(
                 {"type": "function", "function": {"name": "report_confidence",
@@ -128,6 +135,8 @@ class ToolRegistry:
         if name == "read":
             idx = _require_int(args, "idx")
             p = self.pool.get(idx)
+            if p is not None:
+                self.read_indices.add(idx)
             text = f"[{p.idx}] {p.title}\n{p.text}" if p else f"No paragraph with idx {idx}"
             # Bound context growth: one long paragraph must not blow the prompt.
             limit = self.max_result_chars
@@ -143,7 +152,12 @@ class ToolRegistry:
             # falls through to the Unknown-tool raise below.
             if not self.confidence_mode:
                 raise ValueError(f"Unknown tool: {name}")
-            return {"confidence": _require_float(args, "confidence")}
+            value = _require_float(args, "confidence")
+            if not 0 <= value <= 1:
+                raise ToolArgError("confidence must be between 0 and 1")
+            return {"confidence": value}
+        if name == "write_scratchpad" and self.scratchpad_mode:
+            return {"notes": _require_str(args, "text")}
         if self.record is not None:
             if name == "note_relation":
                 # Coerce once at the boundary: relation ids are ints everywhere in
@@ -158,6 +172,8 @@ class ToolRegistry:
                     raise ToolArgError(
                         f"no paragraph with idx {paragraph_idx}; pool has indices "
                         f"{sorted(self.pool.paragraphs)}")
+                if paragraph_idx not in self.read_indices:
+                    raise ToolArgError("read the passage before linking it as evidence")
                 ok = self.record.link_passage(relation_id, paragraph_idx)
                 return ok if not ok else self.record.render()
             if name == "flag_unresolved":

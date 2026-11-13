@@ -1,4 +1,4 @@
-"""Distractor candidates: entity-matched primary, same-pool fallback (spec §5)."""
+"""Distinct external distractors, preferring intermediate-entity matches."""
 from __future__ import annotations
 import re
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from src.pairs.entity_index import EntityIndex
 @dataclass
 class DistractorCandidate:
     paragraph: object  # Paragraph
-    source: Literal["entity_matched", "same_pool"]
+    source: Literal["entity_matched", "external_fallback", "same_pool"]
     rationale: str
 
 def _paragraph_tokens(p) -> set[str]:
@@ -41,12 +41,12 @@ def _find_entity_paragraphs(entity: str, index: EntityIndex,
 def generate_candidates(ex: MusiqueExample, index: EntityIndex,
                         max_candidates: int = 3) -> list[DistractorCandidate]:
     bridge_idx = ex.decomposition[1].paragraph_support_idx
-    bridge_len = len(ex.paragraphs[bridge_idx].text)
+    bridge_len = len(next(p for p in ex.paragraphs if p.idx == bridge_idx).text)
     # A candidate duplicating an existing pool paragraph would swap in content
     # the agent already has: exact (title, text) match, so a same-title but
     # different-text paragraph remains a valid candidate.
     pool_keys = {(p.title, p.text) for p in ex.paragraphs}
-    hop1_entities = {ex.decomposition[0].answer} | set(ex.answer_aliases)
+    hop1_entities = {ex.decomposition[0].answer}
     # entity-matched: from other examples mentioning the hop-1 answer entity
     matched = []
     seen = set()
@@ -56,8 +56,8 @@ def generate_candidates(ex: MusiqueExample, index: EntityIndex,
                 continue
             if (p.title, p.text) in pool_keys:
                 continue
-            # Dedupe on identity: (title, idx) collides across examples.
-            key = id(p)
+            # Deduplicate content: (title, idx) can collide across examples.
+            key = (p.title, p.text)
             if key in seen:
                 continue
             seen.add(key)
@@ -66,19 +66,16 @@ def generate_candidates(ex: MusiqueExample, index: EntityIndex,
     cands = [DistractorCandidate(p, "entity_matched",
                                  f"mentions hop-1 entity '{ex.decomposition[0].answer}'")
              for p in matched[:max_candidates]]
-    # fallback: same-pool distractors
-    if len(cands) < max_candidates:
-        pool_d = [p for p in ex.paragraphs if not p.is_supporting]
-        pool_d.sort(key=lambda p: abs(len(p.text) - bridge_len))
-        emitted: set[tuple[str, str]] = set()
-        for p in pool_d:
-            if len(cands) >= max_candidates:
-                break
-            if p.idx == bridge_idx:  # never return the bridge paragraph itself
-                continue
-            key = (p.title, p.text)
-            if key in emitted:  # a repeated pool entry adds nothing new
-                continue
-            emitted.add(key)
-            cands.append(DistractorCandidate(p, "same_pool", "same-question MuSiQue distractor"))
+    # A replacement must not duplicate any target-pool passage, even on fallback.
+    emitted = {(c.paragraph.title, c.paragraph.text) for c in cands}
+    fallback = index.external_paragraphs(exclude_example_ids={ex.id})
+    fallback.sort(key=lambda p: (abs(len(p.text) - bridge_len), p.title, p.text))
+    for p in fallback:
+        if len(cands) >= max_candidates:
+            break
+        key = (p.title, p.text)
+        if key in pool_keys or key in emitted:
+            continue
+        emitted.add(key)
+        cands.append(DistractorCandidate(p, "external_fallback", "distinct external non-supporting paragraph"))
     return cands

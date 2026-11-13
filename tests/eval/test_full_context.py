@@ -36,3 +36,12 @@ def test_status_distinguishes_refused_wrong_and_matched():
     assert results[0]["answered_with"] is None
     assert results[2]["answered_with"] is None and results[2]["raw_response"] == "south"
     assert results[3]["leakage"] is True
+
+
+def test_missing_leakage_denominator_excludes_available_twins():
+    from src.eval.full_context import summarize_full_context
+    rows = [{"condition": c, "status": "matched"} for c in ("available", "missing")]
+    summary = summarize_full_context(rows)
+    assert summary["leakage_rate"] == 1.0
+    assert summary["by_condition"]["available"]["n"] == 1
+    assert summarize_full_context([])["leakage_rate"] is None

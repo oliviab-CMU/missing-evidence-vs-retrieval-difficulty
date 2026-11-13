@@ -80,6 +80,8 @@ def engagement_summary(episode_results: list[dict]) -> dict:
         "n": len(engagements),
         "mean_relations_noted": _mean_present(field_values("relations_noted")),
         "mean_links_made": _mean_present(field_values("links_made")),
+        "mean_successful_relations": _mean_present(field_values("successful_relations")),
+        "mean_successful_links": _mean_present(field_values("successful_links")),
         "mean_reports_made": _mean_present(field_values("reports_made")),
         "mean_unreported_turns": _mean_present(field_values("unreported_turns")),
         "forced_abstain_rate": _mean_present([float(v) for v in forced]),

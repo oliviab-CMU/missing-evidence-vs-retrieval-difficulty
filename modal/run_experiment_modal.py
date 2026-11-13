@@ -39,7 +39,7 @@ image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install(
         "datasets==5.1.0", "rank_bm25==0.2.2", "openai==2.24.0",
-        "httpx==0.28.1", "wandb",
+        "httpx==0.28.1", "wandb==0.31.0",
     )
     .add_local_dir(str(_REPO_ROOT), "/root", copy=False,
                    ignore=["**/.env", "**/__pycache__/**"])
@@ -52,16 +52,22 @@ image = (
     timeout=4 * 60 * 60,
 )
 def run(policy: str = "evidence", n: int | None = None, seed: int = 0,
-        model_config: str = "SAIL", split: str = "dev"):
+        model_config: str = "SAIL", split: str = "dev",
+        pairs: str = "", max_turns: int = 15, confidence_threshold: float = 0.3,
+        conf_patience: int = 2, evidence_patience: int = 2):
     # Inside the container: SAIL_API_KEY etc. must come from the Modal secret,
     # so the secret must also carry the provider env vars the run needs.
     # modal/README.md documents this; the runner's .env loader is a no-op here.
+    os.chdir("/root")
     sys.path.insert(0, "/root")
     from src.run_experiment import main_parsed
     # Only forward --n when the caller set it; a hardcoded default would
     # silently truncate the run to that many pairs.
     argv = ["--policy", policy, "--seed", str(seed),
             "--model-config", model_config, "--split", split,
+            "--pairs", pairs or f"src/data/{split}_pairs.jsonl",
+            "--max-turns", str(max_turns), "--confidence-threshold", str(confidence_threshold),
+            "--conf-patience", str(conf_patience), "--evidence-patience", str(evidence_patience),
             "--no-interactive"]
     if n is not None:
         argv += ["--n", str(n)]

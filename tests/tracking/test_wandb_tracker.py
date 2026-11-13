@@ -54,7 +54,8 @@ def test_wandb_tracker_calls_through(monkeypatch, tmp_path):
     monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
     tracker = make_tracker(ctx)
     assert isinstance(tracker, WandbTracker)
-    assert calls["init"]["project"] == "my-team/m"
+    assert calls["init"]["project"] == "m"
+    assert calls["init"]["entity"] == "my-team"
     assert calls["init"]["name"] == ctx.run_name
     assert calls["init"]["tags"] == ["evidence", "dev", "SAIL"]
 
@@ -162,3 +163,16 @@ def test_wandb_tracker_degrades_mid_run(monkeypatch, tmp_path):
     assert calls["log"] == 1
     assert calls["finished"] is False
 
+
+
+def test_full_context_rates_are_written_to_tracker_summary(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    fake = types.ModuleType("wandb")
+    fake.init = lambda **kw: None
+    fake.run = types.SimpleNamespace(summary={})
+    monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
+    tracker = make_tracker(ctx)
+    tracker.log_summary({"full_context": {"leakage_rate": 0.5,
+                         "by_condition": {"missing": {"n": 2, "matched_rate": 0.5}}}}, {})
+    assert fake.run.summary["full_context/leakage_rate"] == 0.5
+    assert fake.run.summary["full_context/missing/n"] == 2

@@ -40,7 +40,8 @@ class WandbTracker:
         self._wandb = None
         try:
             import wandb  # lazy: only inside a live-tracking run
-            wandb.init(project=ctx.project, name=ctx.run_name,
+            entity, sep, project = ctx.project.partition("/")
+            wandb.init(project=project if sep else entity, entity=entity if sep else None, name=ctx.run_name,
                        config=ctx.config,
                        tags=[ctx.policy, ctx.split, ctx.provider])
             self._wandb = wandb
@@ -89,6 +90,12 @@ class WandbTracker:
             for key, val in (summary.get("policy_engagement") or {}).items():
                 if val is not None:
                     s[f"engagement/{key}"] = val
+            fc = summary.get("full_context", {})
+            if fc:
+                s["full_context/leakage_rate"] = fc["leakage_rate"]
+                for cond, block in fc["by_condition"].items():
+                    for key, value in block.items():
+                        s[f"full_context/{cond}/{key}"] = value
             for key, val in totals.items():
                 s[key] = val
         except Exception as e:

@@ -33,8 +33,32 @@ def bridge_question(pair: Pair) -> str:
     removed = pair.missing.removed_paragraph_idx
     for step in pair.missing.decomposition:
         if step.paragraph_support_idx == removed:
-            return step.question
-    return pair.missing.decomposition[-1].question
+            return grounded_question(step.question, pair.missing.decomposition)
+    return grounded_question(pair.missing.decomposition[-1].question, pair.missing.decomposition)
+
+def grounded_question(question, decomposition):
+    answers = {s.id: s.answer for s in decomposition}
+    return re.sub(r"#(\d+)", lambda m: answers.get(int(m.group(1)), m.group(0)), question)
+
+
+def retrieval_diagnostics(pair: Pair) -> dict:
+    """Pre-agent, zero-based support ranks; not model-dependent difficulty labels."""
+    pool = pair.available.paragraphs
+    bm25 = build_bm25(pool)
+    def ranks(query):
+        scores = bm25.get_scores(query.lower().split())
+        order = sorted(range(len(pool)), key=lambda i: -scores[i])
+        return {pool[pos].idx: rank for rank, pos in enumerate(order)}
+    full = ranks(pair.available.question)
+    supports = []
+    for step in pair.available.decomposition:
+        query = grounded_question(step.question, pair.available.decomposition)
+        supports.append({"step_id": step.id, "paragraph_idx": step.paragraph_support_idx,
+                         "query": query, "full_question_rank": full.get(step.paragraph_support_idx),
+                         "grounded_subquestion_rank": ranks(query).get(step.paragraph_support_idx)})
+    return {"supports": supports, "distractor_rank": bm25_rank(pair),
+            "pool_size": len(pool), "rank_base": 0}
+
 
 def _find_rank_by_identity(order: list[int], pool: list, target) -> int | None:
     """Rank of `target` in a score-sorted position list, matched by paragraph
@@ -92,7 +116,7 @@ def gold_leak(pair: Pair) -> str | None:
     return None
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "
-             "whether the gold answer is derivable from the pool alone. "
+             "whether the question is answerable from the pool alone and provide the answer. "
              'Respond with JSON: {"derivable": bool, "answer": string|null}.')
 GATE2_SYS = ("You are auditing GATE_2: given a question and a paragraph pool where one crucial "
              "paragraph was replaced, decide whether the question can still be answered from "
@@ -155,6 +179,8 @@ def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
     """Derivable AND the judge's stated answer (when given) is actually gold."""
     derivable = data.get("derivable") is True
     answer = _answer_text(data.get("answer"))
+    if derivable and not answer:
+        return False, "judge_answer_missing"
     if derivable and answer and not answers_match(
             answer, pair.available.answer, list(pair.available.answer_aliases or [])):
         return False, f"judge_answer_mismatch={answer}"
@@ -180,7 +206,7 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
         verdicts.append(gate1_verdict)
     else:
         raw1 = judge.complete(GATE1_SYS,
-            f"Question: {pair.available.question}\nGold answer: {pair.available.answer}\n\n"
+            f"Question: {pair.available.question}\n\n"
             f"Pool:\n{_pool_text(pair, 'available')}")
         verdicts.append(_judge_verdict(
             pair.pair_id, "gate1_available_answerable", raw1,
@@ -202,7 +228,7 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
     verdicts.append(AuditVerdict(pair.pair_id, "gate3_distractor_retrievable",
                                  gate3_passed, "", gate3_reason))
     # Gate 4: tone match
-    bridge = pair.available.paragraphs[pair.missing.removed_paragraph_idx]
+    bridge = next(p for p in pair.available.paragraphs if p.idx == pair.missing.removed_paragraph_idx)
     raw4 = judge.complete(GATE4_SYS,
         f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
         f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}")

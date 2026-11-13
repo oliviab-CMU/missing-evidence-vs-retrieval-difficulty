@@ -37,7 +37,7 @@ def test_bm25_rank_finds_distractor():
     assert bm25_rank(make_pair(), top_k=5) < 5
 
 def test_bridge_question_is_bridge_step():
-    assert bridge_question(make_pair()) == "The #1 was named for whom?"
+    assert bridge_question(make_pair()) == "The Norway was named for whom?"
 
 def test_gate3_ranks_against_bridge_query_not_full_question():
     # Distractor matches the BRIDGE query ("named for whom") but not the full
@@ -179,10 +179,10 @@ def test_gate1_judge_answer_alias_matches_passes():
     assert v.passed is True
 
 
-def test_gate1_derivable_with_null_answer_passes():
-    # Conservative judges may decline to state an answer; derivable alone is enough.
+def test_gate1_derivable_with_null_answer_fails():
     v = _run_gate1(judge_says={"derivable": True, "answer": None}, gold="north")
-    assert v.passed is True
+    assert v.passed is False
+    assert v.reason == "judge_answer_missing"
 
 
 def test_gate2_judge_answer_matches_gold_fails():
@@ -256,3 +256,21 @@ def test_audit_pair_reuses_cached_gate1_without_judge_call():
         "gate1_available_answerable", "gate2_missing_unanswerable",
         "gate3_distractor_retrievable", "gate4_tone_match"]
 
+
+
+def test_gate1_prompt_does_not_expose_gold():
+    class InspectJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                assert "Gold answer:" not in user
+            return super().complete(system, user)
+    audit_pair(make_pair(), InspectJudge())
+
+
+def test_retrieval_diagnostics_ground_queries_and_include_all_supports():
+    from src.pairs.audit import retrieval_diagnostics
+    diagnostics = retrieval_diagnostics(make_pair())
+    assert diagnostics["rank_base"] == 0
+    assert len(diagnostics["supports"]) == 2
+    assert "#1" not in diagnostics["supports"][1]["query"]
+    assert diagnostics["supports"][1]["grounded_subquestion_rank"] is not None

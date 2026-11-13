@@ -28,10 +28,8 @@ def test_entity_matched_preferred():
     assert cands and cands[0].source == "entity_matched"
     assert cands[0].paragraph.title == "Oslo"
 
-def test_falls_back_to_same_pool():
-    cands = generate_candidates(base_ex(), EntityIndex())
-    assert cands and cands[0].source == "same_pool"
-    assert cands[0].paragraph.title == "Filler"
+def test_no_external_source_returns_no_candidate():
+    assert generate_candidates(base_ex(), EntityIndex()) == []
 
 def test_never_returns_supporting_paragraphs():
     cands = generate_candidates(base_ex(), EntityIndex())
@@ -86,11 +84,9 @@ def test_mixed_entity_matched_then_same_pool():
                               is_supporting=False)])
     ix.add_example(other)
     cands = generate_candidates(base_ex(), ix, max_candidates=2)
-    assert len(cands) == 2
+    assert len(cands) == 1
     assert cands[0].source == "entity_matched"
     assert cands[0].paragraph.title == "Oslo"
-    assert cands[1].source == "same_pool"
-    assert cands[1].paragraph.title == "Filler"
 
 def test_duplicate_of_pool_paragraph_skipped():
     # An entity-matched paragraph that duplicates a target-pool paragraph adds
@@ -133,7 +129,7 @@ def test_same_pool_fallback_duplicate_skipped():
     ex.paragraphs.append(Paragraph(idx=3, title="Filler", text="irrelevant",
                                    is_supporting=False))
     cands = generate_candidates(ex, EntityIndex())
-    assert [c.paragraph.idx for c in cands] == [2]
+    assert cands == []
 
 
 def test_multiword_entity_partial_tokens_rejected():
@@ -149,4 +145,17 @@ def test_multiword_entity_partial_tokens_rejected():
         id=1, question="q1", answer="United States", paragraph_support_idx=0)
     cands = generate_candidates(ex, ix)
     assert all(c.source != "entity_matched" for c in cands)
-    assert all(c.paragraph.title != "UK" for c in cands)
+    assert all(c.source == "external_fallback" for c in cands)
+
+
+def test_external_fallback_is_distinct_from_target_and_other_candidates():
+    ex = base_ex()
+    other = base_ex()
+    other.id = "external"
+    other.paragraphs.append(Paragraph(3, "External", "Independent encyclopedic facts.", False))
+    ix = EntityIndex()
+    ix.add_example(ex)
+    ix.add_example(other)
+    candidates = generate_candidates(ex, ix)
+    assert len(candidates) == 1 and candidates[0].source == "external_fallback"
+    assert candidates[0].paragraph.title == "External"

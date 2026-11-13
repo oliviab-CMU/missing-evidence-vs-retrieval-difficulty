@@ -1,7 +1,7 @@
 """Dataclasses for matched question pairs and JSONL (de)serialization."""
 from __future__ import annotations
 import json, warnings
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Literal, Optional
 
 SCHEMA_VERSION = "1"
@@ -42,6 +42,7 @@ class Pair:
     # Frozen pairs are a durable artifact: every record carries the schema version
     # it was written under so readers can detect incompatible serializations.
     schema_version: str = SCHEMA_VERSION
+    construction: dict = field(default_factory=dict)
 
 def to_jsonl(obj) -> str:
     return json.dumps(asdict(obj), ensure_ascii=False)
@@ -61,7 +62,7 @@ def from_jsonl(line: str):
             f"pair {d.get('pair_id')!r} has schema_version {version!r}, "
             f"reader expects {SCHEMA_VERSION!r}", stacklevel=2)
     return Pair(
-        schema_version=version,
+        schema_version=version, construction=d.get("construction", {}),
         pair_id=d["pair_id"], musique_id=d["musique_id"],
         available=twin(d["available"]), missing=twin(d["missing"]),
         split=d["split"], status=d["status"],

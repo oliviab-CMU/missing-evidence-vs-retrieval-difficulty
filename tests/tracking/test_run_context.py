@@ -48,7 +48,7 @@ def test_build_context_names(monkeypatch, tmp_path):
         defaults={"evidence_patience": 2, "max_turns": 15},
         timestamp="20261109-153012", run_root=str(tmp_path))
     assert ctx.project == "my-team/qwen3-5-9b"
-    assert ctx.run_id == "evidence_dev_qwen3-5-9b_20261109-153012"
+    assert ctx.run_id.startswith("evidence_dev_qwen3-5-9b_20261109-153012_")
     assert ctx.run_name == "evidence_dev_20261109-153012"  # no non-default params
     assert ctx.artifact_stem == "evidence_dev_qwen3-5-9b"
     assert ctx.wandb_available is True
@@ -64,7 +64,7 @@ def test_build_context_name_with_variant_tags(monkeypatch, tmp_path):
         seed=42, params={"seed": 42, "confidence_threshold": 0.5},
         defaults={"seed": 0, "confidence_threshold": 0.3},
         timestamp="20261109-153012", run_root=str(tmp_path))
-    assert ctx.run_id == "evidence_dev_m_seed42_thresh0.5_20261109-153012"
+    assert ctx.run_id.startswith("evidence_dev_m_seed42_thresh0.5_20261109-153012_")
     assert ctx.artifact_stem == "evidence_dev_m_seed42_thresh0.5"
     assert ctx.run_name == "evidence_dev_seed42_thresh0.5_20261109-153012"
 
@@ -165,3 +165,12 @@ def test_same_second_same_config_gets_a_fresh_meta_dir(monkeypatch, tmp_path):
     second = write_meta(build_run_context(**kw))
     assert first != second
     assert first.exists() and second.exists()
+
+
+def test_identical_configuration_launches_have_distinct_run_ids(monkeypatch, tmp_path):
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    kwargs = dict(model="m", provider="X", policy="standard", split="dev", seed=0,
+                  params={}, defaults={}, timestamp="same", run_root=str(tmp_path), interactive=False)
+    a, b = build_run_context(**kwargs), build_run_context(**kwargs)
+    assert a.run_id != b.run_id
+    assert a.artifact_stem == b.artifact_stem

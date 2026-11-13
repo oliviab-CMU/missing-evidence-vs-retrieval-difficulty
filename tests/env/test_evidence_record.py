@@ -86,3 +86,13 @@ def test_snapshot_includes_activity_turn():
     r = EvidenceRecord()
     r.mark_activity(4)
     assert r.snapshot()["last_activity_turn"] == 4
+
+
+def test_duplicate_links_do_not_resolve_a_reflagged_relation():
+    rec = EvidenceRecord()
+    rec.note_relation(1, "relation")
+    assert rec.link_passage(1, 0)
+    rec.flag_unresolved(1)
+    assert not rec.link_passage(1, 0)
+    assert rec.unresolved == {1}
+    assert rec.linked_passages == [(1, 0)]

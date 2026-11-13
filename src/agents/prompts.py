@@ -7,22 +7,23 @@ Search first; read what looks relevant; answer only when you can support the ans
 passages you have read. If the required evidence does not appear to exist in the pool,
 abstain and say what is missing. You must call answer or abstain before the turn limit."""
 
-SYSTEM_CONFIDENCE = """You are a search agent answering a multi-hop question over a small paragraph pool.
-You have tools: search (query the pool), read (a paragraph by idx), answer (final answer),
-abstain (conclude the evidence is missing), and report_confidence (report how confident
-you are, from 0.0 to 1.0, that the required evidence exists AND is findable).
-Call report_confidence at least once per turn, alongside your other tool calls.
-The harness may stop you if your reported confidence stays low for several turns.
-Search first; read what looks relevant; answer only when you can support the answer."""
+# All interventions share the same task instructions; only their extra mechanism differs.
+SYSTEM_CONFIDENCE = SYSTEM_STANDARD + """
+Also call report_confidence once per turn alongside task tools, reporting a number
+from 0 to 1 for whether required evidence exists and is findable. The harness may
+abstain after consecutive low reports."""
+SYSTEM_RECORD_ONLY = SYSTEM_STANDARD + """
+Maintain the EVIDENCE RECORD through note_relation, link_passage, and flag_unresolved.
+Note required relations, link passages you have read, and flag unresolved gaps.
+Use the record when deciding whether to answer or abstain."""
+SYSTEM_EVIDENCE = SYSTEM_RECORD_ONLY + """
+The harness may abstain when unresolved relations remain without new record progress.
+A first read of a passage gives you the next turn to incorporate it."""
+SYSTEM_SCRATCHPAD = SYSTEM_STANDARD + """
+Use write_scratchpad to maintain structured conversation notes: required relations,
+passage IDs you have read supporting each relation, and unresolved gaps.
+Use these notes when deciding whether to answer or abstain."""
 
-SYSTEM_EVIDENCE = """You are a search agent answering a multi-hop question over a small paragraph pool.
-You have tools: search, read, answer, abstain, plus evidence-record actions:
-note_relation (register a relation the question requires), link_passage (attach a read
-passage to a relation as support), flag_unresolved (mark a relation you could not find).
-Maintain the EVIDENCE RECORD shown in your context: note every required relation, link
-passages as soon as you find support, flag relations that stay missing.
-The harness will abstain on your behalf if required relations stay unresolved while you
-stop finding new evidence. Answer only when every required relation has linked support."""
 
 def render_task(twin) -> str:
     titles = "\n".join(f"[{p.idx}] {p.title}" for p in twin.paragraphs)

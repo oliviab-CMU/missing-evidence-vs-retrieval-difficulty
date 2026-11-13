@@ -49,3 +49,15 @@ def test_cross_policy_ci_empty_overlap_returns_zeros():
     r = cross_policy_ci([], [], condition="missing")
     assert r == {"condition": "missing", "n_pairs": 0, "dropped_pairs": 0,
                  "mean_diff": 0.0, "lo": 0.0, "hi": 0.0}
+
+
+def test_joint_ci_pairs_both_conditions_and_rejects_duplicates():
+    import pytest
+    from src.eval.cross_policy import joint_policy_ci
+    a = _outcomes(["p"], "available", True) + _outcomes(["p"], "missing", True)
+    b = _outcomes(["p"], "available", True) + _outcomes(["p"], "missing", False)
+    assert joint_policy_ci(a, b)["mean_diff"] == 1.0
+    with pytest.raises(ValueError, match="duplicate"):
+        cross_policy_ci(a + a, b, "available")
+    with pytest.raises(ValueError, match="duplicate"):
+        joint_policy_ci(a + a, b)

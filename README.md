@@ -1,133 +1,115 @@
 # Missing Evidence vs. Difficult Retrieval
 
-CMU 11-768 research project (Olivia Brown & Juliana Bermudez, Fall 2026).
+CMU 11-768 research project — Olivia Brown & Juliana Bermudez, Fall 2026.
 
-**Question:** Can search agents tell missing evidence from difficult retrieval?
+Can search agents distinguish missing evidence from difficult retrieval? Matched
+MuSiQue twins differ by replacing one bridge passage with a distractor. Success
+requires answering the available twin correctly AND abstaining on its missing twin.
 
-**Hypothesis:** An explicit evidence record helps agents stop when evidence is
-missing and persist when retrieval is difficult.
+The current implementation and analysis plan are specified in
+[the November 13 ablation-readiness spec](docs/superpowers/specs/2026-11-13-ablation-readiness.md).
+Earlier specs remain design history. **Live construction audits, manual review,
+model pilots, and held-out results have not been validated by the offline tests.**
 
-## Project documents
+## Setup and tests
 
-- `presentation.pptx` — proposal presentation (Nov 5, 2026)
-- `research_proposal_missing_evidence_v2.pdf` — large scoping document
-- `research_proposal_evidence_sensitive_stopping.pdf` — scoped-down proposal
+Use Python 3.11+ and an isolated environment:
 
-## Experiment in one paragraph
-
-We build matched question pairs that differ in exactly one way: in the
-*available twin* the bridge passage needed to answer is present in the pool;
-in the *missing twin* it is replaced by a distractor. A standard agent, a
-confidence-based stopping agent, and an evidence-record agent (each with
-search / read / answer / abstain tools) run over both twins. Success requires
-both decisions: answer correctly on available twins, abstain on missing
-twins. The confidence agent also reports a confidence scalar each turn via
-a `report_confidence` tool, and the evidence agent maintains a structured
-evidence record (relations, linked passages, unresolved flags) that the
-harness re-injects each turn. We also measure premature refusal, unsupported
-answers, exhaustion, engagement, turns-to-abstain, and cost, with a
-full-context control.
-
-## Design decisions
-
-All collaborative design decisions for the experiment framework are recorded
-in [`docs/superpowers/specs/2026-11-09-experiment-framework-design.md`](docs/superpowers/specs/2026-11-09-experiment-framework-design.md).
-Key choices: MuSiQue-adapted matched pairs (2-hop primary, bridge-paragraph
-swap), entity- and tone-matched distractors with per-pair audit gates, one
-agent harness with three stopping policies (the evidence record as structured
-environment state, not prompt text), and a full-context control on all dev
-pairs plus a held-out sample.
-
-The 2026-11-10 methodological review is addressed in
-[`docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md`](docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md):
-
-- Confidence is reported through a `report_confidence` tool, with
-  consecutive-patience stopping.
-- Evidence-record patience is progress-based (stall on evidence-record
-  progress, not on "no tool calls").
-- A separate `JUDGE_*` model runs the audit gates and its answers are
-  verified, not just trusted.
-- The primary statistic is the cross-policy paired CI, emitted as the
-  `cross_policy` results table by `--compare`; the within-condition paired CI
-  is kept as descriptive.
-- `--pilot` and `--calibrate` scaffold engagement checks and threshold sweeps
-  before the data decision.
-
-## Calibration & pilot
-
-Run these in order: `--audit` first (it builds and freezes the pair sets),
-then `--pilot`, then the main episode run. `--pilot` reads the frozen
-`src/data/dev_pairs.jsonl`, so `--audit` must have produced it.
-
-Main episode runs print two JSON lines to stdout: the within-condition
-paired-CI line first, then the engagement-summary line.
-
-Before any episode, the run checks that `--pairs` belongs to `--split` and
-matches the frozen sha256 digest for that split (written by `--audit`); a
-mismatch exits before spending credits. Default output paths encode policy,
-split, model, and non-default params, so runs cannot silently overwrite each
-other. If 5 episodes fail in a row (bad key, unloaded model), the run aborts
-with a non-zero exit instead of reporting 0% success.
-
-    # engagement check before the data decision (writes results/pilot/)
-    python -m src.run_experiment --pilot --policy evidence --n 20
-
-    # confidence threshold sweep (writes results/pilot/calibration_*.json)
-    python -m src.run_experiment --calibrate --policy confidence \
-        --threshold-grid 0.2,0.3,0.4,0.5 --n 20
-
-    # cross-policy paired CI, the primary statistic (offline; no API calls).
-    # Reads the --pairs file (default src/data/dev_pairs.jsonl), which must
-    # exist and cover the pair_ids in both results files. Artifact names carry
-    # policy, split, model slug, and non-default params: check results/ for the
-    # actual filenames of the two runs you are comparing.
-    python -m src.run_experiment --compare \
-        --compare-a results/evidence_dev_qwen3-5-9b.jsonl \
-        --compare-b results/standard_dev_qwen3-5-9b.jsonl
-
-Stopping parameters apply to `--pilot` and main episode runs (defaults in
-parentheses; `--calibrate` sweeps the confidence threshold from its own grid
-and ignores `--confidence-threshold`):
-
-- `--confidence-threshold` (0.3) — below this, a `report_confidence` report
-  counts toward forced abstention
-- `--conf-patience` (2) — consecutive sub-threshold reports before the
-  confidence policy force-abstains
-- `--evidence-patience` (2) — turns without new evidence-record progress
-  before the evidence policy force-abstains
-
-Non-default values appear in the wandb run name as variant tags
-(`thresh0.5`, `confpat3`, `evpatience3`), so runs differing only in stopping
-parameters stay distinguishable.
-
-## Repository layout
-
-```
-src/
-  pairs/          # matched pair construction: MuSiQue adaptation, distractor
-                  #   mining, entity matching, tone matching, audit, freeze
-  agents/         # ReAct harness + three policies (standard, confidence,
-                  #   evidence-record) + LLM client, judge config, prompts
-  env/            # tools: search, read, answer, abstain, report_confidence,
-                  #   evidence-record actions; BM25 retrieval; pool state
-  eval/           # metrics, paired CIs, cross-policy CI, engagement summary,
-                  #   full-context control, reporting
-  tracking/       # wandb tracking, run naming/variant tags, dotenv loader
-  data/           # dev (100 pairs) + held-out (250 pairs), frozen after audit
-  run_experiment.py   # CLI: --audit / episodes / --pilot / --calibrate /
-                      #   --compare / --full-context
-modal/            # Modal scaffolding: vLLM serving, in-cloud experiment runs
-tests/            # mirror tests per module; FakeLLM doubles, no network
-docs/
-  superpowers/specs/   # design docs as they are written
+```sh
+python -m pip install -r requirements.txt pytest
+python -m pytest tests/ -q
 ```
 
-## Timeline
+Copy `.env_template` to `.env` and configure provider and separate judge credentials
+before real runs. Never commit secrets. Model calls and Modal containers cost money;
+the test suite uses fakes and does not launch either.
 
-| Date | Milestone |
-|------|-----------|
-| Nov 8 | Pilot |
-| Nov 12 | Data decision |
-| Nov 19 | Freeze |
-| Nov 20–23 | Evaluate |
-| Nov 24–30 | Analyze, write, prepare poster |
+## Policies and ablations
+
+| `--policy` | Mechanism |
+|---|---|
+| `standard` | Model chooses answer/abstain |
+| `confidence` | Scalar reports with consecutive-low stopping |
+| `evidence` | Evidence record plus progress-based stopping |
+| `evidence_record` | Evidence record without forced stopping |
+| `scratchpad` | Structured conversation notes without a harness-owned record |
+
+Defaults: `--max-turns 15`, `--confidence-threshold 0.3`, `--conf-patience 2`,
+`--evidence-patience 2`. New passage reads get the next turn to be incorporated;
+rereads and duplicate links do not extend progress. Links require a preceding read.
+All policies share base task instructions. The scratchpad is a conversation-memory
+control, not an identical action-space control; see the spec for interpretation.
+
+## Order of operations
+
+These commands are examples for deliberate live runs, not installation steps.
+`--audit` writes/replaces the frozen dataset; archive previous data artifacts first.
+Regenerate older sets after these construction changes.
+
+```sh
+# Separate JUDGE_* model required. 1400 is a candidate budget, not accepted pairs.
+python -m src.run_experiment --audit --n 1400
+
+# Offline: inspect source mix, duplicates, difficulty, and manual audit samples.
+python -m src.pairs.inspect --pairs src/data/dev_pairs.jsonl src/data/heldout_pairs.jsonl \
+  --audit-log src/data/audit_verdicts.jsonl --out results/construction_review.json
+
+# Live dev diagnostic: repeat for every policy/model on identical pairs.
+python -m src.run_experiment --pilot --policy evidence --n 20
+python -m src.run_experiment --full-context --split dev
+
+# Dev-only calibration: saves raw trajectories, summaries, and selected config.
+python -m src.run_experiment --calibrate --policy confidence \
+  --threshold-grid 0.2,0.3,0.4,0.5 --n 20
+python -m src.run_experiment --calibrate --policy evidence \
+  --evidence-patience-grid 2,3,4,6 --n 20
+
+# After manual review, pilots, budget decision, and freezing dev-selected knobs:
+python -m src.run_experiment --policy evidence --split heldout \
+  --pairs src/data/heldout_pairs.jsonl --evidence-patience 4
+```
+
+The final command's patience 4 is illustrative, not a calibrated recommendation.
+Calibration selects joint success, then available success, then fewer turns.
+The held-out split cannot be used for calibration.
+
+## Outputs and comparisons
+
+Each run writes `results/<unique-run-id>.jsonl`, its summary, and
+`runs/<unique-run-id>/meta.json`. IDs encode policy, split, model, non-default knobs,
+time, and a random suffix. Explicit existing `--out` paths are refused.
+Raw episodes include traces, confidence, record state, observed support IDs, tool
+counts, and dataset/configuration provenance. Audit attempts are retained in
+`src/data/audit_verdicts.jsonl`; judge provenance is in the fingerprint.
+
+```sh
+# Substitute the actual unique filenames emitted by your runs. Offline.
+python -m src.run_experiment --compare --pairs src/data/heldout_pairs.jsonl \
+  --compare-a results/EVIDENCE_RUN.jsonl --compare-b results/STANDARD_RUN.jsonl
+```
+
+Comparison emits per-condition paired CIs and `joint_cross_policy` for
+`both_decisions_rate`. It rejects duplicate/incomplete twins, dataset/configuration
+mismatches, and infrastructure errors. Old files without provenance require
+`--allow-legacy-results`, marking the comparison descriptive. Strict answer matching
+is primary; lenient matching is descriptive. A matching available answer is not
+itself proof that the model grounded it in evidence; support-read telemetry is separate.
+
+`--seed` does not set provider randomness: configure `<PREFIX>_SEED` for that.
+Full-context results and rates are separate and use condition-specific denominators.
+Tracking is required for main runs unless explicitly overridden with
+`--allow-untracked`; pilot/calibration are explicit local-only diagnostics.
+
+## Layout
+
+- `src/pairs`: construction, audit, freeze, offline inspection.
+- `src/agents`, `src/env`: shared harness, policy prompts, tools, retrieval, evidence state.
+- `src/eval`: answer matching, paired statistics, full-context control.
+- `src/tracking`: provenance and wandb integration.
+- `src/run_experiment.py`: experiment CLI.
+- `modal`: optional cloud runner and serving; see [Modal setup](modal/README.md).
+- `tests`: offline regression suite.
+- `docs/superpowers/specs`: current specification and historical design decisions.
+
+Proposal references: `presentation.pptx`, `research_proposal_evidence_sensitive_stopping.pdf`,
+`research_proposal_missing_evidence_v2.pdf`.
