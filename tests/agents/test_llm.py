@@ -4,6 +4,14 @@ from src.agents.llm import LLMConfig, LLMClient, LLMError
 from tests.fakes import FakeLLM
 
 
+@pytest.fixture
+def sleeps(monkeypatch):
+    """Record backoff durations instead of actually sleeping."""
+    recorded = []
+    monkeypatch.setattr("src.agents.llm.time.sleep", recorded.append)
+    return recorded
+
+
 def _rate_limit_error(message="slow down"):
     """Build an openai.RateLimitError compatible with openai>=2.x.
 
@@ -54,7 +62,7 @@ def test_fake_llm_scripts_and_records():
     assert len(fake.calls) == 2
 
 
-def test_retry_then_success():
+def test_retry_then_success(sleeps):
     class Flaky:
         def __init__(self): self.n = 0
         def __call__(self, **kw):
@@ -67,15 +75,18 @@ def test_retry_then_success():
     msg = client.chat([{"role": "user", "content": "q"}])
     assert msg["content"] == "ok"
     assert client.total_tokens == 10
+    assert len(sleeps) == 2  # one backoff per retry, none for the success
 
 
-def test_exhausted_retries_raises():
+def test_exhausted_retries_raises(sleeps):
     def always_fail(**kw):
         raise _rate_limit_error("no")
     client = LLMClient(LLMConfig("http://x", "k", "m"))
     client._raw_chat = always_fail
     with pytest.raises(LLMError):
         client.chat([{"role": "user", "content": "q"}])
+    assert len(sleeps) == 3  # max_retries=3 → one sleep between each attempt
+    assert sleeps[0] < sleeps[1] < sleeps[2]  # exponential backoff
 
 
 def _status_error(status):
@@ -87,7 +98,7 @@ def _status_error(status):
     return cls(f"status {status}", response=response, body=None)
 
 
-def test_connection_error_is_retried():
+def test_connection_error_is_retried(sleeps):
     import httpx
     import openai
     request = httpx.Request("POST", "http://x/v1/chat/completions")
@@ -105,9 +116,10 @@ def test_connection_error_is_retried():
     client._raw_chat = fake
     assert client.chat([{"role": "user", "content": "q"}])["content"] == "ok"
     assert fake.n == 2
+    assert len(sleeps) == 1
 
 
-def test_internal_server_error_is_retried():
+def test_internal_server_error_is_retried(sleeps):
     class Flaky:
         def __init__(self): self.n = 0
         def __call__(self, **kw):
@@ -120,10 +132,11 @@ def test_internal_server_error_is_retried():
     client._raw_chat = fake
     assert client.chat([{"role": "user", "content": "q"}])["content"] == "ok"
     assert fake.n == 2
+    assert len(sleeps) == 1
 
 
 @pytest.mark.parametrize("status", [400, 401, 404])
-def test_permanent_4xx_raises_immediately(status):
+def test_permanent_4xx_raises_immediately(status, sleeps):
     # I6: permanent client errors must not be retried (no wasted attempts/sleep).
     class Failing:
         def __init__(self): self.n = 0
@@ -137,6 +150,7 @@ def test_permanent_4xx_raises_immediately(status):
         client.chat([{"role": "user", "content": "q"}])
     assert not isinstance(e.value, LLMError)
     assert fake.n == 1
+    assert sleeps == []  # permanent errors must not back off
 
 
 def test_response_format_forwarded_and_none_fields_dropped(monkeypatch):

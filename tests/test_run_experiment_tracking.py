@@ -1172,9 +1172,11 @@ def test_legacy_fingerprint_without_split_digests_still_runs(monkeypatch, tmp_pa
     assert rc == 0
 
 
-def test_consecutive_errors_abort_the_run(monkeypatch, tmp_path, capsys):
+def test_consecutive_errors_abort_the_run_and_keep_partial_rows(
+        monkeypatch, tmp_path, capsys):
     # A systemic failure (bad key, unloaded model) makes every episode error.
-    # Finishing the run would report it as a 0%-success finding.
+    # Finishing the run would report it as a 0%-success finding, so the run
+    # aborts — but the failing rows stay on disk for diagnosis.
     pairs = [_pair(f"p{i}") for i in range(4)]  # 8 episodes > 5-error limit
     out = tmp_path / "out.jsonl"
     with pytest.raises(SystemExit) as exc:
@@ -1186,18 +1188,6 @@ def test_consecutive_errors_abort_the_run(monkeypatch, tmp_path, capsys):
              harness=_FakeHarness, pairs=pairs, fail_after=0)
     assert exc.value.code == 2
     assert "consecutive episode errors" in capsys.readouterr().err
-
-
-def test_consecutive_errors_keep_partial_rows(monkeypatch, tmp_path, capsys):
-    pair_list = [_pair(f"p{i}") for i in range(4)]
-    out = tmp_path / "out.jsonl"
-    with pytest.raises(SystemExit):
-        _run(tmp_path, monkeypatch,
-             ["--split", "dev", "--pairs", "p.jsonl", "--no-interactive",
-              "--model-config", "X", "--out", str(out)],
-             env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
-                  "ALLOW_UNTRACKED": "1"},
-             harness=_FakeHarness, pairs=pair_list, fail_after=0)
     lines = [json.loads(l) for l in out.read_text().splitlines()]
     assert len(lines) == 5  # the failing rows stay for diagnosis
     assert all(l["result"]["action"] == "error" for l in lines)

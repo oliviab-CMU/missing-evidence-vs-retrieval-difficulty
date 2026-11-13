@@ -353,11 +353,13 @@ def _snapshotting_llm(scripted):
     rewrite history after the fact; a snapshot is what the model actually saw.
     """
     import copy
-    from tests.fakes import FakeLLM
 
     class SnapshottingLLM(FakeLLM):
+        def __init__(self, scripted):
+            super().__init__(scripted)
+            self.snapshots = []
+
         def chat(self, messages, tools=None, **kw):
-            self.snapshots = getattr(self, "snapshots", [])
             self.snapshots.append(copy.deepcopy(messages))
             return super().chat(messages, tools=tools, **kw)
 
@@ -369,9 +371,10 @@ def _record_messages(messages):
             and str(m.get("content", "")).startswith("EVIDENCE RECORD")]
 
 
-def test_record_message_replaced_each_turn_not_appended():
+def test_record_message_replaced_and_always_last_before_model_call():
     # The record is current environment state: each model call must see exactly
-    # one record, and it must be the up-to-date one, not N stale copies.
+    # one record, as its last message, and it must be the up-to-date one, not N
+    # stale copies or a record appended behind later turns.
     llm = _snapshotting_llm([
         tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
         tool_msg("search", {"query": "a"}),
@@ -385,18 +388,9 @@ def test_record_message_replaced_each_turn_not_appended():
     assert len(llm.snapshots) == 4
     for snapshot in llm.snapshots:
         assert len(_record_messages(snapshot)) == 1
+        assert str(snapshot[-1].get("content", "")).startswith("EVIDENCE RECORD")
     # The final call's record reflects the noted relation (current state).
     assert "r1" in _record_messages(llm.snapshots[-1])[0]["content"]
-
-
-def test_record_message_is_last_before_model_call():
-    llm = _snapshotting_llm([
-        tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
-        tool_msg("answer", {"text": "north"}),
-    ])
-    Harness(llm, policy="evidence", max_turns=5).run_episode(twin())
-    for snapshot in llm.snapshots:
-        assert str(snapshot[-1].get("content", "")).startswith("EVIDENCE RECORD")
 
 
 def test_non_evidence_policies_never_inject_record():
