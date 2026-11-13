@@ -1,4 +1,4 @@
-from src.eval.answer_check import answers_match
+from src.eval.answer_check import answers_match, answers_match_lenient
 
 
 def test_exact_and_alias():
@@ -37,3 +37,18 @@ def test_phrasing_strip_does_not_create_false_positives():
     assert not answers_match("The answer is unknown", "1960", [])
     assert not answers_match('""', "1960", [])
     assert not answers_match("answer: south", "north", ["North"])
+
+
+def test_lenient_containment_both_directions():
+    assert answers_match_lenient("Paris, France", "Paris", [])
+    assert answers_match_lenient("Paris", "Paris, France", [])
+    assert answers_match_lenient("the north", "north", [])
+
+
+def test_lenient_min_length_guard():
+    assert not answers_match_lenient("Norway", "N", ["N"])
+    assert not answers_match_lenient("", "north", [])
+
+
+def test_lenient_mismatch():
+    assert not answers_match_lenient("south", "north", [])

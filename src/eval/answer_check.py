@@ -35,3 +35,22 @@ def answers_match(prediction: str, gold: str, aliases: list[str]) -> bool:
     if not pred:
         return False
     return pred in {_normalize(g) for g in [gold] + list(aliases)}
+
+
+def answers_match_lenient(prediction: str, gold: str, aliases: list[str]) -> bool:
+    """Descriptive containment match; strict ``answers_match`` stays primary.
+
+    Matches when either normalized string contains the other, ignoring
+    candidates shorter than two characters so single-letter aliases do not
+    match everything ("N" inside "Norway").
+    """
+    pred = _normalize(prediction or "")
+    if len(pred) < 2:
+        return False
+    for candidate in [gold] + list(aliases):
+        norm = _normalize(candidate)
+        if len(norm) < 2:
+            continue
+        if norm in pred or pred in norm:
+            return True
+    return False

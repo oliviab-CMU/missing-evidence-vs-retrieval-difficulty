@@ -40,6 +40,14 @@ def test_aggregate_tables_and_ci():
     assert json.dumps(agg)  # serializable
 
 
+def test_aggregate_reports_lenient_rate():
+    p = make_pair()
+    outs = [classify_episode(p, "available", ep("answer", "north, Norway"))]
+    agg = aggregate(outs, [p])
+    assert agg["by_condition"]["available"]["success_rate"] == 0.0
+    assert agg["by_condition"]["available"]["success_rate_lenient"] == 1.0
+
+
 def test_within_condition_paired_ci_is_order_independent():
     # I11: a set of pair_ids iterated in hash order made the seeded bootstrap
     # non-reproducible. Same inputs in different input order -> identical CI.

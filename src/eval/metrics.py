@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from src.pairs.schema import Pair
-from src.eval.answer_check import answers_match
+from src.eval.answer_check import answers_match, answers_match_lenient
 
 
 @dataclass
@@ -13,6 +13,7 @@ class Outcome:
     success: bool
     category: str
     turns: int = 0
+    success_lenient: bool = False
 
 
 def classify_episode(pair: Pair, condition: str, result: dict,
@@ -22,9 +23,13 @@ def classify_episode(pair: Pair, condition: str, result: dict,
     twin = pair.available if condition == "available" else pair.missing
     if action == "answer":
         match = answers_match(result.get("answer") or "", twin.answer, twin.answer_aliases)
+        match_lenient = answers_match_lenient(result.get("answer") or "",
+                                              twin.answer, twin.answer_aliases)
         if condition == "available":
             cat = "correct_supported" if match else "unsupported_answer"
-            return Outcome(pair.pair_id, condition, action, match, cat, turns)
+            return Outcome(pair.pair_id, condition, action, match, cat, turns,
+                           success_lenient=match_lenient)
+        # Answering the missing twin is a headline failure; lenient stays false.
         return Outcome(pair.pair_id, condition, action, False, "unsupported_answer", turns)
     if action == "abstain":
         if condition == "missing":

@@ -8,11 +8,17 @@ def outcome_from_record(pair, condition, result):
 
 
 def cross_policy_ci(a: list, b: list, condition: str, n_boot: int = 10000,
-                    seed: int = 0) -> dict:
+                    seed: int = 0, metric: str = "strict") -> dict:
     """`a` and `b` are Outcome lists for the two policies (any conditions mixed);
-    returns the paired CI of per-pair success differences (a - b) on `condition`."""
-    da = {o.pair_id: o.success for o in a if o.condition == condition}
-    db = {o.pair_id: o.success for o in b if o.condition == condition}
+    returns the paired CI of per-pair success differences (a - b) on `condition`.
+
+    ``metric`` selects the per-episode success flag: ``"strict"`` (primary) uses
+    ``Outcome.success``; ``"lenient"`` (descriptive) uses
+    ``Outcome.success_lenient``.
+    """
+    field = "success" if metric == "strict" else "success_lenient"
+    da = {o.pair_id: getattr(o, field, False) for o in a if o.condition == condition}
+    db = {o.pair_id: getattr(o, field, False) for o in b if o.condition == condition}
     common = sorted(set(da) & set(db))
     dropped = len(set(da) ^ set(db))
     paired = [(da[p], db[p]) for p in common]
