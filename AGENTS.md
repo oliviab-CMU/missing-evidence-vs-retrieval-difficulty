@@ -136,7 +136,7 @@ report 0% success as a finding; partial rows stay on disk for diagnosis.
 ## Hard constraints
 
 1. **Never spend credits or start containers as part of code changes.**
-   All tests use `FakeLLM` (src/agents/llm.py) and fake wandb modules; the
+   All tests use `FakeLLM` (tests/fakes.py) and fake wandb modules; the
    suite runs fully offline. Real runs are the users' decision.
 2. **All work on a branch** (this is a research repo on a
    deadline; main stays for merges the team approves).

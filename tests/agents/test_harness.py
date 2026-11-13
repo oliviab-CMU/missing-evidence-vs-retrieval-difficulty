@@ -1,6 +1,6 @@
 import json
 from src.agents.harness import Harness
-from src.agents.llm import FakeLLM
+from tests.fakes import FakeLLM
 from src.pairs.schema import Twin, Paragraph, DecompositionStep
 
 def twin():
@@ -353,7 +353,7 @@ def _snapshotting_llm(scripted):
     rewrite history after the fact; a snapshot is what the model actually saw.
     """
     import copy
-    from src.agents.llm import FakeLLM
+    from tests.fakes import FakeLLM
 
     class SnapshottingLLM(FakeLLM):
         def chat(self, messages, tools=None, **kw):

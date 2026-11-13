@@ -1,4 +1,4 @@
-"""OpenAI-compatible client with retries and token accounting; FakeLLM test double."""
+"""OpenAI-compatible client with retries and token accounting."""
 from __future__ import annotations
 import os, random, time
 from dataclasses import dataclass
@@ -193,26 +193,3 @@ def _message_dict(message) -> dict:
     if hasattr(message, "model_dump"):
         return message.model_dump(exclude_none=True)
     return {k: v for k, v in dict(message).items() if v is not None}
-
-
-class FakeLLM(LLMClient):
-    def __init__(self, scripted: list[dict]):
-        self.scripted = list(scripted)
-        self.calls = []
-        self.total_tokens = 0
-        self.last_usage = None
-        self.cfg = None
-        self.total_tokens_in = 0
-        self.total_tokens_out = 0
-        self.total_cost_usd = 0.0
-        self.last_cost_usd = 0.0
-        self.last_tokens_in = 0
-        self.last_tokens_out = 0
-
-    def chat(self, messages, tools=None, max_retries: int = 3,
-             response_format=None) -> dict:
-        self.calls.append({"messages": messages, "tools": tools,
-                           "response_format": response_format})
-        if not self.scripted:
-            raise LLMError("FakeLLM out of scripted messages")
-        return self.scripted.pop(0)

@@ -1,6 +1,7 @@
 import json
 import pytest
-from src.agents.llm import LLMConfig, LLMClient, FakeLLM, LLMError
+from src.agents.llm import LLMConfig, LLMClient, LLMError
+from tests.fakes import FakeLLM
 
 
 def _rate_limit_error(message="slow down"):
