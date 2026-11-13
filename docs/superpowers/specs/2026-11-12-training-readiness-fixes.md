@@ -42,7 +42,7 @@ The same `<PREFIX>_MODELS` form applies to `SAIL` and `FIREWORKS`.
 New module `src/agents/model_registry.py`:
 
 - `parse_models(raw: str) -> list[ModelSpec]` where `ModelSpec` is a dataclass
-  `(id: str, parser: str | None)`. Empty entries ignored. An entry without a parser
+  `(id: str, parser: str)`. Empty entries ignored. An entry without a parser
   raises `ModelRegistryError` naming that entry (parsers are required — a tool-calling
   model served without a parser is exactly the silent failure being fixed).
 - `models_from_env(prefix: str) -> list[ModelSpec]` reads `<PREFIX>_MODELS`.

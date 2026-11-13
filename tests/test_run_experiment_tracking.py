@@ -459,6 +459,32 @@ def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
     assert spy.finished == [[str(out)]]
 
 
+def test_model_registry_validation_rejects_unknown_model(monkeypatch, tmp_path):
+    # <PREFIX>_MODELS is the serve-side source of truth; the run side must
+    # refuse a model id that is not an entry instead of silently hitting a
+    # server that never loaded it.
+    from src import run_experiment as rx
+    _FakeHarness.calls = []
+    _FakeHarness.init_calls = 0
+    monkeypatch.setenv("X_MODELS", "served-model:hermes")
+    monkeypatch.setenv("X_MODEL", "typo-model")
+    monkeypatch.chdir(tmp_path)
+    _assert_no_tracking(monkeypatch)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--split", "dev", "--pairs", "p.jsonl",
+                        "--no-interactive", "--model-config", "X"],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k",
+                            "X_MODEL": "typo-model"})
+    assert "served-model" in str(exc.value)
+    assert _FakeHarness.init_calls == 0
+
+
+def test_model_registry_validation_is_noop_when_unset(monkeypatch):
+    from src import run_experiment as rx
+    monkeypatch.delenv("X_MODELS", raising=False)
+    rx._validate_model_in_registry("X", "anything")  # must not raise
+
+
 def _write_compare_fixture(tmp_path):
     """Pairs + two results JSONL files (episode-loop line shape).
 

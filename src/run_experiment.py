@@ -9,6 +9,7 @@ from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets
 from src.pairs.audit import JudgeClient
 from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
+from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate, engagement_summary
@@ -107,6 +108,21 @@ def resolve_tracking(args, cfg, fingerprint_seed):
               "(wandb initialization failed).", file=sys.stderr)
         raise SystemExit(1)
     return ctx, tracker
+
+
+def _validate_model_in_registry(prefix: str, model: str) -> None:
+    """If `<PREFIX>_MODELS` is configured, the selected model must be an entry.
+
+    The serve side resolves parsers from this registry; validating the run side
+    against it keeps one source of truth for valid ids. Unset registry = no-op
+    (providers like SAIL need no self-hosted parser).
+    """
+    if not models_from_env(prefix):
+        return
+    try:
+        resolve(prefix, model)
+    except ModelRegistryError as e:
+        raise SystemExit(str(e))
 
 
 def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | None:
@@ -361,6 +377,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
         return 0
 
     cfg = LLMConfig.from_env(args.model_config)
+    _validate_model_in_registry(args.model_config, cfg.model)
     client = LLMClient(cfg)
 
     if args.audit:
