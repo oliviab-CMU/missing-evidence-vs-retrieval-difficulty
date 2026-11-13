@@ -19,7 +19,7 @@ from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, confirm_untracked,
                                       sanitize_model, write_meta,
                                       UntrackedRunError)
-from src.tracking.wandb_tracker import make_tracker, NullTracker
+from src.tracking.wandb_tracker import make_tracker, NullTracker, CATEGORY_RENAMES
 
 def load_pairs(path: str):
     lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
@@ -43,11 +43,8 @@ class LLMJudge(JudgeClient):
 
 # Category renamed at the logging boundary (code term -> proposal term); the
 # summary uses the same rename, so per-episode and summary keys stay aligned.
-_CATEGORY_RENAMES = {"premature_refusal": "premature_abstention"}
-
-
 def _episode_counts(outcomes) -> dict:
-    counts = Counter(_CATEGORY_RENAMES.get(o.category, o.category)
+    counts = Counter(CATEGORY_RENAMES.get(o.category, o.category)
                      for o in outcomes)
     acts = Counter(o.action for o in outcomes)
     return {"episode": len(outcomes),
