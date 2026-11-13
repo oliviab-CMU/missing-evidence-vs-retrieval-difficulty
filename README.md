@@ -51,17 +51,22 @@ The 2026-11-10 methodological review is addressed in
 
 ## Calibration & pilot
 
-Main episode runs print two JSON lines to stdout: the paired-CI line first,
-then the engagement-summary line.
+Main episode runs print two JSON lines to stdout: the within-condition
+paired-CI line first, then the engagement-summary line.
 
     # engagement check before the data decision (writes results/pilot/)
     python -m src.run_experiment --pilot --policy evidence --n 20
 
     # confidence threshold sweep (writes results/pilot/calibration_*.json)
-    python -m src.run_experiment --calibrate --threshold-grid 0.2,0.3,0.4,0.5 --n 20
+    python -m src.run_experiment --calibrate --policy confidence \
+        --threshold-grid 0.2,0.3,0.4,0.5 --n 20
 
-    # cross-policy paired CI, the primary statistic (offline; no API calls)
-    python -m src.run_experiment --compare --compare-a results/dev_evidence.jsonl --compare-b results/dev_standard.jsonl
+    # cross-policy paired CI, the primary statistic (offline; no API calls).
+    # Reads the --pairs file (default src/data/dev_pairs.jsonl), which must
+    # exist and cover the pair_ids in both results files.
+    python -m src.run_experiment --compare \
+        --compare-a results/dev_evidence.jsonl \
+        --compare-b results/dev_standard.jsonl
 
 ## Repository layout
 

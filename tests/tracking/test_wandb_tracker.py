@@ -104,6 +104,7 @@ def test_wandb_tracker_projects_policy_engagement(monkeypatch, tmp_path):
     monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
 
     tracker = make_tracker(ctx)
+    assert isinstance(tracker, WandbTracker)
     tracker.log_summary({"policy_engagement": {
         "n": 4,
         "mean_relations_noted": 2.0,
