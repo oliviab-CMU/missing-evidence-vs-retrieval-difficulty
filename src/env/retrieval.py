@@ -1,4 +1,4 @@
-"""BM25 over pool paragraphs; tokenization MUST match src/pairs/audit.py bm25_rank."""
+"""BM25 over pool paragraphs; the single tokenizer for env and audit ranking."""
 from __future__ import annotations
 from rank_bm25 import BM25Okapi
 from src.pairs.schema import Paragraph

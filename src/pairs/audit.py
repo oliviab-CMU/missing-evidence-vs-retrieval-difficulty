@@ -2,8 +2,8 @@
 from __future__ import annotations
 import json, re
 from dataclasses import dataclass
-from rank_bm25 import BM25Okapi
 from src.pairs.schema import Pair
+from src.env.retrieval import build_bm25
 from src.eval.answer_check import answers_match
 
 @dataclass
@@ -52,8 +52,7 @@ def bm25_rank(pair: Pair, top_k: int = 5) -> int | None:
     pool, or None if the distractor does not appear in the pool. `top_k` is the
     acceptance threshold used by gate3 (the ranking itself is full-pool)."""
     pool = pair.missing.paragraphs
-    tokenized = [p.title.lower().split() + p.text.lower().split() for p in pool]
-    bm25 = BM25Okapi(tokenized)
+    bm25 = build_bm25(pool)
     scores = bm25.get_scores(bridge_question(pair).lower().split())
     order = sorted(range(len(pool)), key=lambda i: -scores[i])
     return _find_rank_by_identity(order, pool, pair.missing.distractor)
