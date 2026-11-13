@@ -87,6 +87,35 @@ def test_wandb_tracker_calls_through(monkeypatch, tmp_path):
     assert calls["finished"] is True
 
 
+def test_wandb_tracker_projects_policy_engagement(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    logged = {}
+
+    fake = types.ModuleType("wandb")
+    class _Summary:
+        def __setitem__(self, k, v):
+            logged[k] = v
+    fake.run = types.SimpleNamespace(summary=_Summary())
+    fake.init = lambda **kw: None
+    fake.log = lambda d, commit=True: None
+    fake.finish = lambda: None
+    fake.Artifact = object
+    fake.log_artifact = lambda a: None
+    monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
+
+    tracker = make_tracker(ctx)
+    tracker.log_summary({"policy_engagement": {
+        "n": 4,
+        "mean_relations_noted": 2.0,
+        "forced_abstain_rate": 0.5,
+        "mean_reports_made": None,
+    }}, {})
+    assert logged["engagement/n"] == 4
+    assert logged["engagement/mean_relations_noted"] == 2.0
+    assert logged["engagement/forced_abstain_rate"] == 0.5
+    assert "engagement/mean_reports_made" not in logged
+
+
 def test_wandb_tracker_degrades_on_init_failure(monkeypatch, tmp_path):
     ctx = _ctx(monkeypatch, tmp_path)
     def boom():

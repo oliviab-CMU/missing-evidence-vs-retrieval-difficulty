@@ -83,6 +83,11 @@ class WandbTracker:
                 s[f"by_condition/{cond}/mean_turns_to_abstain"] = block.get("mean_turns_to_abstain")
                 for cat, n in (block.get("categories") or {}).items():
                     s[f"{cond}/{_RENAMES.get(cat, cat)}"] = n
+            # Per-policy engagement means; fields a policy does not emit are
+            # None in the summary and stay absent from run.summary.
+            for key, val in (summary.get("policy_engagement") or {}).items():
+                if val is not None:
+                    s[f"engagement/{key}"] = val
             for key, val in totals.items():
                 s[key] = val
         except Exception as e:

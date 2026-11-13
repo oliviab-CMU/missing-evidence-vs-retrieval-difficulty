@@ -34,6 +34,35 @@ agent harness with three stopping policies (the evidence record as structured
 environment state, not prompt text), and a full-context control on all dev
 pairs plus a held-out sample.
 
+The 2026-11-10 methodological review is addressed in
+[`docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md`](docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md):
+
+- Confidence is reported through a `report_confidence` tool, with
+  consecutive-patience stopping.
+- Evidence-record patience is progress-based (stall on evidence-record
+  progress, not on "no tool calls").
+- A separate `JUDGE_*` model runs the audit gates and its answers are
+  verified, not just trusted.
+- The primary statistic is the cross-policy paired CI, emitted as the
+  `cross_policy` results table by `--compare`; the within-condition paired CI
+  is kept as descriptive.
+- `--pilot` and `--calibrate` scaffold engagement checks and threshold sweeps
+  before the data decision.
+
+## Calibration & pilot
+
+Main episode runs print two JSON lines to stdout: the paired-CI line first,
+then the engagement-summary line.
+
+    # engagement check before the data decision (writes results/pilot/)
+    python -m src.run_experiment --pilot --policy evidence --n 20
+
+    # confidence threshold sweep (writes results/pilot/calibration_*.json)
+    python -m src.run_experiment --calibrate --threshold-grid 0.2,0.3,0.4,0.5 --n 20
+
+    # cross-policy paired CI, the primary statistic (offline; no API calls)
+    python -m src.run_experiment --compare --compare-a results/dev_evidence.jsonl --compare-b results/dev_standard.jsonl
+
 ## Repository layout
 
 The framework for building the matched pairs and running the policies is being
@@ -44,7 +73,7 @@ src/
   pairs/          # matched question-pair construction (available / missing twins)
   agents/         # the three policies: standard, confidence-based, evidence-record
   env/            # tools: search, read, answer, abstain
-  eval/           # metrics, paired confidence intervals, full-context control
+  eval/           # metrics, paired confidence intervals, cross-policy CI, full-context control
   data/           # pilot + held-out pair sets (frozen after data decision)
 docs/
   superpowers/specs/   # design docs as they are written

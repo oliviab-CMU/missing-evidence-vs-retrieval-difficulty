@@ -37,7 +37,9 @@ The pairs JSONL (e.g. `src/data/dev_pairs.jsonl`) and
 `src/data/pairs_fingerprint.json` must exist in the mounted repo — the image
 mounts the repo root, so committed data travels with it. If they are absent,
 run `--audit` once in-container first (it calls the judge API and spends
-credits).
+credits). Running `--audit` inside Modal needs `JUDGE_BASE_URL`,
+`JUDGE_API_KEY`, and `JUDGE_MODEL` in the Modal secret in addition to the
+agent keys; without them the judge falls back to the agent model and warns.
 
 Per-model wandb projects are automatic: the project is
 `missing-evidence-vs-retrieval-difficulty/<sanitized-model-name>`, created on
