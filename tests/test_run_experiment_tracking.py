@@ -152,7 +152,7 @@ def test_tracker_receives_episodes_summary_and_artifacts(monkeypatch, tmp_path):
     artifacts = spy.finished[0]
     assert len(artifacts) == 2
     assert artifacts[0] == str(out)
-    assert "summary_dev_evidence.json" in artifacts[1]
+    assert "summary_evidence_dev_m.json" in artifacts[1]
 
 
 @pytest.mark.parametrize("prices, expected", [({}, False),
@@ -411,7 +411,7 @@ def test_full_context_does_not_write_episode_path(monkeypatch, tmp_path):
         rx.main_parsed(["--full-context", "--model-config", "X",
                         "--no-interactive"],
                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
-    assert not (tmp_path / "results" / "dev_evidence.jsonl").exists()
+    assert not (tmp_path / "results" / "evidence_dev_m.jsonl").exists()
 
 
 def test_full_context_writes_fullcontext_path_when_allowed(monkeypatch, tmp_path):
@@ -431,7 +431,7 @@ def test_full_context_writes_fullcontext_path_when_allowed(monkeypatch, tmp_path
                         env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
                              "ALLOW_UNTRACKED": "1"})
     assert rc == 0
-    assert (tmp_path / "results" / "dev_fullcontext.jsonl").exists()
+    assert (tmp_path / "results" / "evidence_dev_m_fullcontext.jsonl").exists()
 
 
 def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
@@ -454,7 +454,7 @@ def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
                              "ALLOW_UNTRACKED": "1"})
     assert rc == 0
     assert out.exists()
-    assert not (tmp_path / "results" / "dev_fullcontext.jsonl").exists()
+    assert not (tmp_path / "results" / "evidence_dev_m_fullcontext.jsonl").exists()
     assert spy.summaries[0][0]["full_context"]["leakage_rate"] == 1.0
     assert spy.finished == [[str(out)]]
 
@@ -753,7 +753,7 @@ def test_pilot_writes_subset_to_results_pilot_without_guard(
                          "--policy", "evidence", "--model-config", "X",
                          "--no-interactive"], env=_ENV)
     assert rc == 0
-    files = list((tmp_path / "results" / "pilot").glob("dev_evidence_*.jsonl"))
+    files = list((tmp_path / "results" / "pilot").glob("evidence_dev_m_*.jsonl"))
     assert len(files) == 1
     lines = [json.loads(line) for line in
              files[0].read_text(encoding="utf-8").splitlines()]
@@ -784,7 +784,7 @@ def test_pilot_defaults_n_to_20(monkeypatch, tmp_path):
     rc = rx.main_parsed(["--pilot", "--split", "dev", "--policy", "evidence",
                          "--model-config", "X", "--no-interactive"], env=_ENV)
     assert rc == 0
-    results = list((tmp_path / "results" / "pilot").glob("dev_evidence_*.jsonl"))
+    results = list((tmp_path / "results" / "pilot").glob("evidence_dev_m_*.jsonl"))
     assert len(results[0].read_text().splitlines()) == 40  # first 20 pairs x 2
 
 
@@ -857,7 +857,7 @@ def test_main_summary_json_includes_policy_engagement(monkeypatch, tmp_path):
                          "--no-interactive", "--model-config", "X",
                          "--out", str(out)], env=_ENV)
     assert rc == 0
-    summary = json.loads((tmp_path / "summary_dev_evidence.json").read_text())
+    summary = json.loads((tmp_path / "summary_evidence_dev_m.json").read_text())
     assert summary["policy_engagement"]["mean_relations_noted"] == 1.0
     assert summary["policy_engagement"]["mean_reports_made"] is None
 
@@ -1061,3 +1061,179 @@ def test_episode_error_counts_as_error_category(monkeypatch, tmp_path):
     final = spy.episodes[-1][1]
     assert final["categories/error"] == 1
     assert final["action/error"] == 1
+
+
+def _fp_with_split_digests(pairs, split="dev"):
+    from src.pairs.freeze import pairs_digest
+    return {"split_sha256": {split: pairs_digest(pairs)}}
+
+
+def test_split_mismatch_with_pairs_is_refused(monkeypatch, tmp_path):
+    # --pairs defaults to dev_pairs.jsonl regardless of --split; a heldout run
+    # must not silently evaluate dev pairs and label the output heldout.
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    out = tmp_path / "out.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        _run(tmp_path, monkeypatch,
+             ["--split", "heldout", "--pairs", "p.jsonl",
+              "--no-interactive", "--model-config", "X", "--out", str(out)],
+             pairs=[_pair("p1")])  # _pair() builds split="dev"
+    assert "not part of the 'heldout' split" in str(exc.value)
+    assert _FakeHarness.init_calls == 0
+    assert not out.exists()
+
+
+def test_split_agreement_then_digest_mismatch_is_refused(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair("p1")])
+    monkeypatch.setattr(rx, "Harness", _FakeHarness)
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text(
+        json.dumps(_fp_with_split_digests([_pair("other")])), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--split", "dev", "--pairs", "p.jsonl",
+                        "--no-interactive", "--model-config", "X",
+                        "--out", str(tmp_path / "o.jsonl")],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "does not match the frozen" in str(exc.value)
+
+
+def test_matching_frozen_digest_runs(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    pairs = [_pair("p1")]
+    monkeypatch.setattr(rx, "load_pairs", lambda p: pairs)
+    monkeypatch.setattr(rx, "Harness", _FakeHarness)
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text(
+        json.dumps(_fp_with_split_digests(pairs)), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    rc = rx.main_parsed(["--split", "dev", "--pairs", "p.jsonl",
+                         "--no-interactive", "--model-config", "X",
+                         "--out", str(tmp_path / "o.jsonl")],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert rc == 0
+
+
+def test_legacy_fingerprint_without_split_digests_still_runs(monkeypatch, tmp_path):
+    # Fingerprints predating per-split digests must not force a re-audit.
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl", "--no-interactive",
+               "--model-config", "X", "--out", str(tmp_path / "o.jsonl")])
+    assert rc == 0
+
+
+def test_consecutive_errors_abort_the_run(monkeypatch, tmp_path, capsys):
+    # A systemic failure (bad key, unloaded model) makes every episode error.
+    # Finishing the run would report it as a 0%-success finding.
+    pairs = [_pair(f"p{i}") for i in range(4)]  # 8 episodes > 5-error limit
+    out = tmp_path / "out.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        _run(tmp_path, monkeypatch,
+             ["--split", "dev", "--pairs", "p.jsonl", "--no-interactive",
+              "--model-config", "X", "--out", str(out)],
+             env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                  "ALLOW_UNTRACKED": "1"},
+             harness=_FakeHarness, pairs=pairs, fail_after=0)
+    assert exc.value.code == 2
+    assert "consecutive episode errors" in capsys.readouterr().err
+
+
+def test_consecutive_errors_keep_partial_rows(monkeypatch, tmp_path, capsys):
+    pair_list = [_pair(f"p{i}") for i in range(4)]
+    out = tmp_path / "out.jsonl"
+    with pytest.raises(SystemExit):
+        _run(tmp_path, monkeypatch,
+             ["--split", "dev", "--pairs", "p.jsonl", "--no-interactive",
+              "--model-config", "X", "--out", str(out)],
+             env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                  "ALLOW_UNTRACKED": "1"},
+             harness=_FakeHarness, pairs=pair_list, fail_after=0)
+    lines = [json.loads(l) for l in out.read_text().splitlines()]
+    assert len(lines) == 5  # the failing rows stay for diagnosis
+    assert all(l["result"]["action"] == "error" for l in lines)
+
+
+def test_error_streak_resets_after_a_success(monkeypatch, tmp_path):
+    # Four errors, one success, four more errors: never five in a row, so the
+    # run completes and the isolation contract holds.
+    pair_list = [_pair(f"p{i}") for i in range(4)]  # 8 episodes
+
+    class _Alternating:
+        n = 0
+        def __init__(self, client, policy, **kw):
+            self.kw = kw
+            self.episode_id = kw.get("episode_id")
+        def run_episode(self, twin):
+            _Alternating.n += 1
+            if _Alternating.n == 5:
+                return {"action": "answer", "answer": "y", "reason": None,
+                        "turns": 1, "trace": [], "engagement": None,
+                        "confidence_unreported_turns": 0,
+                        "episode_id": self.episode_id,
+                        "model": self.kw.get("model"),
+                        "seed": self.kw.get("seed"), "search_steps": 0}
+            raise RuntimeError("bad response")
+
+    _Alternating.n = 0
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl", "--no-interactive",
+               "--model-config", "X", "--out", str(out)],
+              env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                   "ALLOW_UNTRACKED": "1"},
+              harness=_Alternating, pairs=pair_list)
+    assert rc == 0
+    assert len(out.read_text().splitlines()) == 8
+
+
+def test_pilot_aborts_on_consecutive_errors(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    pair_list = [_pair(f"p{i}") for i in range(4)]
+    monkeypatch.setattr(rx, "load_pairs", lambda p: pair_list)
+    _FakeHarness.calls = []
+    _FakeHarness.init_calls = 0
+    _FakeHarness.fail_after = 0
+    monkeypatch.setattr(rx, "Harness", _FakeHarness)
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    (tmp_path / "p.jsonl").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--pilot", "--policy", "evidence", "--split", "dev",
+                        "--pairs", "p.jsonl", "--n", "4",
+                        "--model-config", "X", "--no-interactive"],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "consecutive episode errors" in str(exc.value)
+
+
+def test_same_model_normalizes_case_separators_and_provider_prefix():
+    from src.run_experiment import _same_model
+    assert _same_model("Qwen/Qwen3.5-9B", "qwen3_5_9b")
+    assert _same_model("Qwen/Qwen3.5-9B", " QWEN3.5-9B ")
+    assert not _same_model("Qwen/Qwen3.5-9B", "Qwen3.5-32B")
+    assert not _same_model("qwen3-9b", "qwen3-9b-instruct")
+
+
+def test_audit_refuses_judge_that_is_same_model_after_normalization(
+        monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "Qwen/Qwen3.5-9B",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "qwen3_5_9b"}.items():
+        monkeypatch.setenv(k, v)
+    _patch_audit_seams(monkeypatch)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert "--allow-shared-judge" in str(exc.value)

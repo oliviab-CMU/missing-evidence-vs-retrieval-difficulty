@@ -62,6 +62,13 @@ then `--pilot`, then the main episode run. `--pilot` reads the frozen
 Main episode runs print two JSON lines to stdout: the within-condition
 paired-CI line first, then the engagement-summary line.
 
+Before any episode, the run checks that `--pairs` belongs to `--split` and
+matches the frozen sha256 digest for that split (written by `--audit`); a
+mismatch exits before spending credits. Default output paths encode policy,
+split, model, and non-default params, so runs cannot silently overwrite each
+other. If 5 episodes fail in a row (bad key, unloaded model), the run aborts
+with a non-zero exit instead of reporting 0% success.
+
     # engagement check before the data decision (writes results/pilot/)
     python -m src.run_experiment --pilot --policy evidence --n 20
 
@@ -71,10 +78,12 @@ paired-CI line first, then the engagement-summary line.
 
     # cross-policy paired CI, the primary statistic (offline; no API calls).
     # Reads the --pairs file (default src/data/dev_pairs.jsonl), which must
-    # exist and cover the pair_ids in both results files.
+    # exist and cover the pair_ids in both results files. Artifact names carry
+    # policy, split, model slug, and non-default params: check results/ for the
+    # actual filenames of the two runs you are comparing.
     python -m src.run_experiment --compare \
-        --compare-a results/dev_evidence.jsonl \
-        --compare-b results/dev_standard.jsonl
+        --compare-a results/evidence_dev_qwen3-5-9b.jsonl \
+        --compare-b results/standard_dev_qwen3-5-9b.jsonl
 
 Stopping parameters apply to `--pilot` and main episode runs (defaults in
 parentheses; `--calibrate` sweeps the confidence threshold from its own grid

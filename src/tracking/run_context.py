@@ -44,6 +44,16 @@ def variant_tags(params: dict, defaults: dict) -> list[str]:
     return sorted(tags)
 
 
+def artifact_stem(split: str, policy: str, model: str, tags: list[str]) -> str:
+    """Local artifact filename stem: policy, split, model, non-default params.
+
+    The model and variant tags belong in the filename: without them two runs
+    that differ only in model or seed open the same results path and the second
+    silently truncates the first.
+    """
+    return "_".join([policy, split, sanitize_model(model)] + list(tags))
+
+
 def _git_commit() -> str:
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
@@ -53,10 +63,24 @@ def _git_commit() -> str:
         return "unknown"
 
 
+def _unique_meta_path(run_dir: Path) -> Path:
+    """Return runs/<run_id>/meta.json, disambiguated if that directory exists.
+
+    run_id has one-second resolution; two launches in the same second must not
+    write into the same run directory. Existing content is never overwritten.
+    """
+    candidate, n = run_dir, 2
+    while candidate.exists():
+        candidate = run_dir.with_name(f"{run_dir.name}_{n}")
+        n += 1
+    return candidate / "meta.json"
+
+
 @dataclass
 class RunContext:
     run_id: str
     run_name: str
+    artifact_stem: str     # filename stem for results/summary artifacts
     project: str          # entity-qualified wandb project
     entity: str
     model: str
@@ -86,9 +110,12 @@ def build_run_context(model: str, provider: str, policy: str, split: str,
                 "WANDB_MODE=disabled). Refusing to start a credit-spending run "
                 "untracked. Pass --allow-untracked on the CLI or set "
                 "ALLOW_UNTRACKED=1 to proceed with local-only logging.")
-    run_id = f"{policy}_{split}_{timestamp}"
     tags = variant_tags(params, defaults)
-    run_name = "_".join([policy, split] + tags + [timestamp]) if tags else run_id
+    stem = artifact_stem(split, policy, model, tags)
+    run_id = f"{stem}_{timestamp}"
+    # The wandb run name omits the model: the project is already per-model, so
+    # repeating it in every run label adds noise but no information.
+    run_name = "_".join([policy, split] + tags + [timestamp])
     entity = os.environ.get("WANDB_ENTITY", "")
     # No entity configured: fall back to a bare (unqualified) project name.
     project = f"{entity}/{sanitize_model(model)}" if entity else sanitize_model(model)
@@ -103,12 +130,13 @@ def build_run_context(model: str, provider: str, policy: str, split: str,
         "git_commit": _git_commit(),
         "prompt_system_version": PROMPT_SYSTEM_VERSION,
     }
-    return RunContext(run_id=run_id, run_name=run_name, project=project,
+    return RunContext(run_id=run_id, run_name=run_name, artifact_stem=stem,
+                      project=project,
                       entity=entity, model=model, provider=provider,
                       policy=policy, split=split, seed=seed, config=config,
                       git_commit=config["git_commit"],
                       wandb_available=wandb_available,
-                      meta_path=Path(run_root) / run_id / "meta.json")
+                      meta_path=_unique_meta_path(Path(run_root) / run_id))
 
 
 def confirm_untracked(interactive: bool) -> bool:

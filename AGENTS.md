@@ -67,6 +67,9 @@ tests/            # mirror tests per module; FakeLLM doubles, no network
   `evidence_patience` turns. **Progress-based, not activity-based** —
   searching without finding does not reset the clock. This is deliberate
   (see 11-12 spec Decision 2); do not "fix" it back to activity-based.
+  The record is current state, not history: the harness keeps exactly one
+  record message at the end of the context, replacing it each turn (see
+  11-12 spec Decision 9).
 
 All three share identical task tools, context limits, and turn caps. Episode
 results carry `engagement` dicts (relations_noted/links_made for evidence;
@@ -89,12 +92,21 @@ to 3 candidate distractors:
 Judge model: `JUDGE_BASE_URL`/`JUDGE_API_KEY`/`JUDGE_MODEL`. `--audit` refuses
 to run on a shared judge — either a partial/missing `JUDGE_*` set or the same
 model as the agent — unless `--allow-shared-judge` is passed (which records
-`judge_shared: true` in the fingerprint). **Never audit with the same model
+`judge_shared: true` in the fingerprint). "Same model" is decided after
+normalization (case, separators, provider prefix), so `Qwen/Qwen3.5-9B` and
+`qwen3_5_9b` count as one model. **Never audit with the same model
 family as the agents under test if you can avoid it** — the agent model's
 blindspots bias the frozen set. The fingerprint
 (`src/data/pairs_fingerprint.json`) records yield, audit cost, and
 `judge_shared`; size `--n` as `350 / observed_yield`. No episodes run before
 the fingerprint exists (the CLI enforces it).
+
+The fingerprint also carries per-split sha256 digests (`split_sha256`). Before
+any episode, the runner checks that every pair in `--pairs` belongs to
+`--split` and that the file matches the frozen digest for that split; a
+mismatch exits before spending credits. The check runs before `--n` slicing
+(`--n` is a view of the frozen set). Fingerprints written before per-split
+digests existed still run on the split-field check alone.
 
 ## CLI (`python -m src.run_experiment`)
 
@@ -113,6 +125,14 @@ wandb run name (`thresh0.5`, `confpat3`, `evpatience3`). `--calibrate`
 sweeps the threshold from `--threshold-grid` and ignores
 `--confidence-threshold`.
 
+Default artifact paths carry policy, split, model slug, and any non-default
+params: `results/<policy>_<split>_<model>[_<tags>].jsonl`, with
+`_fullcontext` / `summary_` variants alongside. Two runs that differ only in
+model or in a stopping/sampling parameter therefore cannot overwrite each
+other. `--out` still overrides. Per-episode errors are isolated, but 5
+consecutive errors abort the run (`EpisodeErrorStreak`, exit 2) rather than
+report 0% success as a finding; partial rows stay on disk for diagnosis.
+
 ## Hard constraints
 
 1. **Never spend credits or start containers as part of code changes.**
@@ -121,7 +141,7 @@ sweeps the threshold from `--threshold-grid` and ignores
 2. **All work on a branch** (this is a research repo on a
    deadline; main stays for merges the team approves).
 3. **Full suite must pass**: `python -m pytest tests/ -q` from repo root
-   (~220 tests, <30s). Imports are `from src.<pkg> import ...` (conftest
+   (~276 tests, <30s). Imports are `from src.<pkg> import ...` (conftest
    puts the root on sys.path).
 4. `.env` is gitignored; `.env_template` documents every variable. Real
    environment variables always override `.env` values.

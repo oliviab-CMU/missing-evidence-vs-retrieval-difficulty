@@ -46,8 +46,9 @@ def test_build_context_names(monkeypatch, tmp_path):
         defaults={"evidence_patience": 2, "max_turns": 15},
         timestamp="20261109-153012", run_root=str(tmp_path))
     assert ctx.project == "my-team/qwen3-5-9b"
-    assert ctx.run_id == "evidence_dev_20261109-153012"
+    assert ctx.run_id == "evidence_dev_qwen3-5-9b_20261109-153012"
     assert ctx.run_name == "evidence_dev_20261109-153012"  # no non-default params
+    assert ctx.artifact_stem == "evidence_dev_qwen3-5-9b"
     assert ctx.wandb_available is True
     assert ctx.config["model"] == "Qwen3.5-9B"
     assert ctx.config["provider"] == "SAIL"
@@ -61,7 +62,8 @@ def test_build_context_name_with_variant_tags(monkeypatch, tmp_path):
         seed=42, params={"seed": 42, "confidence_threshold": 0.5},
         defaults={"seed": 0, "confidence_threshold": 0.3},
         timestamp="20261109-153012", run_root=str(tmp_path))
-    assert ctx.run_id == "evidence_dev_20261109-153012"
+    assert ctx.run_id == "evidence_dev_m_seed42_thresh0.5_20261109-153012"
+    assert ctx.artifact_stem == "evidence_dev_m_seed42_thresh0.5"
     assert ctx.run_name == "evidence_dev_seed42_thresh0.5_20261109-153012"
 
 def test_build_context_name_with_patience_variant_tags(monkeypatch, tmp_path):
@@ -127,3 +129,37 @@ def test_write_meta_roundtrip(monkeypatch, tmp_path):
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["model"] == "m"
     assert path.parent.name == ctx.run_id
+
+
+def test_artifact_stem_disambiguates_model_and_seed(monkeypatch, tmp_path):
+    # Two runs differing only in model or seed must not share a results path;
+    # each run gets a distinct meta directory even in the same second.
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    common = dict(provider="SAIL", policy="evidence", split="dev",
+                  timestamp="20261109-153012", run_root=str(tmp_path))
+    defaults = {"seed": 0}
+    a = build_run_context(model="Qwen3.5-9B", seed=0, params={}, defaults=defaults,
+                          **common)
+    b = build_run_context(model="Llama-3.1-8B", seed=0, params={},
+                          defaults=defaults, **common)
+    c = build_run_context(model="Qwen3.5-9B", seed=42, params={"seed": 42},
+                          defaults=defaults, **common)
+    assert len({a.artifact_stem, b.artifact_stem, c.artifact_stem}) == 3
+    assert "seed42" in c.artifact_stem
+    paths = {write_meta(ctx) for ctx in (a, b, c)}
+    assert len(paths) == 3 and all(p.exists() for p in paths)
+
+
+def test_same_second_same_config_gets_a_fresh_meta_dir(monkeypatch, tmp_path):
+    # run_id is second-resolution; a second launch in the same second must not
+    # overwrite the first run's metadata.
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    kw = dict(model="m", provider="SAIL", policy="evidence", split="dev",
+              seed=0, params={}, defaults={}, timestamp="t",
+              run_root=str(tmp_path))
+    first = write_meta(build_run_context(**kw))
+    second = write_meta(build_run_context(**kw))
+    assert first != second
+    assert first.exists() and second.exists()

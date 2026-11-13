@@ -85,9 +85,10 @@ provider seed is sent best-effort from `<PREFIX>_SEED` because many providers ig
 
 The full-context branch moves **below** `resolve_tracking`, so it obeys the
 untracked-run guard and the degraded-wandb re-check. Its output path is forced to
-`results/{split}_fullcontext.jsonl`; `--out` still overrides. It logs a summary
+`results/<stem>_fullcontext.jsonl` (see Decision 9 for `<stem>`); `--out` still
+overrides. It logs a summary
 (`n`, `leakage_rate`, `refused_rate`) to wandb before finishing. It can never write to
-`results/{split}_{policy}.jsonl`.
+the episode-results path.
 
 ## Decision 4: per-episode isolation and a tool-result size bound
 
@@ -136,11 +137,63 @@ pilot is an engagement check that spends agent credits).
 ## Decision 8: judge separation is enforced
 
 `--audit` exits with an error when `JUDGE_*` is unset/incomplete **or** when the
-resolved judge model equals the agent model string, unless `--allow-shared-judge` is
-passed. With the flag it proceeds, prints the existing warning, and records
-`judge_shared: true` (plus the model string) in the fingerprint so the frozen set's
-provenance is honest. This prevents auditing a frozen set with the same blindspots the
-study is about.
+resolved judge model names the same model as the agent, unless
+`--allow-shared-judge` is passed. Model identity is compared **after
+normalization** (`_same_model`): case, separator style, whitespace, and a provider
+path prefix are ignored, so `Qwen/Qwen3.5-9B` and `qwen3_5_9b` are the same model.
+A raw string comparison would let a same-family judge through while looking
+configured. With the flag it proceeds, prints the existing warning, and records
+`judge_shared: true` (plus the model string) in the fingerprint so the frozen
+set's provenance is honest. This prevents auditing a frozen set with the same
+blindspots the study is about.
+
+## Decision 9: run-integrity gates (follow-up review)
+
+A second pre-training survey found six ways a run could silently produce a
+usable-looking but wrong artifact. All are refusal-or-label fixes; none change
+policy mechanics.
+
+**Artifacts carry policy, split, model, and non-default params.** Two runs that
+differ only in model or in a stopping/sampling parameter must not share a
+results path. `RunContext.artifact_stem` is
+`<policy>_<split>_<model-slug>_<variant tags>`, and default output paths are
+`results/<stem>.jsonl` / `results/<stem>_fullcontext.jsonl` /
+`results/summary_<stem>.json`. `run_id` is `<stem>_<timestamp>`; the wandb
+`run_name` stays model-free because the wandb project is already per-model.
+`runs/<run_id>/meta.json` is disambiguated with a numeric suffix if a same-second
+launch would collide. `--pilot`/`--calibrate` filenames embed the model slug for
+the same reason.
+
+**`--split` and `--pairs` must agree.** `--pairs` defaults to the dev file
+regardless of `--split`, so a heldout run could silently evaluate dev pairs and
+label the output heldout. Every pair's `split` field must equal `--split`;
+otherwise the run exits before any episode starts.
+
+**The frozen digest is verified before episodes.** `pairs_fingerprint.json`
+carries per-split sha256 digests (`split_sha256`) computed over the unsliced
+frozen lists, order-independent. `--pairs` must match the digest for `--split`;
+a mismatch exits and suggests re-running `--audit` (which spends judge credits)
+or pointing `--pairs` at the frozen file. Fingerprints written before per-split
+digests existed are still accepted (the split-field check alone applies), so no
+one is forced into a re-audit. The digest is checked **before** `--n` slicing:
+`--n` is a view of the frozen set, not a new one.
+
+**A streak of episode errors aborts the run.** Per-episode isolation
+(Decision 4) means a wrong key or an unloaded model turns *every* episode into a
+recorded error. Reporting that as 0% success would launder an operational
+failure into a finding. After `max_consecutive_errors` (default 5) consecutive
+`action == "error"` episodes, `run_episodes` raises `EpisodeErrorStreak`; the
+CLI prints an actionable message to stderr and exits 2 (pilot/calibrate: nonzero
+`SystemExit`), and the tracker still finishes in the `finally` so the wandb run
+closes. Rows written before the abort stay on disk for diagnosis. The streak
+resets on any non-error episode, so occasional transient failures still pass.
+
+**The evidence record replaces its previous message.** The record is current
+environment state, not conversation history. Injecting it with `messages.append`
+each turn left one stale copy per turn in the context. The harness now keeps
+exactly one record message, at the end of the context immediately before each
+model call, replacing the previous render in place. Earlier turns therefore never
+accumulate outdated records, and the model always sees the current state.
 
 ## Non-goals
 

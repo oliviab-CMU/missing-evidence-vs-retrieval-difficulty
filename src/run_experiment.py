@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
-from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets
+from src.pairs.freeze import build_candidates, audit_and_freeze, pairs_digest, write_sets
 from src.pairs.audit import JudgeClient
 from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
@@ -17,7 +17,8 @@ from src.eval.cross_policy import cross_policy_ci, outcome_from_record
 from src.eval.full_context import run_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, confirm_untracked,
-                                      write_meta, UntrackedRunError)
+                                      sanitize_model, write_meta,
+                                      UntrackedRunError)
 from src.tracking.wandb_tracker import make_tracker, NullTracker
 
 def load_pairs(path: str):
@@ -132,20 +133,68 @@ def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | No
         return None
 
 
+def _verify_frozen_pairs(pairs, split: str,
+                         fingerprint_path: str = "src/data/pairs_fingerprint.json") -> None:
+    """Refuse a run whose pair set is not the set the audit froze.
+
+    Two independent checks, because `--pairs` and `--split` are separate flags:
+
+    1. Every pair's own `split` field must equal `--split`. The default
+       `--pairs` is dev_pairs.jsonl regardless of `--split`, so a heldout run
+       that forgot `--pairs` would silently evaluate dev pairs and label the
+       output heldout.
+    2. The loaded set's digest must match the frozen fingerprint. That catches
+       a hand-edited or regenerated pair file, and any `--pairs` pointing
+       somewhere else.
+    """
+    mismatched = [p.pair_id for p in pairs if p.split != split]
+    if mismatched:
+        raise SystemExit(
+            f"{len(mismatched)} pair(s) in --pairs are not part of the "
+            f"{split!r} split (e.g. {mismatched[:3]}). Pass "
+            f"--pairs src/data/{split}_pairs.jsonl, or the matching --split.")
+    try:
+        fp = json.loads(Path(fingerprint_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        fp = {}
+    expected = (fp.get("split_sha256") or {}).get(split)
+    if expected is None:
+        # Fingerprints written before per-split digests existed: the split-field
+        # check above still holds, and requiring a re-audit would cost credits.
+        return
+    if pairs_digest(pairs) != expected:
+        raise SystemExit(
+            f"--pairs does not match the frozen {split} set recorded in "
+            f"{fingerprint_path}. Re-run --audit (spends judge credits) or "
+            f"point --pairs at the frozen file.")
+
+
+class EpisodeErrorStreak(RuntimeError):
+    """Raised when consecutive episodes fail; the run is systemically broken."""
+
+
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  out_path: Path | None, tracker, run_id: str,
                  confidence_threshold: float = 0.3,
-                 evidence_patience: int = 2, conf_patience: int = 2):
+                 evidence_patience: int = 2, conf_patience: int = 2,
+                 max_consecutive_errors: int = 5):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path and --pilot (which passes a NullTracker).
     ``out_path=None`` skips writing (--calibrate only needs the aggregates).
     Returns ``(outcomes, episode_results)`` where ``episode_results`` are the
     raw per-episode result dicts (engagement telemetry lives there).
+
+    Per-episode isolation (Decision 4) must not launder a systemic failure: a
+    wrong key or an unloaded model makes *every* episode fail. After
+    ``max_consecutive_errors`` failures in a row, raise ``EpisodeErrorStreak``
+    instead of finishing the run and reporting 0% success as a finding.
     """
     outcomes = []
     episode_results = []
     episode_idx = 0
+    error_streak = 0
+    last_error = None
     # --calibrate passes out_path=None: it only needs the aggregates.
     handle = (open(out_path, "w", encoding="utf-8") if out_path is not None
               else contextlib.nullcontext())
@@ -171,6 +220,11 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                               "confidence_unreported_turns": 0,
                               "episode_id": episode_id,
                               "model": model, "seed": seed, "search_steps": 0}
+                if result.get("action") == "error":
+                    error_streak += 1
+                    last_error = result.get("reason")
+                else:
+                    error_streak = 0
                 episode_results.append(result)
                 if f is not None:
                     f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
@@ -182,6 +236,14 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                 outcomes.append(classify_episode(pair, condition, result))
                 episode_idx += 1
                 tracker.log_episode(episode_idx, _episode_counts(outcomes))
+                if error_streak >= max_consecutive_errors:
+                    # Rows already written stay on disk for diagnosis; the run
+                    # itself stops rather than reporting a whole set of errors
+                    # as a 0%-success result.
+                    raise EpisodeErrorStreak(
+                        f"{error_streak} consecutive episode errors; last: "
+                        f"{last_error}. Check the provider credentials, base "
+                        f"URL, and model id before re-running.")
     return outcomes, episode_results
 
 
@@ -189,8 +251,9 @@ def _pilot(args, cfg, client) -> int:
     """Credit-light diagnostic: small subset, local logging, no tracking.
 
     Deliberately skips the untracked-run guard (resolve_tracking, meta, wandb):
-    a pilot is explicitly allowed to be untracked, and it must run before the
-    audit freeze. Output is ``results/pilot/<split>_<policy>_<timestamp>.jsonl``.
+    a pilot is explicitly allowed to be untracked. It reads the frozen
+    --pairs file (audit runs first). Output is
+    ``results/pilot/<policy>_<split>_<model>_<timestamp>.jsonl``.
     """
     if not Path(args.pairs).is_file():
         raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first, or pass --pairs")
@@ -198,14 +261,20 @@ def _pilot(args, cfg, client) -> int:
     print("pilot run: credit-light diagnostic, local logging only")
     pairs = load_pairs(args.pairs)[:args.n]
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_path = Path(f"results/pilot/{args.split}_{args.policy}_{timestamp}.jsonl")
+    # Model name in the filename: pilots for two models in the same second
+    # must not overwrite each other.
+    out_path = Path(f"results/pilot/{args.policy}_{args.split}_"
+                    f"{sanitize_model(cfg.model)}_{timestamp}.jsonl")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    outcomes, episode_results = run_episodes(
-        pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-        out_path=out_path, tracker=NullTracker(), run_id="pilot",
-        confidence_threshold=args.confidence_threshold,
-        evidence_patience=args.evidence_patience,
-        conf_patience=args.conf_patience)
+    try:
+        outcomes, episode_results = run_episodes(
+            pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
+            out_path=out_path, tracker=NullTracker(), run_id="pilot",
+            confidence_threshold=args.confidence_threshold,
+            evidence_patience=args.evidence_patience,
+            conf_patience=args.conf_patience)
+    except EpisodeErrorStreak as e:
+        raise SystemExit(f"pilot ABORTED: {e}")
     summary = aggregate(outcomes, pairs)
     engagement = engagement_summary(episode_results)
     print(json.dumps(summary["within_condition_paired_ci"]))
@@ -236,12 +305,17 @@ def _calibrate(args, cfg, client) -> int:
     pairs = load_pairs(args.pairs)[:args.n]
     table = {}
     for threshold in _parse_grid(args.threshold_grid):
-        outcomes, episode_results = run_episodes(
-            pairs, client, policy="confidence", model=cfg.model,
-            seed=args.seed, out_path=None, tracker=NullTracker(),
-            run_id="calibrate", confidence_threshold=threshold,
-            evidence_patience=args.evidence_patience,
-            conf_patience=args.conf_patience)
+        try:
+            outcomes, episode_results = run_episodes(
+                pairs, client, policy="confidence", model=cfg.model,
+                seed=args.seed, out_path=None, tracker=NullTracker(),
+                run_id="calibrate", confidence_threshold=threshold,
+                evidence_patience=args.evidence_patience,
+                conf_patience=args.conf_patience)
+        except EpisodeErrorStreak as e:
+            # Abort the whole sweep: a systemic failure would otherwise
+            # produce a table of equally broken thresholds.
+            raise SystemExit(f"calibration ABORTED at threshold {threshold:g}: {e}")
         summary = aggregate(outcomes, pairs)
         table[f"{threshold:g}"] = {
             "available": summary["by_condition"]["available"],
@@ -250,7 +324,8 @@ def _calibrate(args, cfg, client) -> int:
         }
     payload = json.dumps(table)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    cal_path = Path(f"results/pilot/calibration_{timestamp}.json")
+    cal_path = Path(f"results/pilot/calibration_{sanitize_model(cfg.model)}"
+                    f"_{timestamp}.json")
     cal_path.parent.mkdir(parents=True, exist_ok=True)
     cal_path.write_text(json.dumps(table, indent=2), encoding="utf-8")
     print(payload)
@@ -313,6 +388,18 @@ def _compare(path_a: str, path_b: str, pairs) -> dict:
 def main():
     load_dotenv()
     raise SystemExit(main_parsed(sys.argv[1:], env=dict(os.environ)))
+
+
+def _same_model(a: str, b: str) -> bool:
+    """True if two model ids name the same model.
+
+    Ignores case, separator style, and a provider path prefix: ``Qwen/Qwen3.5-9B``
+    and ``qwen3_5_9b`` are the same model. A raw ``==`` would miss that and let
+    an audit quietly run on the agents' own model family.
+    """
+    def norm(m: str) -> str:
+        return sanitize_model(m.strip().rsplit("/", 1)[-1])
+    return norm(a) == norm(b)
 
 
 def main_parsed(argv: list[str], env: dict) -> int:
@@ -385,7 +472,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # shares the agent's model shares its blindspots and biases the frozen
         # set toward what that model happens to get right.
         judge_cfg, judge_separate = judge_config_from_env(cfg)
-        same_model = judge_cfg.model == cfg.model
+        same_model = _same_model(judge_cfg.model, cfg.model)
         judge_shared = (not judge_separate) or same_model
         if judge_shared:
             if not args.allow_shared_judge:
@@ -423,21 +510,24 @@ def main_parsed(argv: list[str], env: dict) -> int:
     if not Path("src/data/pairs_fingerprint.json").exists():
         raise SystemExit("pairs_fingerprint.json missing — run --audit first (spec: no episodes before audit)")
     pairs = load_pairs(args.pairs)
+    # Verify before slicing: --n is a view of the frozen set, not a new set.
+    _verify_frozen_pairs(pairs, args.split)
     # Explicit --n slices; unset means "all pairs in --pairs" on this path.
     if args.n is not None:
         pairs = pairs[:args.n]
     print(f"running {len(pairs)} pairs")
-    out_path = Path(args.out or f"results/{args.split}_{args.policy}.jsonl")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
 
     # --- tracking setup: guard, meta, tracker (episode + full-context runs) ---
     ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed())
+    stem = ctx.artifact_stem
+    out_path = Path(args.out or f"results/{stem}.jsonl")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
 
     if args.full_context:
         # Distinct default path: the control must never clobber the episode
         # results. --out still wins when explicitly given.
         fc = run_full_context(pairs, client)
-        fc_path = Path(args.out or f"results/{args.split}_fullcontext.jsonl")
+        fc_path = Path(args.out or f"results/{stem}_fullcontext.jsonl")
         fc_path.parent.mkdir(parents=True, exist_ok=True)
         with open(fc_path, "w", encoding="utf-8") as f:
             for r in fc:
@@ -455,7 +545,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
         print(f"wrote {len(fc)} full-context results to {fc_path}")
         return 0
 
-    sp = out_path.with_name(f"summary_{args.split}_{args.policy}.json")
+    sp = out_path.with_name(f"summary_{stem}.json")
     # Artifacts known before the loop so a mid-run crash can still close the
     # wandb run; finish() skips paths that do not exist yet (summary).
     artifact_paths = [str(out_path), str(sp)]
@@ -479,6 +569,11 @@ def main_parsed(argv: list[str], env: dict) -> int:
         print(json.dumps(summary["within_condition_paired_ci"]))
         print(json.dumps(engagement))
         return 0
+    except EpisodeErrorStreak as e:
+        # A systemic failure (bad key, unloaded model) is not a 0% success
+        # result: exit non-zero and keep the partial file for diagnosis.
+        print(f"ABORTED: {e}", file=sys.stderr)
+        raise SystemExit(2)
     finally:
         # Crash mid-run: close the wandb run with whatever artifacts exist.
         if not finished:

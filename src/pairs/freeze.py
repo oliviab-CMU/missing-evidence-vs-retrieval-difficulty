@@ -36,6 +36,16 @@ def build_candidates(examples: list[MusiqueExample], seed: int = 0,
         out.append((build_pair(ex, cands[0], pair_id=f"p{i:04d}", split="dev"), cands))
     return out
 
+def pairs_digest(pairs: list[Pair]) -> str:
+    """sha256 over a pair set's JSONL, order-independent.
+
+    Matches the combined-set digest in the fingerprint so a reader can verify
+    that the file it loaded is the file the audit froze.
+    """
+    lines = sorted(to_jsonl(p) for p in pairs)
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
 def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      dev_n: int = 100, heldout_n: int = 250,
                      seed: int = 0, judge_cost: float | None = None) -> FreezeResult:
@@ -83,6 +93,8 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
         judge_cost = getattr(judge, "total_cost_usd", None)
     fingerprint = {
         "sha256": digest,
+        # Per-split digests let the runner verify whichever file it loaded.
+        "split_sha256": {"dev": pairs_digest(dev), "heldout": pairs_digest(heldout)},
         "counts": {"dev": len(dev), "heldout": len(heldout), "rejected": len(rejected)},
         "requested": {"dev": dev_n, "heldout": heldout_n},
         "undersized": obtained < requested,
