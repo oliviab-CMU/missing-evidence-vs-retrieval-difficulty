@@ -22,6 +22,8 @@ it, so the scripts here never shadow `import modal`.
 
 The container needs every provider env var the run reads (`SAIL_*` or
 `FIREWORKS_*`/`MODAL_*` for the episodes, `WANDB_API_KEY` for tracking).
+Stopping parameters (`--confidence-threshold`, `--evidence-patience`,
+`--conf-patience`) are plain CLI flags and work inside Modal unchanged.
 Add them to the Modal secret the same way you added the wandb key, or switch
 `modal/run_experiment_modal.py` to mount the values you need. The runner
 inside the container is non-interactive: either include a working
@@ -37,7 +39,10 @@ The pairs JSONL (e.g. `src/data/dev_pairs.jsonl`) and
 `src/data/pairs_fingerprint.json` must exist in the mounted repo — the image
 mounts the repo root, so committed data travels with it. If they are absent,
 run `--audit` once in-container first (it calls the judge API and spends
-credits).
+credits). If you invoke `--audit` inside Modal (via a custom entrypoint — the
+standard `run()` entrypoint does not forward it), the Modal secret must also
+carry `JUDGE_BASE_URL`, `JUDGE_API_KEY`, and `JUDGE_MODEL` in addition to the
+agent keys; without them the judge falls back to the agent model and warns.
 
 Per-model wandb projects are automatic: the project is
 `missing-evidence-vs-retrieval-difficulty/<sanitized-model-name>`, created on

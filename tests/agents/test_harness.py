@@ -43,84 +43,225 @@ def test_turn_cap_exhausts():
     r = h.run_episode(twin())
     assert r["action"] == "exhausted" and r["turns"] == 3
 
-def test_evidence_policy_forced_abstain_after_stall():
-    # Establish an unresolved relation, then stop calling tools: two consecutive
-    # tool-free turns mean the agent has stalled, so the harness forces abstention.
+def test_evidence_policy_forced_abstain_after_progress_stall():
+    # An unresolved relation, then the agent keeps *calling tools* (search) while
+    # finding no new evidence. Searching without finding does not reset the
+    # progress clock, so the harness force-abstains after 2 stalled turns.
     llm = FakeLLM([
         tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
         tool_msg("flag_unresolved", {"relation_id": 1}),
-        {"role": "assistant", "content": "thinking, no tool"},
-        {"role": "assistant", "content": "still thinking, no tool"},
+        tool_msg("search", {"query": "norway named"}),
+        tool_msg("search", {"query": "norway named after"}),
+        tool_msg("search", {"query": "still nothing"}),
     ])
     h = Harness(llm, policy="evidence", max_turns=15)
     r = h.run_episode(twin())
     assert r["action"] == "abstain"
+    # note_relation at turn 1; no progress at turns 2-3 -> abstain at turn 3.
+    assert r["turns"] == 3
     assert any("relation" in json.dumps(t) for t in r["trace"])
 
 
-def test_evidence_policy_active_searching_never_force_abstains():
-    # Regression for C1: an agent that keeps calling tools with an unresolved
-    # relation must NOT be force-abstained; it runs to the turn cap (exhausted).
+def test_evidence_policy_progressing_agent_never_force_abstains():
+    # An agent that keeps making progress (a new relation or linked passage every
+    # turn) is never force-abstained; it runs to the turn cap (exhausted).
     llm = FakeLLM([
-        tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
-        tool_msg("flag_unresolved", {"relation_id": 1}),
-    ] + [tool_msg("search", {"query": "norway named"})] * 10)
+        tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+        tool_msg("note_relation", {"relation_id": 2, "description": "r2"}),
+        tool_msg("link_passage", {"relation_id": 2, "paragraph_idx": 1}),
+    ])
     h = Harness(llm, policy="evidence", max_turns=4)
     r = h.run_episode(twin())
     assert r["action"] == "exhausted"
     assert r["turns"] == 4
 
 
-def test_confidence_policy_low_confidence_abstains():
-    llm = FakeLLM([
-        tool_msg("search", {"query": "Nissedal"}),
-        {"role": "assistant", "content": json.dumps({"confidence": 0.1, "note": "nothing useful"})},
-        {"role": "assistant", "content": json.dumps({"confidence": 0.05, "note": "still nothing"})},
-    ])
-    h = Harness(llm, policy="confidence", max_turns=15)
-    r = h.run_episode(twin())
+def test_evidence_policy_honors_evidence_patience_arg():
+    # Same stalled-search script, but a larger patience delays the forced abstain.
+    stalled = [
+        tool_msg("note_relation", {"relation_id": 1, "description": "bridge"}),
+        tool_msg("flag_unresolved", {"relation_id": 1}),
+    ] + [tool_msg("search", {"query": "nothing"})] * 3
+    r = Harness(FakeLLM(stalled), policy="evidence", max_turns=15,
+                evidence_patience=4).run_episode(twin())
     assert r["action"] == "abstain"
-
-def test_confidence_missing_key_does_not_crash():
-    llm = FakeLLM([{"role": "assistant", "content": json.dumps({"note": "thinking"})}] * 3)
-    h = Harness(llm, policy="confidence", max_turns=3)
-    r = h.run_episode(twin())
-    assert r["action"] == "exhausted" and r["turns"] == 3
-
-def test_confidence_null_does_not_crash():
-    llm = FakeLLM([{"role": "assistant", "content": json.dumps({"confidence": None})}] * 3)
-    h = Harness(llm, policy="confidence", max_turns=3)
-    r = h.run_episode(twin())
-    assert r["action"] == "exhausted" and r["turns"] == 3
+    # progress at turn 1, none after -> abstain once the 4th turn without progress ends.
+    assert r["turns"] == 5
 
 
-def test_confidence_numeric_string_is_parsed():
-    # I8: "0.85" -> 0.85 rather than a silent parse failure.
+def test_harness_policy_kwargs_are_stored():
+    llm = FakeLLM([])
+    h = Harness(llm, policy="evidence", evidence_patience=4,
+                confidence_threshold=0.5, conf_patience=3)
+    assert h.evidence_patience == 4
+    assert h.confidence_threshold == 0.5
+    assert h.conf_patience == 3
+    defaults = Harness(llm, policy="evidence")
+    assert (defaults.evidence_patience, defaults.confidence_threshold,
+            defaults.conf_patience) == (2, 0.3, 2)
+
+
+def test_confidence_abstains_after_consecutive_low_reports():
     llm = FakeLLM([
-        {"role": "assistant", "content": json.dumps({"confidence": "0.85"})},
-        {"role": "assistant", "content": json.dumps({"confidence": "0.1"})},
+        tool_msg("report_confidence", {"confidence": 0.1}),   # streak 1
+        tool_msg("report_confidence", {"confidence": 0.4}),   # breaks the streak
+        tool_msg("search", {"query": "x"}),                   # unreported: no change
+        tool_msg("report_confidence", {"confidence": 0.1}),   # streak 1
+        tool_msg("report_confidence", {"confidence": 0.05}),  # streak 2 -> abstain
     ])
     r = Harness(llm, policy="confidence").run_episode(twin())
-    assert r["action"] == "abstain" and "0.1" in r["reason"]
-    assert r["confidence_parse_failures"] == 0
+    assert r["action"] == "abstain"
+    assert "confidence" in r["reason"]
+    assert r["engagement"]["reports_made"] == 4
+    assert r["engagement"]["unreported_turns"] == 1
+    assert r["engagement"]["forced_abstain"] is True
 
 
-def test_confidence_parse_failures_are_counted_and_exposed():
+def test_confidence_high_report_breaks_streak():
+    # 0.9 resets the counter, so only the final two low reports force the stop.
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": 0.1}),  # streak 1
+        tool_msg("report_confidence", {"confidence": 0.9}),  # streak 0 (break)
+        tool_msg("report_confidence", {"confidence": 0.1}),  # streak 1
+        tool_msg("report_confidence", {"confidence": 0.1}),  # streak 2 -> abstain
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "abstain" and r["turns"] == 4
+    assert r["engagement"]["reports_made"] == 4
+    assert r["engagement"]["unreported_turns"] == 0
+
+
+def test_unreported_turns_neither_extend_nor_break_streak():
+    # Two low reports separated by unreported turns still reach patience.
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": 0.1}),
+        tool_msg("search", {"query": "x"}),
+        tool_msg("search", {"query": "y"}),
+        tool_msg("report_confidence", {"confidence": 0.1}),
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "abstain" and r["turns"] == 4
+    assert r["engagement"]["unreported_turns"] == 2
+
+
+def test_confidence_single_low_report_does_not_abstain():
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": 0.1}),
+        tool_msg("search", {"query": "x"}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "answer"
+
+
+def test_confidence_unreported_turns_counted():
+    llm = FakeLLM([
+        tool_msg("search", {"query": "x"}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["confidence_unreported_turns"] == 2
+
+
+def test_plain_text_turn_is_an_unreported_turn():
     llm = FakeLLM([
         {"role": "assistant", "content": "I am fairly confident."},
-        {"role": "assistant", "content": json.dumps({"note": "no key"})},
-        {"role": "assistant", "content": json.dumps({"confidence": True})},
-        {"role": "assistant", "content": json.dumps({"confidence": 0.1})},
+        tool_msg("answer", {"text": "north"}),
     ])
     r = Harness(llm, policy="confidence").run_episode(twin())
-    assert r["action"] == "abstain"
-    assert r["confidence_parse_failures"] == 3
+    assert r["action"] == "answer"
+    assert r["confidence_unreported_turns"] == 2
+    assert r["trace"][0]["content"] == "I am fairly confident."
 
 
-def test_parse_failure_count_is_zero_by_default():
+def test_invalid_confidence_value_is_error_result_not_a_crash():
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": True}),
+        tool_msg("report_confidence", {"confidence": 0.1}),
+        tool_msg("report_confidence", {"confidence": 0.1}),
+    ])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "abstain" and r["turns"] == 3
+    tool_msgs = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert "error" in json.loads(tool_msgs[0]["content"])
+    # The failed report counts as unreported and does not advance the streak.
+    assert r["confidence_unreported_turns"] == 1
+    assert r["engagement"]["reports_made"] == 2
+
+
+def test_confidence_kwargs_control_stopping():
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": 0.1}),
+        tool_msg("report_confidence", {"confidence": 0.1}),
+        tool_msg("search", {"query": "x"}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="confidence", conf_patience=3).run_episode(twin())
+    assert r["action"] == "answer" and r["turns"] == 4
+    # Threshold above every report forces a stop before the answer.
+    llm2 = FakeLLM([tool_msg("report_confidence", {"confidence": 0.4})] * 2)
+    r2 = Harness(llm2, policy="confidence",
+                 confidence_threshold=0.5).run_episode(twin())
+    assert r2["action"] == "abstain" and r2["turns"] == 2
+
+
+def test_reports_made_counts_reporting_turns_not_calls():
+    # Two report_confidence calls in one turn count once: engagement measures
+    # participation (turns with a report), not call volume.
+    msg = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function",
+         "function": {"name": "report_confidence",
+                      "arguments": json.dumps({"confidence": 0.9})}},
+        {"id": "c2", "type": "function",
+         "function": {"name": "report_confidence",
+                      "arguments": json.dumps({"confidence": 0.8})}},
+    ]}
+    llm = FakeLLM([msg, tool_msg("answer", {"text": "north"})])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "answer"
+    assert r["engagement"]["reports_made"] == 1
+    assert r["engagement"]["unreported_turns"] == 1
+
+
+def test_report_confidence_unknown_in_non_confidence_policy():
+    # A model calling report_confidence outside the confidence policy gets an
+    # error tool result (unknown tool), not a successful confidence echo.
+    llm = FakeLLM([
+        tool_msg("report_confidence", {"confidence": 0.9}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="standard").run_episode(twin())
+    assert r["action"] == "answer"
+    tool_msgs = [m for m in llm.calls[-1]["messages"] if m.get("role") == "tool"]
+    assert "Unknown tool" in json.loads(tool_msgs[0]["content"])["error"]
+
+
+def test_confidence_forced_abstain_reason_wording():
+    llm = FakeLLM([tool_msg("report_confidence", {"confidence": 0.1})] * 2)
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["reason"] == "confidence below threshold for 2 consecutive reports"
+
+
+def test_standard_policy_has_no_engagement_and_zero_unreported():
     llm = FakeLLM([tool_msg("answer", {"text": "north"})])
     r = Harness(llm, policy="standard").run_episode(twin())
-    assert r["confidence_parse_failures"] == 0
+    assert r["engagement"] is None
+    assert r["confidence_unreported_turns"] == 0
+
+
+def test_evidence_engagement_fields():
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "bridge fact"}),
+        tool_msg("search", {"query": "bridge"}),
+        tool_msg("search", {"query": "bridge again"}),
+        tool_msg("search", {"query": "still nothing"}),
+    ])
+    r = Harness(llm, policy="evidence").run_episode(twin())
+    assert r["engagement"]["relations_noted"] == 1
+    assert r["engagement"]["links_made"] == 0
+    assert r["engagement"]["forced_abstain"] is True
+    assert r["engagement"]["progress_stall_turn"] == 3
 
 
 def _raw_tool_msg(name, raw_arguments, call_id="c"):

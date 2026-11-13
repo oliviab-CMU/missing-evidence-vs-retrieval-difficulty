@@ -5,7 +5,7 @@ import pytest
 from src.pairs.schema import Twin, Paragraph, DecompositionStep, Pair
 
 
-def _pair():
+def _pair(pair_id="p1"):
     paras = [Paragraph(idx=0, title="A", text="a", is_supporting=True),
              Paragraph(idx=1, title="B", text="b", is_supporting=True)]
     decomp = [DecompositionStep(id=1, question="q1", answer="x", paragraph_support_idx=0),
@@ -16,7 +16,7 @@ def _pair():
     miss = Twin(condition="missing", question="q", answer="y",
                answer_aliases=[], paragraphs=paras, removed_paragraph_idx=1,
                distractor=None, decomposition=decomp)
-    return Pair(pair_id="p1", musique_id="m1", available=avail, missing=miss,
+    return Pair(pair_id=pair_id, musique_id="m1", available=avail, missing=miss,
                 split="dev", status="frozen")
 
 
@@ -34,7 +34,8 @@ class _FakeHarness:
             raise RuntimeError("mid-run crash")
         _FakeHarness.calls.append(dict(self.kw, episode_id=self.episode_id))
         return {"action": "answer", "answer": "y", "reason": None,
-                "turns": 1, "trace": [], "confidence_parse_failures": 0,
+                "turns": 1, "trace": [], "confidence_unreported_turns": 0,
+                "engagement": None,
                 "episode_id": self.episode_id,
                 "model": self.kw.get("model"), "seed": self.kw.get("seed"),
                 "search_steps": 0}
@@ -249,17 +250,63 @@ def test_default_run_name_has_no_seed_tag(monkeypatch, tmp_path):
     def _ctx(seed):
         args = type("A", (), {"seed": seed, "interactive": False,
                               "policy": "evidence", "split": "dev",
-                              "model_config": "X"})()
+                              "model_config": "X",
+                              "confidence_threshold": 0.3,
+                              "evidence_patience": 2,
+                              "conf_patience": 2})()
         cfg = type("C", (), {"model": "m", "price_in": None,
                              "price_out": None})()
         return rx.resolve_tracking(args, cfg, fingerprint_seed=None)[0]
 
     default_ctx = _ctx(0)
     assert "seed0" not in default_ctx.run_name
+    # Stopping knobs at their defaults must not tag a default run either.
+    for tag in ("thresh", "evpatience", "confpat"):
+        assert tag not in default_ctx.run_name
     assert default_ctx.run_name.startswith("evidence_dev_")
 
     seeded_ctx = _ctx(42)
     assert "seed42" in seeded_ctx.run_name
+
+
+def test_non_default_stopping_args_reach_harness_and_name(monkeypatch, tmp_path):
+    # --evidence-patience / --confidence-threshold must reach the Harness
+    # constructor and appear as variant tags in the run name.
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out), "--evidence-patience", "3",
+               "--conf-patience", "3", "--confidence-threshold", "0.5"])
+    assert rc == 0
+    kw = _FakeHarness.calls[0]
+    assert kw["evidence_patience"] == 3
+    assert kw["conf_patience"] == 3
+    assert kw["confidence_threshold"] == 0.5
+    meta = json.loads(next((tmp_path / "runs").rglob("meta.json")).read_text())
+    assert "evpatience3" in meta["run_name"]
+    assert "confpat3" in meta["run_name"]
+    assert "thresh0.5" in meta["run_name"]
+
+
+def test_default_stopping_args_reach_harness_unchanged(monkeypatch, tmp_path):
+    # The main episode path must see the documented defaults: 0.3/2/2.
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out)])
+    assert rc == 0
+    kw = _FakeHarness.calls[0]
+    assert kw["evidence_patience"] == 2
+    assert kw["conf_patience"] == 2
+    assert kw["confidence_threshold"] == 0.3
 
 
 def test_build_run_context_seed_tag_via_runner_defaults(monkeypatch):
@@ -269,7 +316,8 @@ def test_build_run_context_seed_tag_via_runner_defaults(monkeypatch):
     monkeypatch.delenv("WANDB_MODE", raising=False)
     common = dict(model="m", provider="X", policy="evidence", split="dev",
                   timestamp="20261109-153012")
-    defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+    defaults = {"max_turns": 15, "confidence_threshold": 0.3,
+                "evidence_patience": 2, "conf_patience": 2,
                 "seed": 0, "cost_known": False}
     base = dict(defaults, max_turns=15, seed=0, cost_known=False)
     assert build_run_context(
@@ -310,3 +358,368 @@ def test_normal_run_finishes_exactly_once(monkeypatch, tmp_path):
                "--no-interactive", "--model-config", "X", "--out", str(out)])
     assert rc == 0
     assert len(spy.finished) == 1
+
+
+def _write_compare_fixture(tmp_path):
+    """Pairs + two results JSONL files (episode-loop line shape).
+
+    Policy A abstains on every missing twin; policy B answers "y" (a failure
+    on missing). Both answer correctly on the available twin.
+    """
+    from src.pairs.schema import to_jsonl
+    pairs = [_pair(f"p{i}") for i in range(1, 4)]
+    pairs_path = tmp_path / "pairs.jsonl"
+    pairs_path.write_text("\n".join(to_jsonl(p) for p in pairs) + "\n",
+                          encoding="utf-8")
+
+    def rec(pid, cond, action, answer=None):
+        return json.dumps({"pair_id": pid, "condition": cond, "policy": "x",
+                           "result": {"action": action, "answer": answer,
+                                      "reason": None, "turns": 2, "trace": []},
+                           "model": "m", "seed": 0, "run_id": "r",
+                           "episode_id": f"{pid}_{cond}",
+                           "total_cost_usd": 0.0})
+
+    a_lines, b_lines = [], []
+    for p in pairs:
+        a_lines.append(rec(p.pair_id, "available", "answer", "y"))
+        a_lines.append(rec(p.pair_id, "missing", "abstain"))
+        b_lines.append(rec(p.pair_id, "available", "answer", "y"))
+        b_lines.append(rec(p.pair_id, "missing", "answer", "y"))
+    a_path = tmp_path / "a.jsonl"
+    b_path = tmp_path / "b.jsonl"
+    a_path.write_text("\n".join(a_lines) + "\n", encoding="utf-8")
+    b_path.write_text("\n".join(b_lines) + "\n", encoding="utf-8")
+    return pairs_path, a_path, b_path
+
+
+def test_compare_prints_cross_policy_table_without_fingerprint(
+        monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)  # no src/data/pairs_fingerprint.json anywhere
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("ALLOW_UNTRACKED", raising=False)
+    # The compare path must never touch the tracker.
+    monkeypatch.setattr(rx, "make_tracker",
+                        lambda ctx: (_ for _ in ()).throw(
+                            AssertionError("tracker constructed")))
+    monkeypatch.setattr(rx, "resolve_tracking",
+                        lambda *a, **kw: (_ for _ in ()).throw(
+                            AssertionError("resolve_tracking called")))
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    rc = rx.main_parsed(["--compare",
+                         "--compare-a", str(a_path),
+                         "--compare-b", str(b_path),
+                         "--pairs", str(pairs_path),
+                         "--no-interactive", "--model-config", "X"],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k",
+                             "X_MODEL": "m"})
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    rows = {r["condition"]: r for r in payload["cross_policy"]}
+    assert set(rows) == {"available", "missing"}
+    assert rows["missing"]["n_pairs"] == 3
+    assert rows["missing"]["mean_diff"] == 1.0
+    assert rows["missing"]["lo"] > 0
+    assert rows["available"]["mean_diff"] == 0.0
+
+
+def test_compare_requires_both_paths(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare", "--compare-a", "a.jsonl"],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "compare-a" in str(exc.value)
+
+
+def test_compare_missing_file_raises_systemexit(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, _ = _write_compare_fixture(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(tmp_path / "nope.jsonl"),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "not found" in str(exc.value)
+
+
+def test_compare_empty_file_raises_systemexit(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    b_path.write_text("", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(b_path),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "empty" in str(exc.value)
+
+
+def test_compare_unknown_pair_id_raises_systemexit(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    b_path.write_text(b_path.read_text().replace('"p1"', '"zzz"'),
+                      encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(b_path),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    assert "zzz" in str(exc.value)
+
+
+def test_compare_rejects_unknown_condition(monkeypatch, tmp_path):
+    # A typo'd condition must fail loudly, not silently yield n_pairs: 0.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    b_path.write_text(json.dumps({
+        "pair_id": "p1", "condition": "availabe", "policy": "x",
+        "result": {"action": "answer", "answer": "y", "reason": None,
+                   "turns": 1, "trace": []},
+        "model": "m", "seed": 0, "run_id": "r", "episode_id": "p1_availabe",
+        "total_cost_usd": 0.0}) + "\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(b_path),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    msg = str(exc.value)
+    assert "availabe" in msg
+    assert str(b_path) in msg
+    assert "line 1" in msg
+    assert "condition" in msg
+
+
+class _AuditStop(Exception):
+    pass
+
+
+class _RecordingClient:
+    """Stand-in LLMClient that records each construction (agent vs judge)."""
+    instances = []
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.total_tokens = 0
+        self.total_tokens_in = 0
+        self.total_tokens_out = 0
+        self.total_cost_usd = 0.0
+        _RecordingClient.instances.append(self)
+
+
+def _patch_audit_seams(monkeypatch):
+    """Stub the audit pipeline so --audit reaches only the judge wiring."""
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "LLMClient", _RecordingClient)
+    monkeypatch.setattr(rx, "load_examples", lambda: [])
+    monkeypatch.setattr(rx, "filter_2hop", lambda examples: [])
+    monkeypatch.setattr(rx, "build_candidates", lambda *a, **kw: [])
+    captured = {}
+    _RecordingClient.instances = []
+
+    def fake_audit(cands, judge, **kw):
+        captured["judge_client"] = judge.client
+        raise _AuditStop
+    monkeypatch.setattr(rx, "audit_and_freeze", fake_audit)
+    return captured
+
+
+def test_audit_uses_separate_judge_client(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    captured = _patch_audit_seams(monkeypatch)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    agent_client, judge_client = _RecordingClient.instances
+    assert agent_client.cfg.model == "m"
+    assert judge_client.cfg.model == "judge-m"
+    assert judge_client.cfg.base_url == "https://j/v1"
+    assert captured["judge_client"] is judge_client
+    assert judge_client is not agent_client  # separate client, separate ledger
+
+
+class _EngagedHarness(_FakeHarness):
+    """_FakeHarness plus a policy-appropriate engagement payload."""
+    thresholds = []
+    def __init__(self, client, policy, **kw):
+        _FakeHarness.__init__(self, client, policy, **kw)
+        self.policy = policy
+        _EngagedHarness.thresholds.append(kw.get("confidence_threshold"))
+    def run_episode(self, twin):
+        result = _FakeHarness.run_episode(self, twin)
+        result["engagement"] = (
+            {"relations_noted": 1, "links_made": 2, "forced_abstain": False,
+             "progress_stall_turn": None}
+            if self.policy == "evidence" else
+            {"reports_made": 2, "unreported_turns": 1, "forced_abstain": True})
+        return result
+
+
+def _patch_pilot_seams(monkeypatch, pairs):
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "load_pairs", lambda p: pairs)
+    monkeypatch.setattr(rx, "Harness", _EngagedHarness)
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+
+
+def _assert_no_tracking(monkeypatch):
+    """Pilot/calibrate are explicitly allowed untracked: no guard, no tracker."""
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "resolve_tracking",
+                        lambda *a, **kw: (_ for _ in ()).throw(
+                            AssertionError("resolve_tracking called")))
+    monkeypatch.setattr(rx, "make_tracker",
+                        lambda ctx: (_ for _ in ()).throw(
+                            AssertionError("tracker constructed")))
+
+
+_ENV = {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"}
+
+
+def test_pilot_writes_subset_to_results_pilot_without_guard(
+        monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    import os
+    monkeypatch.chdir(tmp_path)  # no pairs_fingerprint.json anywhere
+    monkeypatch.setenv("ALLOW_UNTRACKED", "0")  # pilot sets it itself
+    _patch_pilot_seams(monkeypatch, [_pair("p1"), _pair("p2"), _pair("p3")])
+    _assert_no_tracking(monkeypatch)
+    _EngagedHarness.thresholds = []
+    rc = rx.main_parsed(["--pilot", "--n", "1", "--split", "dev",
+                         "--policy", "evidence", "--model-config", "X",
+                         "--no-interactive"], env=_ENV)
+    assert rc == 0
+    files = list((tmp_path / "results" / "pilot").glob("dev_evidence_*.jsonl"))
+    assert len(files) == 1
+    lines = [json.loads(line) for line in
+             files[0].read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == 2  # one pair, both twins
+    assert {line["pair_id"] for line in lines} == {"p1"}
+    # No meta.json / tracker side effects anywhere.
+    assert not list(tmp_path.rglob("meta.json"))
+    # Guard bypassed internally, notice printed.
+    assert os.environ["ALLOW_UNTRACKED"] == "1"
+    out = capsys.readouterr().out
+    assert "pilot run: credit-light diagnostic, local logging only" in out
+    # Aggregate + engagement summary printed last.
+    payload = json.loads(out.strip().splitlines()[-1])
+    assert payload["n"] == 2
+    assert payload["mean_relations_noted"] == 1.0
+    assert payload["mean_reports_made"] is None
+
+
+def test_pilot_defaults_n_to_20(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "0")
+    pairs = [_pair(f"p{i}") for i in range(25)]
+    _patch_pilot_seams(monkeypatch, pairs)
+    _assert_no_tracking(monkeypatch)
+    _EngagedHarness.thresholds = []
+    rc = rx.main_parsed(["--pilot", "--split", "dev", "--policy", "evidence",
+                         "--model-config", "X", "--no-interactive"], env=_ENV)
+    assert rc == 0
+    results = list((tmp_path / "results" / "pilot").glob("dev_evidence_*.jsonl"))
+    assert len(results[0].read_text().splitlines()) == 40  # first 20 pairs x 2
+
+
+def test_calibrate_sweeps_grid_and_writes_table(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)  # no pairs_fingerprint.json anywhere
+    _patch_pilot_seams(monkeypatch, [_pair("p1"), _pair("p2")])
+    _assert_no_tracking(monkeypatch)
+    _EngagedHarness.thresholds = []
+    rc = rx.main_parsed(["--calibrate", "--policy", "confidence", "--n", "1",
+                         "--threshold-grid", "0.3,0.5", "--split", "dev",
+                         "--model-config", "X", "--no-interactive"], env=_ENV)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert set(payload) == {"0.3", "0.5"}
+    for row in payload.values():
+        assert row["available"]["success_rate"] == 1.0
+        assert row["missing"]["success_rate"] == 0.0
+        assert row["engagement"]["mean_reports_made"] == 2.0
+    # Each threshold reached Harness(... confidence_threshold=v).
+    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.3, 0.5]
+    cal = list((tmp_path / "results" / "pilot").glob("calibration_*.json"))
+    assert len(cal) == 1
+    assert set(json.loads(cal[0].read_text())) == {"0.3", "0.5"}
+
+
+def test_calibrate_ignores_confidence_threshold_override(
+        monkeypatch, tmp_path, capsys):
+    # --calibrate owns confidence_threshold: the grid must win over the flag.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _patch_pilot_seams(monkeypatch, [_pair("p1")])
+    _assert_no_tracking(monkeypatch)
+    _EngagedHarness.thresholds = []
+    rc = rx.main_parsed(["--calibrate", "--policy", "confidence", "--n", "1",
+                         "--threshold-grid", "0.4,0.6",
+                         "--confidence-threshold", "0.9",
+                         "--split", "dev", "--model-config", "X",
+                         "--no-interactive"], env=_ENV)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert set(payload) == {"0.4", "0.6"}
+    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.4, 0.6]
+
+
+def test_calibrate_requires_confidence_policy(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    # No provider env: the policy check must fire before LLMConfig.from_env.
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--calibrate", "--policy", "evidence",
+                        "--model-config", "X"], env={})
+    assert "--calibrate requires --policy confidence" in str(exc.value)
+
+
+def test_main_summary_json_includes_policy_engagement(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    _patch_pilot_seams(monkeypatch, [_pair()])
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text(
+        "{}", encoding="utf-8")
+    out = tmp_path / "out.jsonl"
+    rc = rx.main_parsed(["--split", "dev", "--pairs", "p.jsonl",
+                         "--no-interactive", "--model-config", "X",
+                         "--out", str(out)], env=_ENV)
+    assert rc == 0
+    summary = json.loads((tmp_path / "summary_dev_evidence.json").read_text())
+    assert summary["policy_engagement"]["mean_relations_noted"] == 1.0
+    assert summary["policy_engagement"]["mean_reports_made"] is None
+
+
+def test_audit_warns_when_judge_env_unset(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k in ("JUDGE_BASE_URL", "JUDGE_API_KEY", "JUDGE_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("X_BASE_URL", "u")
+    monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    captured = _patch_audit_seams(monkeypatch)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert captured["judge_client"].cfg.model == "m"
+    out = capsys.readouterr()
+    msg = out.out + out.err
+    assert msg.count("JUDGE_* unset") == 1
+    assert "blindspots" in msg

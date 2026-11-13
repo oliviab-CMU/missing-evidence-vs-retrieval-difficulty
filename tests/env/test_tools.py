@@ -20,6 +20,38 @@ def test_search_read_answer_abstain():
         reg.call("abstain", {"reason": "cannot find bridge fact"})
 
 
+def test_report_confidence_tool_only_in_confidence_mode():
+    plain = ToolRegistry(Pool(twin()), record=None)
+    names = {d["function"]["name"] for d in plain.definitions()}
+    assert "report_confidence" not in names
+    conf = ToolRegistry(Pool(twin()), record=None, confidence_mode=True)
+    names = {d["function"]["name"] for d in conf.definitions()}
+    assert "report_confidence" in names
+
+
+def test_report_confidence_call_echoes_value_and_is_not_terminal():
+    reg = ToolRegistry(Pool(twin()), record=None, confidence_mode=True)
+    assert reg.call("report_confidence", {"confidence": 0.7}) == {"confidence": 0.7}
+    assert reg.call("report_confidence", {"confidence": "0.25"}) == {"confidence": 0.25}
+
+
+def test_report_confidence_rejected_without_confidence_mode():
+    # The name must not be callable on a plain registry: the branch is gated so
+    # an unknown-tool error is raised rather than echoing the value.
+    reg = ToolRegistry(Pool(twin()), record=None)
+    with pytest.raises(ValueError, match="Unknown tool: report_confidence"):
+        reg.call("report_confidence", {"confidence": 0.9})
+
+
+def test_report_confidence_rejects_bad_args():
+    reg = ToolRegistry(Pool(twin()), record=None, confidence_mode=True)
+    for bad in ({"confidence": True}, {"confidence": None},
+                {"confidence": "high"}, {}, {"confidence": float("nan")},
+                {"confidence": float("inf")}, {"confidence": "-inf"}):
+        with pytest.raises(ToolArgError):
+            reg.call("report_confidence", bad)
+
+
 def test_evidence_actions_only_when_record_present():
     with_rec = ToolRegistry(Pool(twin()), record=EvidenceRecord())
     names = {d["function"]["name"] for d in with_rec.definitions()}

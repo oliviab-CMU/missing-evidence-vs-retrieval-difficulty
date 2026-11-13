@@ -47,6 +47,31 @@ class LLMConfig:
                          price_out=_env_price(prefix, "PRICE_OUT"))
 
 
+def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
+    """Judge config from JUDGE_* env vars, falling back to the agent's config.
+
+    Returns `(config, judge_is_separate)`. A separate judge model must be
+    configured as a complete set; a partial set falls back rather than
+    mixing agent and judge settings into one config. Prices are optional
+    (`JUDGE_PRICE_IN`/`JUDGE_PRICE_OUT`, $/1M tokens) and never inherited
+    from the agent, since the judge is a different model and may have a
+    different price sheet.
+
+    Reads the real environment only: `load_dotenv` already ran in `main()`.
+    """
+    names = ("BASE_URL", "API_KEY", "MODEL")
+    values = {n: os.environ.get(f"JUDGE_{n}") for n in names}
+    if not all(values.values()):
+        return agent_cfg, False
+    return LLMConfig(
+        base_url=values["BASE_URL"],
+        api_key=values["API_KEY"],
+        model=values["MODEL"],
+        price_in=_env_price("JUDGE", "PRICE_IN"),
+        price_out=_env_price("JUDGE", "PRICE_OUT"),
+    ), True
+
+
 class LLMError(Exception):
     pass
 

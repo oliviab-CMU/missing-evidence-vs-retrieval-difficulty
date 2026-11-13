@@ -1,6 +1,6 @@
 """CLI entry points: audit/freeze pipeline, episode runs, full-context control."""
 from __future__ import annotations
-import argparse, json, os, sys
+import argparse, contextlib, json, os, sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -8,15 +8,16 @@ from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets
 from src.pairs.audit import JudgeClient
-from src.agents.llm import LLMConfig, LLMClient
+from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
-from src.eval.report import aggregate
+from src.eval.report import aggregate, engagement_summary
+from src.eval.cross_policy import cross_policy_ci, outcome_from_record
 from src.eval.full_context import run_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, confirm_untracked,
                                       write_meta, UntrackedRunError)
-from src.tracking.wandb_tracker import make_tracker
+from src.tracking.wandb_tracker import make_tracker, NullTracker
 
 def load_pairs(path: str):
     lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
@@ -25,9 +26,13 @@ def load_pairs(path: str):
 class LLMJudge(JudgeClient):
     def __init__(self, client: LLMClient):
         self.client = client
+    @property
+    def total_cost_usd(self):
+        """Audit cost ledger lives on the wrapped client; expose it to callers."""
+        return self.client.total_cost_usd
     def complete(self, system: str, user: str) -> str:
-        # Route through LLMClient.chat so judge calls get retries + token accounting
-        # against the same budget as episodes.
+        # Route through LLMClient.chat so judge calls get retries + token
+        # accounting on the judge's own client (separate from episode budget).
         msg = self.client.chat(
             [{"role": "system", "content": system},
              {"role": "user", "content": user}],
@@ -55,14 +60,19 @@ def resolve_tracking(args, cfg, fingerprint_seed):
     """
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     cost_known = cfg.price_in is not None and cfg.price_out is not None
-    defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+    defaults = {"max_turns": 15, "confidence_threshold": 0.3,
+                "evidence_patience": 2, "conf_patience": 2,
                 # seed defaults to 0; without this every default run would be
                 # tagged seed0. Only non-zero seeds are variants.
                 "seed": 0,
                 # cost_known is derived, not tunable; mirroring it in defaults
                 # keeps it out of the variant tags in the run name.
                 "cost_known": cost_known}
-    params = {"max_turns": 15, "seed": args.seed, "cost_known": cost_known}
+    params = {"max_turns": 15,
+              "confidence_threshold": args.confidence_threshold,
+              "evidence_patience": args.evidence_patience,
+              "conf_patience": args.conf_patience,
+              "seed": args.seed, "cost_known": cost_known}
     interactive = args.interactive  # None => build_run_context resolves via TTY
     try:
         ctx = build_run_context(
@@ -100,6 +110,166 @@ def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | No
         return None
 
 
+def run_episodes(pairs, client, policy: str, model: str, seed: int,
+                 out_path: Path | None, tracker, run_id: str,
+                 confidence_threshold: float = 0.3,
+                 evidence_patience: int = 2, conf_patience: int = 2):
+    """Run every twin of every pair, write the results JSONL, log each episode.
+
+    Shared by the main episode path and --pilot (which passes a NullTracker).
+    ``out_path=None`` skips writing (--calibrate only needs the aggregates).
+    Returns ``(outcomes, episode_results)`` where ``episode_results`` are the
+    raw per-episode result dicts (engagement telemetry lives there).
+    """
+    outcomes = []
+    episode_results = []
+    episode_idx = 0
+    # --calibrate passes out_path=None: it only needs the aggregates.
+    handle = (open(out_path, "w", encoding="utf-8") if out_path is not None
+              else contextlib.nullcontext())
+    with handle as f:
+        for pair in pairs:
+            harness = Harness(client, policy=policy, model=model, seed=seed,
+                              confidence_threshold=confidence_threshold,
+                              evidence_patience=evidence_patience,
+                              conf_patience=conf_patience)
+            for condition in ("available", "missing"):
+                twin = pair.available if condition == "available" else pair.missing
+                episode_id = f"{pair.pair_id}_{condition}"
+                harness.episode_id = episode_id
+                result = harness.run_episode(twin)
+                episode_results.append(result)
+                if f is not None:
+                    f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
+                                        "policy": policy, "result": result,
+                                        "model": model, "seed": seed,
+                                        "run_id": run_id, "episode_id": episode_id,
+                                        "total_cost_usd": client.total_cost_usd},
+                                       default=str) + "\n")
+                outcomes.append(classify_episode(pair, condition, result))
+                episode_idx += 1
+                tracker.log_episode(episode_idx, _episode_counts(outcomes))
+    return outcomes, episode_results
+
+
+def _pilot(args, cfg, client) -> int:
+    """Credit-light diagnostic: small subset, local logging, no tracking.
+
+    Deliberately skips the untracked-run guard (resolve_tracking, meta, wandb):
+    a pilot is explicitly allowed to be untracked, and it must run before the
+    audit freeze. Output is ``results/pilot/<split>_<policy>_<timestamp>.jsonl``.
+    """
+    os.environ["ALLOW_UNTRACKED"] = "1"
+    print("pilot run: credit-light diagnostic, local logging only")
+    pairs = load_pairs(args.pairs)[:args.n]
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_path = Path(f"results/pilot/{args.split}_{args.policy}_{timestamp}.jsonl")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    outcomes, episode_results = run_episodes(
+        pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
+        out_path=out_path, tracker=NullTracker(), run_id="pilot",
+        confidence_threshold=args.confidence_threshold,
+        evidence_patience=args.evidence_patience,
+        conf_patience=args.conf_patience)
+    summary = aggregate(outcomes, pairs)
+    engagement = engagement_summary(episode_results)
+    print(json.dumps(summary["within_condition_paired_ci"]))
+    print(json.dumps(engagement))
+    return 0
+
+
+def _parse_grid(raw: str) -> list[float]:
+    try:
+        values = [float(v) for v in raw.split(",") if v.strip()]
+    except ValueError:
+        raise SystemExit(f"--threshold-grid must be comma-separated floats: {raw!r}")
+    if not values:
+        raise SystemExit("--threshold-grid must contain at least one value")
+    return values
+
+
+def _calibrate(args, cfg, client) -> int:
+    """Sweep confidence_threshold; print + persist per-threshold diagnostics.
+
+    No wandb, no guard, and before the fingerprint gate: this is a dev
+    diagnostic whose whole point is to pick the threshold before a real run.
+    """
+    if args.policy != "confidence":
+        raise SystemExit("--calibrate requires --policy confidence")
+    pairs = load_pairs(args.pairs)[:args.n]
+    table = {}
+    for threshold in _parse_grid(args.threshold_grid):
+        outcomes, episode_results = run_episodes(
+            pairs, client, policy="confidence", model=cfg.model,
+            seed=args.seed, out_path=None, tracker=NullTracker(),
+            run_id="calibrate", confidence_threshold=threshold,
+            evidence_patience=args.evidence_patience,
+            conf_patience=args.conf_patience)
+        summary = aggregate(outcomes, pairs)
+        table[f"{threshold:g}"] = {
+            "available": summary["by_condition"]["available"],
+            "missing": summary["by_condition"]["missing"],
+            "engagement": engagement_summary(episode_results),
+        }
+    payload = json.dumps(table)
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    cal_path = Path(f"results/pilot/calibration_{timestamp}.json")
+    cal_path.parent.mkdir(parents=True, exist_ok=True)
+    cal_path.write_text(json.dumps(table, indent=2), encoding="utf-8")
+    print(payload)
+    return 0
+
+
+def _read_results(path: str) -> list[dict]:
+    """Read an episode-loop results JSONL file; SystemExit if absent/empty.
+
+    Each record's ``condition`` is validated here: a typo would otherwise be
+    silently filtered out by the per-condition cross-policy pairing, yielding
+    an ``n_pairs: 0`` row instead of an error.
+    """
+    p = Path(path)
+    if not p.is_file():
+        raise SystemExit(f"compare results file not found: {path}")
+    records = []
+    for lineno, line in enumerate(
+            p.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        condition = rec.get("condition")
+        if condition not in ("available", "missing"):
+            raise SystemExit(
+                f"compare results file {path} line {lineno}: invalid "
+                f"condition {condition!r} (expected 'available' or 'missing')")
+        records.append(rec)
+    if not records:
+        raise SystemExit(f"compare results file is empty: {path}")
+    return records
+
+
+def _compare(path_a: str, path_b: str, pairs) -> dict:
+    """Cross-policy paired CI per condition over two results files.
+
+    Runs offline: no tracker, no model client, no network.
+    """
+    by_id = {p.pair_id: p for p in pairs}
+    outs = {}
+    for path in (path_a, path_b):
+        classified = []
+        for rec in _read_results(path):
+            pair = by_id.get(rec["pair_id"])
+            if pair is None:
+                raise SystemExit(
+                    f"pair_id {rec['pair_id']!r} in {path} is not in the pairs "
+                    f"file — pass the matching --pairs")
+            classified.append(outcome_from_record(pair, rec["condition"],
+                                                  rec["result"]))
+        outs[path] = classified
+    a_out, b_out = outs[path_a], outs[path_b]
+    return {"cross_policy": [cross_policy_ci(a_out, b_out, cond)
+                             for cond in ("available", "missing")]}
+
+
 def main():
     load_dotenv()
     raise SystemExit(main_parsed(sys.argv[1:], env=dict(os.environ)))
@@ -112,7 +282,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
         os.environ.setdefault(k, v)
     ap = argparse.ArgumentParser()
     ap.add_argument("--audit", action="store_true")
-    ap.add_argument("--n", type=int, default=1400)
+    # None sentinel: --pilot/--calibrate default --n to 20, everything else 1400.
+    ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pairs", type=str, default="src/data/dev_pairs.jsonl")
     ap.add_argument("--policy", type=str, default="evidence",
@@ -121,22 +292,62 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--split", type=str, default="dev")
     ap.add_argument("--full-context", action="store_true")
     ap.add_argument("--out", type=str, default=None)
+    ap.add_argument("--compare", action="store_true")
+    ap.add_argument("--compare-a", type=str, default=None)
+    ap.add_argument("--compare-b", type=str, default=None)
+    ap.add_argument("--pilot", action="store_true")
+    ap.add_argument("--calibrate", action="store_true")
+    ap.add_argument("--threshold-grid", type=str, default="0.2,0.3,0.4,0.5")
+    # Harness stopping knobs. --calibrate ignores --confidence-threshold: its
+    # grid owns that value (the flag only applies to pilot/main runs).
+    ap.add_argument("--confidence-threshold", type=float, default=0.3)
+    ap.add_argument("--evidence-patience", type=int, default=2)
+    ap.add_argument("--conf-patience", type=int, default=2)
     ap.add_argument("--allow-untracked", action="store_true")
     ap.add_argument("--interactive", dest="interactive",
                     action="store_true", default=None)
     ap.add_argument("--no-interactive", dest="interactive",
                     action="store_false")
     args = ap.parse_args(argv)
+    if args.n is None:
+        args.n = 20 if (args.pilot or args.calibrate) else 1400
     if args.allow_untracked:
         os.environ["ALLOW_UNTRACKED"] = "1"
+    # Checked before the client is built so the intended message wins even in
+    # an environment with no provider credentials configured.
+    if args.calibrate and args.policy != "confidence":
+        raise SystemExit("--calibrate requires --policy confidence")
+
+    if args.compare:
+        # Offline analysis path: no model client, no tracker, and deliberately
+        # before the audit-fingerprint gate (comparing existing results must
+        # never require re-running the audit or wandb).
+        if not args.compare_a or not args.compare_b:
+            raise SystemExit("--compare requires both --compare-a and --compare-b")
+        print(json.dumps(_compare(args.compare_a, args.compare_b,
+                                  load_pairs(args.pairs))))
+        return 0
 
     cfg = LLMConfig.from_env(args.model_config)
     client = LLMClient(cfg)
 
     if args.audit:
+        # Gate verdicts must not come from the model under test: a judge that
+        # shares the agent's model shares its blindspots and biases the frozen
+        # set toward what that model happens to get right.
+        judge_cfg, judge_separate = judge_config_from_env(cfg)
+        if not judge_separate:
+            print("WARNING: audit uses the same model as the agent "
+                  "(JUDGE_* unset or incomplete) — gate verdicts share the "
+                  "agent's blindspots", file=sys.stderr)
+        judge_client = LLMClient(judge_cfg)
+        judge = LLMJudge(judge_client)
         examples = filter_2hop(load_examples())
         cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
-        result = audit_and_freeze(cands, LLMJudge(client), dev_n=100,
+        # No judge_cost snapshot here: the judge spends during the audit, so
+        # audit_and_freeze reads the ledger after the gates have run (LLMJudge
+        # exposes the wrapped client's total_cost_usd for that read).
+        result = audit_and_freeze(cands, judge, dev_n=100,
                                   heldout_n=250, seed=args.seed)
         write_sets(result, "src/data")
         # Persist rejected pairs so gate failures are reported, not silently dropped.
@@ -144,6 +355,13 @@ def main_parsed(argv: list[str], env: dict) -> int:
             json.dumps(result.rejected, indent=2), encoding="utf-8")
         print(json.dumps(result.fingerprint))
         return 0
+
+    # Dev diagnostics: before the fingerprint gate (they must run before the
+    # audit freeze) and before any tracking setup (explicitly untracked).
+    if args.pilot:
+        return _pilot(args, cfg, client)
+    if args.calibrate:
+        return _calibrate(args, cfg, client)
 
     if not Path("src/data/pairs_fingerprint.json").exists():
         raise SystemExit("pairs_fingerprint.json missing — run --audit first (spec: no episodes before audit)")
@@ -162,40 +380,29 @@ def main_parsed(argv: list[str], env: dict) -> int:
     # --- tracking setup: guard, meta, tracker (episode runs only) ---
     ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed())
 
-    outcomes = []
-    episode_idx = 0
     sp = out_path.with_name(f"summary_{args.split}_{args.policy}.json")
     # Artifacts known before the loop so a mid-run crash can still close the
     # wandb run; finish() skips paths that do not exist yet (summary).
     artifact_paths = [str(out_path), str(sp)]
     finished = False
     try:
-        with open(out_path, "w", encoding="utf-8") as f:
-            for pair in pairs:
-                harness = Harness(client, policy=args.policy, model=cfg.model,
-                                  seed=args.seed)
-                for condition in ("available", "missing"):
-                    twin = pair.available if condition == "available" else pair.missing
-                    episode_id = f"{pair.pair_id}_{condition}"
-                    harness.episode_id = episode_id
-                    result = harness.run_episode(twin)
-                    f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
-                                        "policy": args.policy, "result": result,
-                                        "model": cfg.model, "seed": args.seed,
-                                        "run_id": ctx.run_id, "episode_id": episode_id,
-                                        "total_cost_usd": client.total_cost_usd},
-                                       default=str) + "\n")
-                    outcomes.append(classify_episode(pair, condition, result))
-                    episode_idx += 1
-                    tracker.log_episode(episode_idx, _episode_counts(outcomes))
+        outcomes, episode_results = run_episodes(
+            pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
+            out_path=out_path, tracker=tracker, run_id=ctx.run_id,
+            confidence_threshold=args.confidence_threshold,
+            evidence_patience=args.evidence_patience,
+            conf_patience=args.conf_patience)
         summary = aggregate(outcomes, pairs)
+        engagement = engagement_summary(episode_results)
+        summary["policy_engagement"] = engagement
         sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         tracker.log_summary(summary, {"total_cost_usd": client.total_cost_usd,
                                        "total_tokens_in": client.total_tokens_in,
                                        "total_tokens_out": client.total_tokens_out})
         finished = True  # set before the call: finish runs at most once
         tracker.finish(artifact_paths)
-        print(json.dumps(summary["paired_ci"]))
+        print(json.dumps(summary["within_condition_paired_ci"]))
+        print(json.dumps(engagement))
         return 0
     finally:
         # Crash mid-run: close the wandb run with whatever artifacts exist.

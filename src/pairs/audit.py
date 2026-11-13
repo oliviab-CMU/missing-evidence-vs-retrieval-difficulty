@@ -4,6 +4,7 @@ import json, re
 from dataclasses import dataclass
 from rank_bm25 import BM25Okapi
 from src.pairs.schema import Pair
+from src.eval.answer_check import answers_match
 
 @dataclass
 class AuditVerdict:
@@ -61,22 +62,34 @@ def _leak_norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").lower()).strip()
 
 def gold_leak(pair: Pair) -> str | None:
-    """Return the gold answer/alias appearing verbatim in the distractor, if any.
+    """Return the gold answer/alias appearing verbatim in the missing-twin pool.
 
-    Offline check (no judge): a distractor that contains the answer is not a
-    tempting-but-wrong passage; it leaks the answer onto the missing twin.
+    Offline check (no judge): a pool paragraph that contains the answer leaks it
+    onto the missing twin, so the question is not genuinely unanswerable. Scans
+    the whole pool except the hop-1 supporting paragraph: that paragraph
+    legitimately holds the intermediate answer (and cannot be removed without
+    breaking hop 1). The distractor slot is scanned too — the old distractor
+    check is subsumed here.
     """
-    distractor = pair.missing.distractor
-    if distractor is None:
-        return None
-    haystack = _leak_norm(f"{distractor.title}\n{distractor.text}")
-    golds = [pair.missing.answer] + list(pair.missing.answer_aliases or [])
-    for gold in golds:
-        needle = _leak_norm(gold)
-        # Single-character aliases (e.g. "N") match almost any text; they carry no
-        # leak signal and would reject every candidate, so require >= 2 chars.
-        if len(needle) >= 2 and needle in haystack:
-            return gold
+    twin = pair.missing
+    hop1_idx = (twin.decomposition[0].paragraph_support_idx
+                if twin.decomposition else None)
+    sources = [p for p in twin.paragraphs if p.idx != hop1_idx]
+    distractor = twin.distractor
+    if distractor is not None and not any(
+            p.title == distractor.title and p.text == distractor.text
+            for p in sources):
+        # Distractor not in the pool (e.g. a candidate pre-build): still check it.
+        sources.append(distractor)
+    golds = [twin.answer] + list(twin.answer_aliases or [])
+    for paragraph in sources:
+        haystack = _leak_norm(f"{paragraph.title}\n{paragraph.text}")
+        for gold in golds:
+            needle = _leak_norm(gold)
+            # Single-character aliases (e.g. "N") match almost any text; they carry no
+            # leak signal and would reject every candidate, so require >= 2 chars.
+            if len(needle) >= 2 and needle in haystack:
+                return gold
     return None
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "
@@ -122,19 +135,67 @@ def _judge_verdict(pair_id: str, gate: str, raw: str, passed_fn) -> AuditVerdict
     return AuditVerdict(pair_id, gate, passed_fn(data), raw, json.dumps(data))
 
 
-def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5) -> list[AuditVerdict]:
+def _answer_text(answer) -> str:
+    """Judge JSON may hold a number (e.g. {"answer": 1960}); normalize to str.
+
+    `answers_match` strips/normalizes strings only, so a numeric payload would
+    otherwise raise AttributeError and abort the audit run instead of failing
+    the gate.
+    """
+    if answer is None:
+        return ""
+    return answer if isinstance(answer, str) else str(answer)
+
+
+def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
+    """Derivable AND the judge's stated answer (when given) is actually gold."""
+    derivable = data.get("derivable") is True
+    answer = _answer_text(data.get("answer"))
+    if derivable and answer and not answers_match(
+            answer, pair.available.answer, list(pair.available.answer_aliases or [])):
+        return False, f"judge_answer_mismatch={answer}"
+    return derivable, ""
+
+
+def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
+    """Unanswerable, and the judge's stated answer (when given) is not a leak."""
+    answer = _answer_text(data.get("answer"))
+    if answer and answers_match(
+            answer, pair.missing.answer, list(pair.missing.answer_aliases or [])):
+        return False, f"judge_answer_leak={answer}"
+    return data.get("derivable") is False, ""
+
+
+def _checked_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
+    """Like `_judge_verdict`, but `check_fn(payload)` returns (passed, reason)."""
+    data, parse_error = _parse(raw)
+    if parse_error is not None:
+        return AuditVerdict(pair_id, gate, False, raw or "", parse_error)
+    passed, reason = check_fn(data)
+    return AuditVerdict(pair_id, gate, passed, raw, reason or json.dumps(data))
+
+
+def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
+               gate1_verdict: AuditVerdict | None = None) -> list[AuditVerdict]:
     verdicts = []
-    # Gate 1: available twin answerable
-    raw1 = judge.complete(GATE1_SYS,
-        f"Question: {pair.available.question}\nGold answer: {pair.available.answer}\n\n"
-        f"Pool:\n{_pool_text(pair, 'available')}")
-    verdicts.append(_judge_verdict(pair.pair_id, "gate1_available_answerable", raw1,
-                                   lambda d: d.get("derivable") is True))
-    # Gate 2: missing twin unanswerable
+    # Gate 1: available twin answerable. `gate1_verdict` lets callers reuse a
+    # cached verdict for this pair (the available twin is unaffected by
+    # distractor swaps), skipping the judge call entirely.
+    if gate1_verdict is not None:
+        verdicts.append(gate1_verdict)
+    else:
+        raw1 = judge.complete(GATE1_SYS,
+            f"Question: {pair.available.question}\nGold answer: {pair.available.answer}\n\n"
+            f"Pool:\n{_pool_text(pair, 'available')}")
+        verdicts.append(_checked_verdict(
+            pair.pair_id, "gate1_available_answerable", raw1,
+            lambda d: _gate1_check(d, pair)))
+    # Gate 2: missing twin unanswerable, and the judge cannot state the answer
     raw2 = judge.complete(GATE2_SYS,
         f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}")
-    verdicts.append(_judge_verdict(pair.pair_id, "gate2_missing_unanswerable", raw2,
-                                   lambda d: d.get("derivable") is False))
+    verdicts.append(_checked_verdict(
+        pair.pair_id, "gate2_missing_unanswerable", raw2,
+        lambda d: _gate2_check(d, pair)))
     # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
     rank = bm25_rank(pair, top_k=top_k)
     leaked = gold_leak(pair)

@@ -1,6 +1,7 @@
 import json
 from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep
-from src.pairs.audit import audit_pair, bm25_rank, bridge_question, gold_leak, JudgeClient
+from src.pairs.audit import (audit_pair, bm25_rank, bridge_question, gold_leak,
+                             AuditVerdict, JudgeClient)
 
 def make_pair(distractor_text="Norway has long winters.",
               distractor_title="Norway", distractor_idx=1):
@@ -142,4 +143,116 @@ def test_gate_parses_json_wrapped_in_prose():
 def test_gate_rejects_non_object_json():
     verdicts = audit_pair(make_pair(), _judge_with_gate1("[true]"))
     assert verdicts[0].passed is False and "not a JSON object" in verdicts[0].reason
+
+
+def _run_gate1(judge_says, gold="north"):
+    pair = make_pair()
+    pair.available.answer = gold
+    pair.available.answer_aliases = []
+    verdicts = audit_pair(pair, _judge_with_gate1(json.dumps(judge_says)))
+    return [v for v in verdicts if v.gate == "gate1_available_answerable"][0]
+
+
+def _run_gate2(judge_says, gold="north"):
+    pair = make_pair()
+    pair.missing.answer = gold
+    pair.missing.answer_aliases = []
+
+    class Gate2Judge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_2" in system:
+                return json.dumps(judge_says)
+            return super().complete(system, user)
+
+    verdicts = audit_pair(pair, Gate2Judge())
+    return [v for v in verdicts if v.gate == "gate2_missing_unanswerable"][0]
+
+
+def test_gate1_judge_answer_mismatch_fails():
+    # derivable=True but the judge's stated answer is not gold -> fail
+    v = _run_gate1(judge_says={"derivable": True, "answer": "wrong"}, gold="north")
+    assert v.passed is False and "judge_answer_mismatch" in v.reason
+
+
+def test_gate1_judge_answer_alias_matches_passes():
+    v = _run_gate1(judge_says={"derivable": True, "answer": "North"}, gold="north")
+    assert v.passed is True
+
+
+def test_gate1_derivable_with_null_answer_passes():
+    # Conservative judges may decline to state an answer; derivable alone is enough.
+    v = _run_gate1(judge_says={"derivable": True, "answer": None}, gold="north")
+    assert v.passed is True
+
+
+def test_gate2_judge_answer_matches_gold_fails():
+    # judge "answers" the missing twin with gold -> definitive leakage
+    v = _run_gate2(judge_says={"derivable": False, "answer": "north"}, gold="north")
+    assert v.passed is False and "judge_answer_leak" in v.reason
+
+
+def test_gate2_answer_leak_fails_even_when_not_derivable_flag_is_true():
+    v = _run_gate2(judge_says={"derivable": True, "answer": "north"}, gold="north")
+    assert v.passed is False and "judge_answer_leak" in v.reason
+
+
+def test_gate2_non_matching_answer_with_derivable_false_passes():
+    v = _run_gate2(judge_says={"derivable": False, "answer": "oslo"}, gold="north")
+    assert v.passed is True
+
+
+def test_gate1_numeric_judge_answer_mismatch_fails_not_crashes():
+    # Judges realistically emit numbers ({"answer": 1960}); answers_match must
+    # receive a string, and a non-gold number fails the gate rather than the run.
+    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="north")
+    assert v.passed is False
+    assert "judge_answer_mismatch=1960" in v.reason
+
+
+def test_gate1_numeric_judge_answer_matching_gold_passes():
+    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="1960")
+    assert v.passed is True
+
+
+def test_gate2_numeric_judge_answer_matching_gold_is_leak():
+    v = _run_gate2(judge_says={"derivable": False, "answer": 1960}, gold="1960")
+    assert v.passed is False
+    assert "judge_answer_leak=1960" in v.reason
+
+
+def test_gate2_numeric_non_matching_answer_with_derivable_false_passes():
+    v = _run_gate2(judge_says={"derivable": False, "answer": 1960}, gold="north")
+    assert v.passed is True
+
+
+def test_gold_leak_scans_whole_pool():
+    # gold alias hiding in a non-supporting pool paragraph, not the distractor
+    pair = make_pair()
+    pair.missing.paragraphs.append(
+        Paragraph(idx=2, title="Elsewhere", text="The region is north of the fjord.",
+                  is_supporting=False))
+    assert gold_leak(pair) == "north"
+
+
+def test_gold_leak_skips_hop1_supporting_paragraph():
+    # The hop-1 paragraph legitimately holds the intermediate answer; even a gold
+    # hit there is not a leak (removing that paragraph would break hop 1).
+    pair = make_pair()
+    pair.missing.paragraphs[0] = Paragraph(
+        idx=0, title="Nissedal", text="Nissedal is north of the valley.", is_supporting=True)
+    assert gold_leak(pair) is None
+
+
+def test_audit_pair_reuses_cached_gate1_without_judge_call():
+    class NoGate1Judge(FakeJudge):
+        def complete(self, system, user):
+            assert "GATE_1" not in system, "gate 1 must not be re-submitted"
+            return super().complete(system, user)
+
+    cached = AuditVerdict("p001", "gate1_available_answerable", True, "{}", "{}")
+    verdicts = audit_pair(make_pair(), NoGate1Judge(), gate1_verdict=cached)
+    assert verdicts[0] is cached
+    assert [v.gate for v in verdicts] == [
+        "gate1_available_answerable", "gate2_missing_unanswerable",
+        "gate3_distractor_retrievable", "gate4_tone_match"]
 

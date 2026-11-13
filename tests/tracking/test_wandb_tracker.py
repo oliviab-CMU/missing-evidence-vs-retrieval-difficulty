@@ -67,15 +67,17 @@ def test_wandb_tracker_calls_through(monkeypatch, tmp_path):
                                                "mean_turns": 3.0},
                                 "missing": {"categories": {"correct_abstention": 4},
                                             "success_rate": 0.4,
-                                            "mean_turns": 2.0}},
-               "paired_ci": {"mean_diff": 0.1, "lo": 0.0, "hi": 0.2},
+                                            "mean_turns": 2.0,
+                                            "mean_turns_to_abstain": 2.0}},
+               "within_condition_paired_ci": {"mean_diff": 0.1, "lo": 0.0, "hi": 0.2},
                "both_decisions_rate": 0.3}
     tracker.log_summary(summary, {"total_cost_usd": 1.5,
                                   "total_tokens_in": 10, "total_tokens_out": 5})
     assert calls["summary"]["n_pairs"] == 10
     assert calls["summary"]["available/premature_abstention"] == 2
     assert calls["summary"]["missing/correct_abstention"] == 4
-    assert calls["summary"]["paired_ci/lo"] == 0.0
+    assert calls["summary"]["within_condition_paired_ci/lo"] == 0.0
+    assert calls["summary"]["by_condition/missing/mean_turns_to_abstain"] == 2.0
     assert calls["summary"]["total_cost_usd"] == 1.5
 
     f = tmp_path / "res.jsonl"
@@ -83,6 +85,36 @@ def test_wandb_tracker_calls_through(monkeypatch, tmp_path):
     tracker.finish([str(f), str(tmp_path / "missing.json")])
     assert calls["artifact"] == [str(f)]  # missing file skipped
     assert calls["finished"] is True
+
+
+def test_wandb_tracker_projects_policy_engagement(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    logged = {}
+
+    fake = types.ModuleType("wandb")
+    class _Summary:
+        def __setitem__(self, k, v):
+            logged[k] = v
+    fake.run = types.SimpleNamespace(summary=_Summary())
+    fake.init = lambda **kw: None
+    fake.log = lambda d, commit=True: None
+    fake.finish = lambda: None
+    fake.Artifact = object
+    fake.log_artifact = lambda a: None
+    monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
+
+    tracker = make_tracker(ctx)
+    assert isinstance(tracker, WandbTracker)
+    tracker.log_summary({"policy_engagement": {
+        "n": 4,
+        "mean_relations_noted": 2.0,
+        "forced_abstain_rate": 0.5,
+        "mean_reports_made": None,
+    }}, {})
+    assert logged["engagement/n"] == 4
+    assert logged["engagement/mean_relations_noted"] == 2.0
+    assert logged["engagement/forced_abstain_rate"] == 0.5
+    assert "engagement/mean_reports_made" not in logged
 
 
 def test_wandb_tracker_degrades_on_init_failure(monkeypatch, tmp_path):

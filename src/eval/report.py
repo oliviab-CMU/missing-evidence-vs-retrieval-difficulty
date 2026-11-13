@@ -18,6 +18,7 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
             "n": len(sub),
             "success_rate": sum(o.success for o in sub) / len(sub) if sub else 0.0,
             "mean_turns": (sum(_turns(o) for o in sub) / len(sub)) if sub else 0.0,
+            "mean_turns_to_abstain": _mean_turns_to_abstain(sub),
             "categories": dict(cats),
         }
     for o in outcomes:
@@ -33,8 +34,51 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
         "n_pairs": len(pair_ids),
         "by_condition": by_cond,
         "both_decisions_rate": len(both) / len(pair_ids) if pair_ids else 0.0,
-        "paired_ci": {"mean_diff": mean, "lo": lo, "hi": hi},
+        "within_condition_paired_ci": {"mean_diff": mean, "lo": lo, "hi": hi},
     }
 
 def _turns(o: Outcome) -> int:
     return getattr(o, "turns", 0) or 0
+
+def _mean_turns_to_abstain(outcomes: list[Outcome]) -> float:
+    """Mean turns over episodes that ended in abstain; 0.0 when none did."""
+    abstained = [o for o in outcomes if o.action == "abstain"]
+    if not abstained:
+        return 0.0
+    return sum(_turns(o) for o in abstained) / len(abstained)
+
+
+def _mean_present(values: list[float]) -> float | None:
+    """Mean over the episodes that carry the field; None when none do."""
+    return sum(values) / len(values) if values else None
+
+
+def engagement_summary(episode_results: list[dict]) -> dict:
+    """Policy-agnostic engagement means from raw episode result dicts.
+
+    Evidence episodes carry ``relations_noted``/``links_made``; confidence
+    episodes carry ``reports_made``/``unreported_turns``. Each mean is taken
+    over the episodes that actually have the field (standard-policy and
+    pre-telemetry episodes have ``engagement=None`` and are ignored), so the
+    fields a policy does not produce stay ``None`` rather than reading 0.0.
+    """
+    engagements = [e for e in
+                   (r.get("engagement") for r in episode_results)
+                   if isinstance(e, dict)]
+
+    def field_values(key: str) -> list[float]:
+        # bool is an int subclass; never average a flag into a count field.
+        return [e[key] for e in engagements
+                if isinstance(e.get(key), (int, float))
+                and not isinstance(e.get(key), bool)]
+
+    forced = [bool(e["forced_abstain"]) for e in engagements
+              if "forced_abstain" in e]
+    return {
+        "n": len(engagements),
+        "mean_relations_noted": _mean_present(field_values("relations_noted")),
+        "mean_links_made": _mean_present(field_values("links_made")),
+        "mean_reports_made": _mean_present(field_values("reports_made")),
+        "mean_unreported_turns": _mean_present(field_values("unreported_turns")),
+        "forced_abstain_rate": _mean_present([float(v) for v in forced]),
+    }

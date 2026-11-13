@@ -170,6 +170,56 @@ def test_config_error_names_missing_var(monkeypatch):
     with pytest.raises(LLMConfigError, match="FIREWORKS_API_KEY"):
         LLMConfig.from_env("FIREWORKS")
 
+def test_judge_config_from_env_separate(monkeypatch):
+    from src.agents.llm import LLMConfig, judge_config_from_env
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://j.example/v1")
+    monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_MODEL", "judge-m")
+    monkeypatch.setenv("JUDGE_PRICE_IN", "0.5")
+    monkeypatch.setenv("JUDGE_PRICE_OUT", "2.0")
+    agent = LLMConfig("https://a.example/v1", "a", "agent-m")
+    cfg, separate = judge_config_from_env(agent)
+    assert separate is True
+    assert cfg == LLMConfig("https://j.example/v1", "k", "judge-m", 0.5, 2.0)
+
+
+def test_judge_config_from_env_fallback(monkeypatch):
+    from src.agents.llm import LLMConfig, judge_config_from_env
+    for k in ("JUDGE_BASE_URL", "JUDGE_API_KEY", "JUDGE_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    agent = LLMConfig("https://a.example/v1", "a", "agent-m")
+    cfg, separate = judge_config_from_env(agent)
+    assert separate is False and cfg is agent
+
+
+@pytest.mark.parametrize("missing", ["JUDGE_BASE_URL", "JUDGE_API_KEY",
+                                     "JUDGE_MODEL"])
+def test_judge_config_partial_set_falls_back(monkeypatch, missing):
+    # Partial JUDGE_* sets are a misconfiguration: never mix agent and judge
+    # settings into one config. Fall back wholesale to the agent config.
+    from src.agents.llm import LLMConfig, judge_config_from_env
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://j.example/v1")
+    monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_MODEL", "judge-m")
+    monkeypatch.delenv(missing)
+    agent = LLMConfig("https://a.example/v1", "a", "agent-m")
+    cfg, separate = judge_config_from_env(agent)
+    assert separate is False and cfg is agent
+
+
+def test_judge_config_prices_optional(monkeypatch):
+    from src.agents.llm import LLMConfig, judge_config_from_env
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://j.example/v1")
+    monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_MODEL", "judge-m")
+    for k in ("JUDGE_PRICE_IN", "JUDGE_PRICE_OUT"):
+        monkeypatch.delenv(k, raising=False)
+    agent = LLMConfig("https://a.example/v1", "a", "agent-m", 1.0, 2.0)
+    cfg, separate = judge_config_from_env(agent)
+    assert separate is True
+    assert cfg.price_in is None and cfg.price_out is None
+
+
 def test_config_prices_default_none(monkeypatch):
     from src.agents.llm import LLMConfig
     monkeypatch.setenv("X_BASE_URL", "u"); monkeypatch.setenv("X_API_KEY", "k")

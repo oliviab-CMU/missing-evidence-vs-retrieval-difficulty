@@ -1,6 +1,7 @@
 """Tool registry. Same four task tools for every policy; evidence actions only for
 the evidence-record policy (record is not None)."""
 from __future__ import annotations
+import math
 from typing import Any
 from src.env.pool import Pool
 from src.env.evidence_record import EvidenceRecord
@@ -38,10 +39,32 @@ def _require_int(args: dict, key: str, default: Any = None) -> int:
         raise ToolArgError(f"'{key}' must be an integer, got {value!r}") from None
 
 
+def _require_float(args: dict, key: str) -> float:
+    """Coerce float-ish values; bools and non-finite values are rejected.
+
+    NaN/inf would break strict JSON in traces, and NaN compares False against
+    the threshold (silently resetting the low-confidence streak).
+    """
+    if key not in args or args.get(key) is None:
+        raise ToolArgError(f"'{key}' is required")
+    value = args[key]
+    if isinstance(value, bool):
+        raise ToolArgError(f"'{key}' must be a finite number, got {value!r}")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ToolArgError(f"'{key}' must be a finite number, got {value!r}") from None
+    if not math.isfinite(number):
+        raise ToolArgError(f"'{key}' must be a finite number, got {value!r}")
+    return number
+
+
 class ToolRegistry:
-    def __init__(self, pool: Pool, record: EvidenceRecord | None = None):
+    def __init__(self, pool: Pool, record: EvidenceRecord | None = None,
+                 confidence_mode: bool = False):
         self.pool = pool
         self.record = record
+        self.confidence_mode = confidence_mode
 
     def definitions(self) -> list[dict]:
         defs = [
@@ -63,6 +86,12 @@ class ToolRegistry:
              "parameters": {"type": "object", "properties": {
                  "reason": {"type": "string"}}, "required": ["reason"]}}},
         ]
+        if self.confidence_mode:
+            defs.append(
+                {"type": "function", "function": {"name": "report_confidence",
+                 "description": "Report confidence (0.0-1.0) that the required evidence exists and is findable.",
+                 "parameters": {"type": "object", "properties": {
+                     "confidence": {"type": "number"}}, "required": ["confidence"]}}})
         if self.record is not None:
             defs += [
                 {"type": "function", "function": {"name": "note_relation",
@@ -99,6 +128,12 @@ class ToolRegistry:
             raise EpisodeEnd({"action": "answer", "answer": _require_str(args, "text")})
         if name == "abstain":
             raise EpisodeEnd({"action": "abstain", "reason": _require_str(args, "reason")})
+        if name == "report_confidence":
+            # Only the confidence policy exposes this tool; otherwise the name
+            # falls through to the Unknown-tool raise below.
+            if not self.confidence_mode:
+                raise ValueError(f"Unknown tool: {name}")
+            return {"confidence": _require_float(args, "confidence")}
         if self.record is not None:
             if name == "note_relation":
                 # Coerce once at the boundary: relation ids are ints everywhere in

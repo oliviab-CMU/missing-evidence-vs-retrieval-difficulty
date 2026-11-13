@@ -17,14 +17,22 @@ def test_variant_tags_sorted_and_abbreviated():
 def test_variant_tags_empty_when_defaults():
     assert variant_tags({"seed": 0}, {"seed": 0}) == []
 
+def test_variant_tags_abbreviate_harness_stopping_args():
+    tags = variant_tags(
+        {"confidence_threshold": 0.5, "evidence_patience": 3,
+         "conf_patience": 3},
+        {"confidence_threshold": 0.3, "evidence_patience": 2,
+         "conf_patience": 2})
+    assert tags == ["confpat3", "evpatience3", "thresh0.5"]
+
 def test_build_context_names(monkeypatch, tmp_path):
     monkeypatch.setenv("WANDB_API_KEY", "k")
     monkeypatch.delenv("WANDB_MODE", raising=False)
     monkeypatch.setenv("WANDB_ENTITY", "my-team")
     ctx = build_run_context(
         model="Qwen3.5-9B", provider="SAIL", policy="evidence", split="dev",
-        seed=42, params={"patience": 2},
-        defaults={"patience": 2, "max_turns": 15},
+        seed=42, params={"evidence_patience": 2},
+        defaults={"evidence_patience": 2, "max_turns": 15},
         timestamp="20261109-153012", run_root=str(tmp_path))
     assert ctx.project == "my-team/qwen3-5-9b"
     assert ctx.run_id == "evidence_dev_20261109-153012"
@@ -44,6 +52,19 @@ def test_build_context_name_with_variant_tags(monkeypatch, tmp_path):
         timestamp="20261109-153012", run_root=str(tmp_path))
     assert ctx.run_id == "evidence_dev_20261109-153012"
     assert ctx.run_name == "evidence_dev_seed42_thresh0.5_20261109-153012"
+
+def test_build_context_name_with_patience_variant_tags(monkeypatch, tmp_path):
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    ctx = build_run_context(
+        model="m", provider="SAIL", policy="evidence", split="dev", seed=0,
+        params={"seed": 0, "confidence_threshold": 0.5,
+                "evidence_patience": 3, "conf_patience": 3},
+        defaults={"seed": 0, "confidence_threshold": 0.3,
+                  "evidence_patience": 2, "conf_patience": 2},
+        timestamp="20261109-153012", run_root=str(tmp_path))
+    assert ctx.run_name == (
+        "evidence_dev_confpat3_evpatience3_thresh0.5_20261109-153012")
 
 def test_confirm_untracked_short_circuit_and_noninteractive(monkeypatch):
     def _boom(_prompt=""):

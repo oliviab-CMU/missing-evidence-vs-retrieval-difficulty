@@ -72,16 +72,22 @@ class WandbTracker:
             s = self._wandb.run.summary
             s["n_pairs"] = summary.get("n_pairs")
             s["both_decisions_rate"] = summary.get("both_decisions_rate")
-            ci = summary.get("paired_ci") or {}
-            s["paired_ci/mean_diff"] = ci.get("mean_diff")
-            s["paired_ci/lo"] = ci.get("lo")
-            s["paired_ci/hi"] = ci.get("hi")
+            ci = summary.get("within_condition_paired_ci") or {}
+            s["within_condition_paired_ci/mean_diff"] = ci.get("mean_diff")
+            s["within_condition_paired_ci/lo"] = ci.get("lo")
+            s["within_condition_paired_ci/hi"] = ci.get("hi")
             for cond in ("available", "missing"):
                 block = (summary.get("by_condition") or {}).get(cond) or {}
                 s[f"by_condition/{cond}/success_rate"] = block.get("success_rate")
                 s[f"by_condition/{cond}/mean_turns"] = block.get("mean_turns")
+                s[f"by_condition/{cond}/mean_turns_to_abstain"] = block.get("mean_turns_to_abstain")
                 for cat, n in (block.get("categories") or {}).items():
                     s[f"{cond}/{_RENAMES.get(cat, cat)}"] = n
+            # Per-policy engagement means; fields a policy does not emit are
+            # None in the summary and stay absent from run.summary.
+            for key, val in (summary.get("policy_engagement") or {}).items():
+                if val is not None:
+                    s[f"engagement/{key}"] = val
             for key, val in totals.items():
                 s[key] = val
         except Exception as e:

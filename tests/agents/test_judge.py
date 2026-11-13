@@ -35,3 +35,11 @@ def test_judge_accumulates_tokens_through_client():
 def test_judge_null_content_returns_empty_string():
     fake = FakeLLM([{"role": "assistant", "content": None}])
     assert LLMJudge(fake).complete("s", "u") == ""
+
+
+def test_judge_exposes_wrapped_client_cost():
+    # The audit fingerprint records judge spend; LLMJudge must forward the
+    # wrapped client's ledger rather than keep its own (it has none).
+    fake = FakeLLM([])
+    fake.total_cost_usd = 1.25
+    assert LLMJudge(fake).total_cost_usd == 1.25

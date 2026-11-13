@@ -8,12 +8,11 @@ from src.env.evidence_record import EvidenceRecord
 from src.agents.llm import LLMClient
 from src.agents.prompts import SYSTEM_STANDARD, SYSTEM_CONFIDENCE, SYSTEM_EVIDENCE, render_task
 
-CONFIDENCE_THRESHOLD = 0.3
-
 class Harness:
     def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15,
                  episode_id: str | None = None, model: str | None = None,
-                 seed: int | None = None):
+                 seed: int | None = None, evidence_patience: int = 2,
+                 confidence_threshold: float = 0.3, conf_patience: int = 2):
         assert policy in {"standard", "confidence", "evidence"}
         self.llm = llm
         self.policy = policy
@@ -22,10 +21,15 @@ class Harness:
         self.model = model if model is not None else getattr(
             getattr(llm, "cfg", None), "model", None)
         self.seed = seed
+        self.evidence_patience = evidence_patience
+        self.confidence_threshold = confidence_threshold
+        self.conf_patience = conf_patience
 
     def run_episode(self, twin) -> dict:
         record = EvidenceRecord() if self.policy == "evidence" else None
-        registry = ToolRegistry(Pool(twin), record=record)
+        confidence = self.policy == "confidence"
+        registry = ToolRegistry(Pool(twin), record=record,
+                                confidence_mode=confidence)
         system = {"standard": SYSTEM_STANDARD,
                   "confidence": SYSTEM_CONFIDENCE,
                   "evidence": SYSTEM_EVIDENCE}[self.policy]
@@ -34,7 +38,11 @@ class Harness:
         tools = registry.definitions()
         trace = []
         turn = 0
-        parse_failures = 0
+        unreported_turns = 0
+        reports_made = 0
+        low_conf_turns = 0
+        relations_noted = 0
+        links_made = 0
         while turn < self.max_turns:
             turn += 1
             if self.policy == "evidence" and record is not None:
@@ -48,10 +56,16 @@ class Harness:
                      "cost_usd": getattr(self.llm, "last_cost_usd", 0.0),
                      "timestamp": datetime.now(timezone.utc).isoformat(),
                      "model": self.model, "seed": self.seed}
+            reported = None  # most recent report_confidence value this turn
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
-                # Any tool call counts as activity: an agent that keeps acting is
-                # never force-abstained, even without new evidence (C1).
+                # Engagement telemetry for the evidence policy: count record
+                # mutations the model attempted (call names, per the spec).
+                if record is not None:
+                    relations_noted += entry["tool_calls"].count("note_relation")
+                    links_made += entry["tool_calls"].count("link_passage")
+                # Activity is logged for trace analysis; stopping is
+                # progress-based (see EvidenceRecord.should_abstain).
                 if record is not None:
                     record.mark_activity(turn)
                 ended = None
@@ -66,42 +80,81 @@ class Harness:
                     except Exception as e:  # I1: malformed calls must not kill the episode
                         result = {"error": _error_message(e)}
                     else:
+                        if _tool_call_name(tc) == "report_confidence":
+                            reported = result["confidence"]
                         if record is not None and (
                                 len(record.linked_passages) > before_links
                                 or set(record.relations) - before_rels):
                             record.mark_progress(turn)
                     messages.append({"role": "tool", "tool_call_id": tc.get("id"),
                                      "content": json.dumps(result, default=str)})
+                # Count this turn's reports (or lack of them) before any early
+                # return so a terminal turn is still accounted for.
+                # reports_made counts REPORTING TURNS, not report calls: a turn
+                # with several report_confidence calls counts once (engagement
+                # measures participation, not call volume).
+                if confidence:
+                    if reported is None:
+                        unreported_turns += 1  # I8: make degeneration visible
+                    else:
+                        reports_made += 1
+                        low_conf_turns = (low_conf_turns + 1
+                                          if reported < self.confidence_threshold else 0)
                 if ended is not None:
                     # Snapshot after the turn's tool calls (I4); on a terminal call
                     # the mutation from that call is captured too.
                     entry["record_snapshot"] = record.snapshot() if record else None
                     trace.append(entry)
-                    return self._finish(ended.result, turn, trace, parse_failures)
+                    return self._finish(ended.result, turn, trace,
+                                        unreported_turns,
+                                        self._engagement(
+                                            reports_made, unreported_turns,
+                                            relations_noted=relations_noted,
+                                            links_made=links_made))
             else:
                 entry["content"] = msg.get("content")
-                if self.policy == "confidence":
-                    conf = self._parse_confidence(msg.get("content") or "")
-                    if conf is None:
-                        parse_failures += 1  # I8: make degeneration visible
-                    elif conf < CONFIDENCE_THRESHOLD:
-                        entry["record_snapshot"] = record.snapshot() if record else None
-                        trace.append(entry)
-                        return self._finish(
-                            {"action": "abstain",
-                             "reason": f"confidence {conf} below threshold"},
-                            turn, trace, parse_failures)
+                if confidence:
+                    unreported_turns += 1  # plain-text turn: no report possible
             # Post-mutation snapshot: traces show unresolved state after this turn.
             entry["record_snapshot"] = record.snapshot() if record else None
             trace.append(entry)
+            if confidence and low_conf_turns >= self.conf_patience:
+                return self._finish(
+                    {"action": "abstain",
+                     "reason": f"confidence below threshold for "
+                               f"{self.conf_patience} consecutive reports"},
+                    turn, trace, unreported_turns,
+                    self._engagement(reports_made, unreported_turns,
+                                     forced_abstain=True))
             if self.policy == "evidence" and record is not None and record.should_abstain(
-                    turn, record.last_activity_turn):
+                    turn, self.evidence_patience):
                 return self._finish(
                     {"action": "abstain",
                      "reason": "unresolved evidence, agent stalled"},
-                    turn, trace, parse_failures)
+                    turn, trace, unreported_turns,
+                    self._engagement(
+                        reports_made, unreported_turns,
+                        relations_noted=relations_noted, links_made=links_made,
+                        forced_abstain=True, progress_stall_turn=turn))
         return self._finish({"action": "exhausted", "answer": None, "reason": "turn cap"},
-                            turn, trace, parse_failures)
+                            turn, trace, unreported_turns,
+                            self._engagement(
+                                reports_made, unreported_turns,
+                                relations_noted=relations_noted,
+                                links_made=links_made))
+
+    def _engagement(self, reports_made: int, unreported_turns: int,
+                    forced_abstain: bool = False,
+                    relations_noted: int = 0, links_made: int = 0,
+                    progress_stall_turn: int | None = None) -> dict | None:
+        if self.policy == "evidence":
+            return {"relations_noted": relations_noted, "links_made": links_made,
+                    "forced_abstain": forced_abstain,
+                    "progress_stall_turn": progress_stall_turn}
+        if self.policy != "confidence":
+            return None
+        return {"reports_made": reports_made, "unreported_turns": unreported_turns,
+                "forced_abstain": forced_abstain}
 
     @staticmethod
     def _invoke(registry: ToolRegistry, tc: dict):
@@ -109,31 +162,15 @@ class Harness:
         args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
         return registry.call(tc["function"]["name"], args)
 
-    def _parse_confidence(self, text: str) -> float | None:
-        try:
-            start = text.find("{")
-            end = text.rfind("}")
-            if start == -1 or end == -1:
-                return None
-            data = json.loads(text[start:end + 1])
-            if not isinstance(data, dict):
-                return None
-            value = data.get("confidence")
-            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-                return None
-            if isinstance(value, str):
-                return float(value.strip())  # e.g. "0.85"
-            return float(value)
-        except (ValueError, TypeError, json.JSONDecodeError):
-            return None
-
     def _finish(self, result: dict, turn: int, trace: list[dict],
-                confidence_parse_failures: int = 0) -> dict:
+                confidence_unreported_turns: int = 0,
+                engagement: dict | None = None) -> dict:
         search_steps = sum(
             1 for t in trace if "search" in (t.get("tool_calls") or []))
         return {"action": result["action"], "answer": result.get("answer"),
                 "reason": result.get("reason"), "turns": turn, "trace": trace,
-                "confidence_parse_failures": confidence_parse_failures,
+                "confidence_unreported_turns": confidence_unreported_turns,
+                "engagement": engagement,
                 "episode_id": self.episode_id, "model": self.model,
                 "seed": self.seed, "search_steps": search_steps}
 

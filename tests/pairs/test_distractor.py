@@ -92,6 +92,50 @@ def test_mixed_entity_matched_then_same_pool():
     assert cands[1].source == "same_pool"
     assert cands[1].paragraph.title == "Filler"
 
+def test_duplicate_of_pool_paragraph_skipped():
+    # An entity-matched paragraph that duplicates a target-pool paragraph adds
+    # no distractor value: swapping it in would leave the pool unchanged.
+    # Use a *supporting* pool paragraph so the fallback loop cannot supply it.
+    ix = EntityIndex()
+    ex = base_ex()
+    dup = Paragraph(idx=0, title="Norway", text="Norway is named after the north. " * 2,
+                    is_supporting=False)
+    other = MusiqueExample(
+        id="e2", question="q", answer="a", answer_aliases=[],
+        decomposition=[DecompositionStep(id=1, question="q", answer="a", paragraph_support_idx=0)],
+        paragraphs=[dup])
+    ix.add_example(other)
+    cands = generate_candidates(ex, ix, max_candidates=1)
+    assert all(c.source != "entity_matched" for c in cands)
+    assert all(c.paragraph.text != dup.text for c in cands)
+
+
+def test_same_title_different_text_is_kept():
+    # Dedup is exact on (title, text): a same-title paragraph with different
+    # text is a legitimately distinct candidate.
+    ix = EntityIndex()
+    ex = base_ex()
+    other = MusiqueExample(
+        id="e2", question="q", answer="a", answer_aliases=[],
+        decomposition=[DecompositionStep(id=1, question="q", answer="a", paragraph_support_idx=0)],
+        paragraphs=[Paragraph(idx=0, title="Nissedal", text="Norway has fjords.",
+                              is_supporting=False)])
+    ix.add_example(other)
+    cands = generate_candidates(ex, ix, max_candidates=2)
+    assert any(c.paragraph.title == "Nissedal" and c.paragraph.text == "Norway has fjords."
+               for c in cands)
+
+
+def test_same_pool_fallback_duplicate_skipped():
+    # The fallback loop needs the same guard: a pool paragraph duplicated at a
+    # different idx must not be offered as a same-pool distractor.
+    ex = base_ex()
+    ex.paragraphs.append(Paragraph(idx=3, title="Filler", text="irrelevant",
+                                   is_supporting=False))
+    cands = generate_candidates(ex, EntityIndex())
+    assert [c.paragraph.idx for c in cands] == [2]
+
+
 def test_multiword_entity_partial_tokens_rejected():
     ix = EntityIndex()
     other = MusiqueExample(

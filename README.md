@@ -21,8 +21,12 @@ in the *missing twin* it is replaced by a distractor. A standard agent, a
 confidence-based stopping agent, and an evidence-record agent (each with
 search / read / answer / abstain tools) run over both twins. Success requires
 both decisions: answer correctly on available twins, abstain on missing
-twins. We also measure premature refusal, unsupported answers, exhaustion,
-and cost, with a full-context control.
+twins. The confidence agent also reports a confidence scalar each turn via
+a `report_confidence` tool, and the evidence agent maintains a structured
+evidence record (relations, linked passages, unresolved flags) that the
+harness re-injects each turn. We also measure premature refusal, unsupported
+answers, exhaustion, engagement, turns-to-abstain, and cost, with a
+full-context control.
 
 ## Design decisions
 
@@ -34,18 +38,73 @@ agent harness with three stopping policies (the evidence record as structured
 environment state, not prompt text), and a full-context control on all dev
 pairs plus a held-out sample.
 
-## Repository layout
+The 2026-11-10 methodological review is addressed in
+[`docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md`](docs/superpowers/specs/2026-11-12-policy-engagement-and-validity-fixes.md):
 
-The framework for building the matched pairs and running the policies is being
-co-designed. Planned structure:
+- Confidence is reported through a `report_confidence` tool, with
+  consecutive-patience stopping.
+- Evidence-record patience is progress-based (stall on evidence-record
+  progress, not on "no tool calls").
+- A separate `JUDGE_*` model runs the audit gates and its answers are
+  verified, not just trusted.
+- The primary statistic is the cross-policy paired CI, emitted as the
+  `cross_policy` results table by `--compare`; the within-condition paired CI
+  is kept as descriptive.
+- `--pilot` and `--calibrate` scaffold engagement checks and threshold sweeps
+  before the data decision.
+
+## Calibration & pilot
+
+Main episode runs print two JSON lines to stdout: the within-condition
+paired-CI line first, then the engagement-summary line.
+
+    # engagement check before the data decision (writes results/pilot/)
+    python -m src.run_experiment --pilot --policy evidence --n 20
+
+    # confidence threshold sweep (writes results/pilot/calibration_*.json)
+    python -m src.run_experiment --calibrate --policy confidence \
+        --threshold-grid 0.2,0.3,0.4,0.5 --n 20
+
+    # cross-policy paired CI, the primary statistic (offline; no API calls).
+    # Reads the --pairs file (default src/data/dev_pairs.jsonl), which must
+    # exist and cover the pair_ids in both results files.
+    python -m src.run_experiment --compare \
+        --compare-a results/dev_evidence.jsonl \
+        --compare-b results/dev_standard.jsonl
+
+Stopping parameters apply to `--pilot` and main episode runs (defaults in
+parentheses; `--calibrate` sweeps the confidence threshold from its own grid
+and ignores `--confidence-threshold`):
+
+- `--confidence-threshold` (0.3) — below this, a `report_confidence` report
+  counts toward forced abstention
+- `--conf-patience` (2) — consecutive sub-threshold reports before the
+  confidence policy force-abstains
+- `--evidence-patience` (2) — turns without new evidence-record progress
+  before the evidence policy force-abstains
+
+Non-default values appear in the wandb run name as variant tags
+(`thresh0.5`, `confpat3`, `evpatience3`), so runs differing only in stopping
+parameters stay distinguishable.
+
+## Repository layout
 
 ```
 src/
-  pairs/          # matched question-pair construction (available / missing twins)
-  agents/         # the three policies: standard, confidence-based, evidence-record
-  env/            # tools: search, read, answer, abstain
-  eval/           # metrics, paired confidence intervals, full-context control
-  data/           # pilot + held-out pair sets (frozen after data decision)
+  pairs/          # matched pair construction: MuSiQue adaptation, distractor
+                  #   mining, entity matching, tone matching, audit, freeze
+  agents/         # ReAct harness + three policies (standard, confidence,
+                  #   evidence-record) + LLM client, judge config, prompts
+  env/            # tools: search, read, answer, abstain, report_confidence,
+                  #   evidence-record actions; BM25 retrieval; pool state
+  eval/           # metrics, paired CIs, cross-policy CI, engagement summary,
+                  #   full-context control, reporting
+  tracking/       # wandb tracking, run naming/variant tags, dotenv loader
+  data/           # dev (100 pairs) + held-out (250 pairs), frozen after audit
+  run_experiment.py   # CLI: --audit / episodes / --pilot / --calibrate /
+                      #   --compare / --full-context
+modal/            # Modal scaffolding: vLLM serving, in-cloud experiment runs
+tests/            # mirror tests per module; FakeLLM doubles, no network
 docs/
   superpowers/specs/   # design docs as they are written
 ```
