@@ -1002,6 +1002,44 @@ def test_calibrate_missing_pairs_file_errors(monkeypatch, tmp_path):
     assert "pairs file not found" in str(exc.value)
 
 
+def test_pilot_split_mismatch_with_pairs_is_refused(monkeypatch, tmp_path):
+    # The gate runs over the unsliced list: a mismatched pair beyond --n must
+    # still abort, or --n would hide a mislabeled set.
+    from dataclasses import replace
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _write_default_pairs(tmp_path)
+    pairs = [_pair("p1"), replace(_pair("p2"), split="heldout")]
+    _patch_pilot_seams(monkeypatch, pairs)
+    _assert_no_tracking(monkeypatch)
+    _FakeHarness.calls = []
+    _FakeHarness.init_calls = 0
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--pilot", "--n", "1", "--split", "dev",
+                        "--policy", "evidence", "--model-config", "X",
+                        "--no-interactive"], env=_ENV)
+    assert "not part of the 'dev' split" in str(exc.value)
+    assert _FakeHarness.init_calls == 0
+    assert not (tmp_path / "results").exists()
+
+
+def test_calibrate_split_mismatch_with_pairs_is_refused(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _write_default_pairs(tmp_path)
+    _patch_pilot_seams(monkeypatch, [_pair("p1")])  # _pair() is split="dev"
+    _assert_no_tracking(monkeypatch)
+    _FakeHarness.calls = []
+    _FakeHarness.init_calls = 0
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--calibrate", "--policy", "confidence", "--split",
+                        "heldout", "--threshold-grid", "0.3,0.5",
+                        "--model-config", "X", "--no-interactive"], env=_ENV)
+    assert "not part of the 'heldout' split" in str(exc.value)
+    assert _FakeHarness.init_calls == 0
+    assert not (tmp_path / "results").exists()
+
+
 def test_compare_emits_lenient_cross_policy(monkeypatch, tmp_path, capsys):
     from src import run_experiment as rx
     monkeypatch.chdir(tmp_path)

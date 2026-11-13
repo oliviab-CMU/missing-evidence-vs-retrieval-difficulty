@@ -257,9 +257,12 @@ def _pilot(args, cfg, client) -> int:
     """
     if not Path(args.pairs).is_file():
         raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first, or pass --pairs")
+    pairs = load_pairs(args.pairs)
+    # Verify before slicing: --n is a view of the frozen set, not a new set.
+    _verify_frozen_pairs(pairs, args.split)
     os.environ["ALLOW_UNTRACKED"] = "1"
     print("pilot run: credit-light diagnostic, local logging only")
-    pairs = load_pairs(args.pairs)[:args.n]
+    pairs = pairs[:args.n]
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     # Model name in the filename: pilots for two models in the same second
     # must not overwrite each other.
@@ -295,14 +298,17 @@ def _parse_grid(raw: str) -> list[float]:
 def _calibrate(args, cfg, client) -> int:
     """Sweep confidence_threshold; print + persist per-threshold diagnostics.
 
-    No wandb, no guard, and before the fingerprint gate: this is a dev
-    diagnostic whose whole point is to pick the threshold before a real run.
+    No wandb and no untracked-run guard, but the same split/digest gate as the
+    main path: a diagnostic must not evaluate mislabeled pairs either.
     """
     if args.policy != "confidence":
         raise SystemExit("--calibrate requires --policy confidence")
     if not Path(args.pairs).is_file():
         raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first, or pass --pairs")
-    pairs = load_pairs(args.pairs)[:args.n]
+    pairs = load_pairs(args.pairs)
+    # Verify before slicing: --n is a view of the frozen set, not a new set.
+    _verify_frozen_pairs(pairs, args.split)
+    pairs = pairs[:args.n]
     table = {}
     for threshold in _parse_grid(args.threshold_grid):
         try:
