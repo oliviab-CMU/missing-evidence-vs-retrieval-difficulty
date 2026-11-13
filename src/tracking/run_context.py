@@ -64,8 +64,11 @@ def _git_commit() -> str:
 def _unique_meta_path(run_dir: Path) -> Path:
     """Return runs/<run_id>/meta.json, disambiguated if that directory exists.
 
-    run_id has one-second resolution; two launches in the same second must not
-    write into the same run directory. Existing content is never overwritten.
+    run_id has one-second resolution, so repeated or sequential launches within
+    the same second would otherwise reuse a directory; a numeric suffix picks
+    the next free name instead. Existing content is never overwritten. This is
+    a check-then-create loop with no atomicity guarantee, so it does not defend
+    against genuinely concurrent launches racing on the same name.
     """
     candidate, n = run_dir, 2
     while candidate.exists():

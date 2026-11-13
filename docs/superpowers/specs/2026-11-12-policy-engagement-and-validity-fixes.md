@@ -93,7 +93,7 @@ into a new CLI entry `run_experiment.py --compare` that loads two results
 JSONL files (`--compare-a`, `--compare-b`) and prints/writes the CI table.
 The within-condition paired CI is retained (descriptive), clearly labeled
 `within_condition_paired_ci` in the summary; the cross-policy CI is added as
-`cross_policy_paired_ci`. `aggregate()` also gains `mean_turns_to_abstain`
+`cross_policy_ci`. `aggregate()` also gains `mean_turns_to_abstain`
 per condition (mean turns over episodes ending in abstain only).
 
 ## Decision 6: audit efficiency + construction fixes
