@@ -78,6 +78,8 @@ when empty the first entry is served. The Modal app is named after the model
 slug (`serve-qwen3.5-9b`). The registry entry's parser is wired into vLLM as
 `tool_call_parser` with `enable_auto_tool_choice=True` — without these the
 served model returns plain text and the agent can never emit tool calls.
+When `MODAL_MODELS` is set, the runner also validates `MODAL_MODEL` against
+the registry and exits with the valid ids if it is not an entry.
 
 **Costs warning:** `modal serve` keeps a GPU container alive while the
 process runs. Ctrl-C stops it. `GPU_CONFIG`/`MAX_MODEL_LEN` in
