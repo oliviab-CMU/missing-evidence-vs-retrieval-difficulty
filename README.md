@@ -21,8 +21,12 @@ in the *missing twin* it is replaced by a distractor. A standard agent, a
 confidence-based stopping agent, and an evidence-record agent (each with
 search / read / answer / abstain tools) run over both twins. Success requires
 both decisions: answer correctly on available twins, abstain on missing
-twins. We also measure premature refusal, unsupported answers, exhaustion,
-and cost, with a full-context control.
+twins. The confidence agent also reports a confidence scalar each turn via
+a `report_confidence` tool, and the evidence agent maintains a structured
+evidence record (relations, linked passages, unresolved flags) that the
+harness re-injects each turn. We also measure premature refusal, unsupported
+answers, exhaustion, engagement, turns-to-abstain, and cost, with a
+full-context control.
 
 ## Design decisions
 
@@ -68,18 +72,39 @@ paired-CI line first, then the engagement-summary line.
         --compare-a results/dev_evidence.jsonl \
         --compare-b results/dev_standard.jsonl
 
-## Repository layout
+Stopping parameters apply to `--pilot` and main episode runs (defaults in
+parentheses; `--calibrate` sweeps the confidence threshold from its own grid
+and ignores `--confidence-threshold`):
 
-The framework for building the matched pairs and running the policies is being
-co-designed. Planned structure:
+- `--confidence-threshold` (0.3) — below this, a `report_confidence` report
+  counts toward forced abstention
+- `--conf-patience` (2) — consecutive sub-threshold reports before the
+  confidence policy force-abstains
+- `--evidence-patience` (2) — turns without new evidence-record progress
+  before the evidence policy force-abstains
+
+Non-default values appear in the wandb run name as variant tags
+(`thresh0.5`, `confpat3`, `evpatience3`), so runs differing only in stopping
+parameters stay distinguishable.
+
+## Repository layout
 
 ```
 src/
-  pairs/          # matched question-pair construction (available / missing twins)
-  agents/         # the three policies: standard, confidence-based, evidence-record
-  env/            # tools: search, read, answer, abstain
-  eval/           # metrics, paired confidence intervals, cross-policy CI, full-context control
-  data/           # pilot + held-out pair sets (frozen after data decision)
+  pairs/          # matched pair construction: MuSiQue adaptation, distractor
+                  #   mining, entity matching, tone matching, audit, freeze
+  agents/         # ReAct harness + three policies (standard, confidence,
+                  #   evidence-record) + LLM client, judge config, prompts
+  env/            # tools: search, read, answer, abstain, report_confidence,
+                  #   evidence-record actions; BM25 retrieval; pool state
+  eval/           # metrics, paired CIs, cross-policy CI, engagement summary,
+                  #   full-context control, reporting
+  tracking/       # wandb tracking, run naming/variant tags, dotenv loader
+  data/           # dev (100 pairs) + held-out (250 pairs), frozen after audit
+  run_experiment.py   # CLI: --audit / episodes / --pilot / --calibrate /
+                      #   --compare / --full-context
+modal/            # Modal scaffolding: vLLM serving, in-cloud experiment runs
+tests/            # mirror tests per module; FakeLLM doubles, no network
 docs/
   superpowers/specs/   # design docs as they are written
 ```

@@ -22,6 +22,8 @@ it, so the scripts here never shadow `import modal`.
 
 The container needs every provider env var the run reads (`SAIL_*` or
 `FIREWORKS_*`/`MODAL_*` for the episodes, `WANDB_API_KEY` for tracking).
+Stopping parameters (`--confidence-threshold`, `--evidence-patience`,
+`--conf-patience`) are plain CLI flags and work inside Modal unchanged.
 Add them to the Modal secret the same way you added the wandb key, or switch
 `modal/run_experiment_modal.py` to mount the values you need. The runner
 inside the container is non-interactive: either include a working
