@@ -250,17 +250,63 @@ def test_default_run_name_has_no_seed_tag(monkeypatch, tmp_path):
     def _ctx(seed):
         args = type("A", (), {"seed": seed, "interactive": False,
                               "policy": "evidence", "split": "dev",
-                              "model_config": "X"})()
+                              "model_config": "X",
+                              "confidence_threshold": 0.3,
+                              "evidence_patience": 2,
+                              "conf_patience": 2})()
         cfg = type("C", (), {"model": "m", "price_in": None,
                              "price_out": None})()
         return rx.resolve_tracking(args, cfg, fingerprint_seed=None)[0]
 
     default_ctx = _ctx(0)
     assert "seed0" not in default_ctx.run_name
+    # Stopping knobs at their defaults must not tag a default run either.
+    for tag in ("thresh", "evpatience", "confpat"):
+        assert tag not in default_ctx.run_name
     assert default_ctx.run_name.startswith("evidence_dev_")
 
     seeded_ctx = _ctx(42)
     assert "seed42" in seeded_ctx.run_name
+
+
+def test_non_default_stopping_args_reach_harness_and_name(monkeypatch, tmp_path):
+    # --evidence-patience / --confidence-threshold must reach the Harness
+    # constructor and appear as variant tags in the run name.
+    from src import run_experiment as rx
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out), "--evidence-patience", "3",
+               "--conf-patience", "3", "--confidence-threshold", "0.5"])
+    assert rc == 0
+    kw = _FakeHarness.calls[0]
+    assert kw["evidence_patience"] == 3
+    assert kw["conf_patience"] == 3
+    assert kw["confidence_threshold"] == 0.5
+    meta = json.loads(next((tmp_path / "runs").rglob("meta.json")).read_text())
+    assert "evpatience3" in meta["run_name"]
+    assert "confpat3" in meta["run_name"]
+    assert "thresh0.5" in meta["run_name"]
+
+
+def test_default_stopping_args_reach_harness_unchanged(monkeypatch, tmp_path):
+    # The main episode path must see the documented defaults: 0.3/2/2.
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    out = tmp_path / "out.jsonl"
+    rc = _run(tmp_path, monkeypatch,
+              ["--split", "dev", "--pairs", "p.jsonl",
+               "--no-interactive", "--model-config", "X",
+               "--out", str(out)])
+    assert rc == 0
+    kw = _FakeHarness.calls[0]
+    assert kw["evidence_patience"] == 2
+    assert kw["conf_patience"] == 2
+    assert kw["confidence_threshold"] == 0.3
 
 
 def test_build_run_context_seed_tag_via_runner_defaults(monkeypatch):
@@ -270,7 +316,8 @@ def test_build_run_context_seed_tag_via_runner_defaults(monkeypatch):
     monkeypatch.delenv("WANDB_MODE", raising=False)
     common = dict(model="m", provider="X", policy="evidence", split="dev",
                   timestamp="20261109-153012")
-    defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+    defaults = {"max_turns": 15, "confidence_threshold": 0.3,
+                "evidence_patience": 2, "conf_patience": 2,
                 "seed": 0, "cost_known": False}
     base = dict(defaults, max_turns=15, seed=0, cost_known=False)
     assert build_run_context(
@@ -426,6 +473,30 @@ def test_compare_unknown_pair_id_raises_systemexit(monkeypatch, tmp_path):
                         "--pairs", str(pairs_path)],
                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
     assert "zzz" in str(exc.value)
+
+
+def test_compare_rejects_unknown_condition(monkeypatch, tmp_path):
+    # A typo'd condition must fail loudly, not silently yield n_pairs: 0.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    b_path.write_text(json.dumps({
+        "pair_id": "p1", "condition": "availabe", "policy": "x",
+        "result": {"action": "answer", "answer": "y", "reason": None,
+                   "turns": 1, "trace": []},
+        "model": "m", "seed": 0, "run_id": "r", "episode_id": "p1_availabe",
+        "total_cost_usd": 0.0}) + "\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--compare",
+                        "--compare-a", str(a_path),
+                        "--compare-b", str(b_path),
+                        "--pairs", str(pairs_path)],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
+    msg = str(exc.value)
+    assert "availabe" in msg
+    assert str(b_path) in msg
+    assert "line 1" in msg
+    assert "condition" in msg
 
 
 class _AuditStop(Exception):
@@ -585,6 +656,25 @@ def test_calibrate_sweeps_grid_and_writes_table(monkeypatch, tmp_path, capsys):
     cal = list((tmp_path / "results" / "pilot").glob("calibration_*.json"))
     assert len(cal) == 1
     assert set(json.loads(cal[0].read_text())) == {"0.3", "0.5"}
+
+
+def test_calibrate_ignores_confidence_threshold_override(
+        monkeypatch, tmp_path, capsys):
+    # --calibrate owns confidence_threshold: the grid must win over the flag.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _patch_pilot_seams(monkeypatch, [_pair("p1")])
+    _assert_no_tracking(monkeypatch)
+    _EngagedHarness.thresholds = []
+    rc = rx.main_parsed(["--calibrate", "--policy", "confidence", "--n", "1",
+                         "--threshold-grid", "0.4,0.6",
+                         "--confidence-threshold", "0.9",
+                         "--split", "dev", "--model-config", "X",
+                         "--no-interactive"], env=_ENV)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert set(payload) == {"0.4", "0.6"}
+    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.4, 0.6]
 
 
 def test_calibrate_requires_confidence_policy(monkeypatch, tmp_path):

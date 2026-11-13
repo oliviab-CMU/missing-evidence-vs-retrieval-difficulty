@@ -13,8 +13,9 @@ PROMPT_SYSTEM_VERSION = "1"
 # Parameter-key -> tag abbreviation for run names (longest match first).
 _ABBREVIATIONS = {
     "confidence_threshold": "thresh",
+    "evidence_patience": "evpatience",
+    "conf_patience": "confpat",
     "max_turns": "maxturns",
-    "patience": "patience",
     "seed": "seed",
     "fullcontext": "fullcontext",
 }

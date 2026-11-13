@@ -60,14 +60,19 @@ def resolve_tracking(args, cfg, fingerprint_seed):
     """
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     cost_known = cfg.price_in is not None and cfg.price_out is not None
-    defaults = {"max_turns": 15, "confidence_threshold": 0.3, "patience": 2,
+    defaults = {"max_turns": 15, "confidence_threshold": 0.3,
+                "evidence_patience": 2, "conf_patience": 2,
                 # seed defaults to 0; without this every default run would be
                 # tagged seed0. Only non-zero seeds are variants.
                 "seed": 0,
                 # cost_known is derived, not tunable; mirroring it in defaults
                 # keeps it out of the variant tags in the run name.
                 "cost_known": cost_known}
-    params = {"max_turns": 15, "seed": args.seed, "cost_known": cost_known}
+    params = {"max_turns": 15,
+              "confidence_threshold": args.confidence_threshold,
+              "evidence_patience": args.evidence_patience,
+              "conf_patience": args.conf_patience,
+              "seed": args.seed, "cost_known": cost_known}
     interactive = args.interactive  # None => build_run_context resolves via TTY
     try:
         ctx = build_run_context(
@@ -107,7 +112,8 @@ def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | No
 
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  out_path: Path | None, tracker, run_id: str,
-                 confidence_threshold: float = 0.3):
+                 confidence_threshold: float = 0.3,
+                 evidence_patience: int = 2, conf_patience: int = 2):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path and --pilot (which passes a NullTracker).
@@ -124,7 +130,9 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     with handle as f:
         for pair in pairs:
             harness = Harness(client, policy=policy, model=model, seed=seed,
-                              confidence_threshold=confidence_threshold)
+                              confidence_threshold=confidence_threshold,
+                              evidence_patience=evidence_patience,
+                              conf_patience=conf_patience)
             for condition in ("available", "missing"):
                 twin = pair.available if condition == "available" else pair.missing
                 episode_id = f"{pair.pair_id}_{condition}"
@@ -159,7 +167,10 @@ def _pilot(args, cfg, client) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     outcomes, episode_results = run_episodes(
         pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-        out_path=out_path, tracker=NullTracker(), run_id="pilot")
+        out_path=out_path, tracker=NullTracker(), run_id="pilot",
+        confidence_threshold=args.confidence_threshold,
+        evidence_patience=args.evidence_patience,
+        conf_patience=args.conf_patience)
     summary = aggregate(outcomes, pairs)
     engagement = engagement_summary(episode_results)
     print(json.dumps(summary["within_condition_paired_ci"]))
@@ -191,7 +202,9 @@ def _calibrate(args, cfg, client) -> int:
         outcomes, episode_results = run_episodes(
             pairs, client, policy="confidence", model=cfg.model,
             seed=args.seed, out_path=None, tracker=NullTracker(),
-            run_id="calibrate", confidence_threshold=threshold)
+            run_id="calibrate", confidence_threshold=threshold,
+            evidence_patience=args.evidence_patience,
+            conf_patience=args.conf_patience)
         summary = aggregate(outcomes, pairs)
         table[f"{threshold:g}"] = {
             "available": summary["by_condition"]["available"],
@@ -208,12 +221,27 @@ def _calibrate(args, cfg, client) -> int:
 
 
 def _read_results(path: str) -> list[dict]:
-    """Read an episode-loop results JSONL file; SystemExit if absent/empty."""
+    """Read an episode-loop results JSONL file; SystemExit if absent/empty.
+
+    Each record's ``condition`` is validated here: a typo would otherwise be
+    silently filtered out by the per-condition cross-policy pairing, yielding
+    an ``n_pairs: 0`` row instead of an error.
+    """
     p = Path(path)
     if not p.is_file():
         raise SystemExit(f"compare results file not found: {path}")
-    records = [json.loads(line) for line in
-               p.read_text(encoding="utf-8").splitlines() if line.strip()]
+    records = []
+    for lineno, line in enumerate(
+            p.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        condition = rec.get("condition")
+        if condition not in ("available", "missing"):
+            raise SystemExit(
+                f"compare results file {path} line {lineno}: invalid "
+                f"condition {condition!r} (expected 'available' or 'missing')")
+        records.append(rec)
     if not records:
         raise SystemExit(f"compare results file is empty: {path}")
     return records
@@ -270,6 +298,11 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--calibrate", action="store_true")
     ap.add_argument("--threshold-grid", type=str, default="0.2,0.3,0.4,0.5")
+    # Harness stopping knobs. --calibrate ignores --confidence-threshold: its
+    # grid owns that value (the flag only applies to pilot/main runs).
+    ap.add_argument("--confidence-threshold", type=float, default=0.3)
+    ap.add_argument("--evidence-patience", type=int, default=2)
+    ap.add_argument("--conf-patience", type=int, default=2)
     ap.add_argument("--allow-untracked", action="store_true")
     ap.add_argument("--interactive", dest="interactive",
                     action="store_true", default=None)
@@ -355,7 +388,10 @@ def main_parsed(argv: list[str], env: dict) -> int:
     try:
         outcomes, episode_results = run_episodes(
             pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-            out_path=out_path, tracker=tracker, run_id=ctx.run_id)
+            out_path=out_path, tracker=tracker, run_id=ctx.run_id,
+            confidence_threshold=args.confidence_threshold,
+            evidence_patience=args.evidence_patience,
+            conf_patience=args.conf_patience)
         summary = aggregate(outcomes, pairs)
         engagement = engagement_summary(episode_results)
         summary["policy_engagement"] = engagement
