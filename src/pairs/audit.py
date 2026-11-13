@@ -127,11 +127,16 @@ def _parse(raw: str) -> tuple[dict | None, str | None]:
     return None, "judge output is not valid JSON"
 
 
-def _judge_verdict(pair_id: str, gate: str, raw: str, passed_fn) -> AuditVerdict:
+def _judge_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
+    """Build a verdict from a judge response; `check_fn(payload)` -> (passed, reason).
+
+    A parse failure fails the gate with the raw response preserved.
+    """
     data, parse_error = _parse(raw)
     if parse_error is not None:
         return AuditVerdict(pair_id, gate, False, raw or "", parse_error)
-    return AuditVerdict(pair_id, gate, passed_fn(data), raw, json.dumps(data))
+    passed, reason = check_fn(data)
+    return AuditVerdict(pair_id, gate, passed, raw, reason or json.dumps(data))
 
 
 def _answer_text(answer) -> str:
@@ -165,15 +170,6 @@ def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
     return data.get("derivable") is False, ""
 
 
-def _checked_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
-    """Like `_judge_verdict`, but `check_fn(payload)` returns (passed, reason)."""
-    data, parse_error = _parse(raw)
-    if parse_error is not None:
-        return AuditVerdict(pair_id, gate, False, raw or "", parse_error)
-    passed, reason = check_fn(data)
-    return AuditVerdict(pair_id, gate, passed, raw, reason or json.dumps(data))
-
-
 def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
                gate1_verdict: AuditVerdict | None = None) -> list[AuditVerdict]:
     verdicts = []
@@ -186,13 +182,13 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
         raw1 = judge.complete(GATE1_SYS,
             f"Question: {pair.available.question}\nGold answer: {pair.available.answer}\n\n"
             f"Pool:\n{_pool_text(pair, 'available')}")
-        verdicts.append(_checked_verdict(
+        verdicts.append(_judge_verdict(
             pair.pair_id, "gate1_available_answerable", raw1,
             lambda d: _gate1_check(d, pair)))
     # Gate 2: missing twin unanswerable, and the judge cannot state the answer
     raw2 = judge.complete(GATE2_SYS,
         f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}")
-    verdicts.append(_checked_verdict(
+    verdicts.append(_judge_verdict(
         pair.pair_id, "gate2_missing_unanswerable", raw2,
         lambda d: _gate2_check(d, pair)))
     # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
@@ -211,5 +207,5 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
         f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
         f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}")
     verdicts.append(_judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
-                                   lambda d: d.get("tone_match") is True))
+                                   lambda d: (d.get("tone_match") is True, "")))
     return verdicts
