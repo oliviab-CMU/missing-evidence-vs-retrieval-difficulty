@@ -507,7 +507,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
         return 0
 
     # Dev diagnostics: before the pairs_fingerprint.json existence gate (they
-    # run before the audit freeze) and before any tracking setup (explicitly
+    # require the audit to have run first) and before any tracking setup (explicitly
     # untracked). The split/digest check still runs inside _pilot/_calibrate.
     if args.pilot:
         return _pilot(args, cfg, client)

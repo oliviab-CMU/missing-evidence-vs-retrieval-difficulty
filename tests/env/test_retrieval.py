@@ -11,5 +11,6 @@ def test_build_bm25_indexes_title_plus_text():
     query = "norway.".split()
     # Term occurs in 1 of 3 docs, so idf is positive and the hit scores above zero.
     assert len(bm25.get_scores(query)) == 3 and bm25.get_scores(query)[0] > 0
-    # Title and text are both indexed: a title-only term ("oslo") scores.
-    assert bm25.get_scores("oslo".split())[0] > 0
+    # Title and text are both indexed: a title-only term ("filler", which
+    # appears in no text) scores in its document.
+    assert bm25.get_scores("filler".split())[2] > 0
