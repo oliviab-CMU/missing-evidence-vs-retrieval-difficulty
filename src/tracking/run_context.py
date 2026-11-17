@@ -5,10 +5,11 @@ import os
 import re
 import subprocess
 import sys
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-PROMPT_SYSTEM_VERSION = "1"
+PROMPT_SYSTEM_VERSION = "2"
 
 # Parameter-key -> tag abbreviation for run names (longest match first).
 _ABBREVIATIONS = {
@@ -109,7 +110,7 @@ def build_run_context(model: str, provider: str, policy: str, split: str,
                 "ALLOW_UNTRACKED=1 to proceed with local-only logging.")
     tags = variant_tags(params, defaults)
     stem = artifact_stem(split, policy, model, tags)
-    run_id = f"{stem}_{timestamp}"
+    run_id = f"{stem}_{timestamp}_{uuid.uuid4().hex[:8]}"
     # The wandb run name omits the model: the project is already per-model, so
     # repeating it in every run label adds noise but no information.
     run_name = "_".join([policy, split] + tags + [timestamp])

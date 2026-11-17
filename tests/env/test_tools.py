@@ -58,6 +58,7 @@ def test_evidence_actions_only_when_record_present():
     assert "note_relation" in names and "link_passage" in names and "flag_unresolved" in names
     out = with_rec.call("note_relation", {"relation_id": 1, "description": "country of Nissedal"})
     assert "country of Nissedal" in out          # re-rendered record returned
+    with_rec.call("read", {"idx": 0})
     assert with_rec.call("link_passage", {"relation_id": 1, "paragraph_idx": 0}) is True or isinstance(out, str)
 
 
@@ -101,3 +102,22 @@ def test_read_truncates_to_result_bound():
     out = reg.call("read", {"idx": 1})
     assert out.endswith("[... truncated]")
     assert len(out) == 20 + len("\n[... truncated]")
+
+
+def test_unread_link_is_rejected_until_read():
+    record = EvidenceRecord()
+    reg = ToolRegistry(Pool(twin()), record=record)
+    reg.call("note_relation", {"relation_id": 1, "description": "country"})
+    with pytest.raises(ToolArgError, match="read the passage"):
+        reg.call("link_passage", {"relation_id": 1, "paragraph_idx": 0})
+    assert not record.linked_passages
+    reg.call("read", {"idx": 0})
+    reg.call("link_passage", {"relation_id": 1, "paragraph_idx": 0})
+    assert record.linked_passages == [(1, 0)]
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.1])
+def test_confidence_range_enforced(value):
+    reg = ToolRegistry(Pool(twin()), confidence_mode=True)
+    with pytest.raises(ToolArgError, match="between 0 and 1"):
+        reg.call("report_confidence", {"confidence": value})

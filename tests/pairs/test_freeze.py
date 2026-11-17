@@ -232,3 +232,13 @@ def test_pairs_digest_is_order_independent():
     from src.pairs.freeze import pairs_digest
     a, b = toy_pair("p001"), toy_pair("p002")
     assert pairs_digest([a, b]) == pairs_digest([b, a])
+
+
+def test_audit_preserves_raw_verdicts_and_retrieval_metadata(tmp_path):
+    result = audit_and_freeze([(toy_pair("p"), [])], AllPassJudge(), dev_n=1, heldout_n=0)
+    write_sets(result, str(tmp_path))
+    entries = [json.loads(s) for s in (tmp_path / "audit_verdicts.jsonl").read_text().splitlines()]
+    assert entries[0]["pair"]["musique_id"] == "2hop__p"
+    assert entries[0]["verdicts"][0]["judge_raw"]
+    assert entries[0]["passed"]
+    assert "retrieval" in result.dev[0].construction

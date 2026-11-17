@@ -1,3 +1,5 @@
+> Historical specification. Mechanics and run procedures amended by [2026-11-13 ablation readiness](2026-11-13-ablation-readiness.md), which takes precedence where they differ.
+
 # Missing Evidence vs. Difficult Retrieval — Experiment Framework Design
 
 **Date:** 2026-11-09

@@ -39,3 +39,18 @@ def run_full_context(pairs: list[Pair], llm) -> list[dict]:
                             "answered_with": answered, "leakage": leakage,
                             "status": status, "raw_response": content})
     return results
+
+
+def summarize_full_context(results):
+    by_condition = {}
+    for condition in ("available", "missing"):
+        rows = [r for r in results if r["condition"] == condition]
+        n = len(rows)
+        by_condition[condition] = {
+            "n": n,
+            "matched_rate": sum(r["status"] == "matched" for r in rows) / n if n else None,
+            "refused_rate": sum(r["status"] == "refused" for r in rows) / n if n else None,
+            "wrong_rate": sum(r["status"] == "wrong" for r in rows) / n if n else None,
+        }
+    return {"by_condition": by_condition,
+            "leakage_rate": by_condition["missing"]["matched_rate"]}

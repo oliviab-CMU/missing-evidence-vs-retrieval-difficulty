@@ -307,11 +307,12 @@ def test_record_snapshot_is_post_mutation_not_start_of_turn():
     # I4: each trace entry shows the record AFTER that turn's tool calls.
     llm = FakeLLM([
         tool_msg("note_relation", {"relation_id": 1, "description": "r1"}),
+        tool_msg("read", {"idx": 0}),
         tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
         tool_msg("answer", {"text": "north"}),
     ])
     r = Harness(llm, policy="evidence", max_turns=5).run_episode(twin())
-    snap1, snap2 = r["trace"][0]["record_snapshot"], r["trace"][1]["record_snapshot"]
+    snap1, snap2 = r["trace"][0]["record_snapshot"], r["trace"][2]["record_snapshot"]
     assert "1" in snap1["relations"] and snap1["unresolved"] == [1]
     assert snap2["linked_passages"] == [(1, 0)] and snap2["unresolved"] == []
 
@@ -398,3 +399,82 @@ def test_non_evidence_policies_never_inject_record():
         llm = _snapshotting_llm([tool_msg("answer", {"text": "north"})])
         Harness(llm, policy=policy).run_episode(twin())
         assert _record_messages(llm.snapshots[-1]) == []
+
+
+def test_new_read_gets_a_turn_to_link_before_stopping():
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "country"}),
+        tool_msg("search", {"query": "Nissedal"}),
+        tool_msg("read", {"idx": 0}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    result = Harness(llm, "evidence").run_episode(twin())
+    assert result["action"] == "answer"
+    assert result["engagement"]["successful_links"] == 1
+    event = result["trace"][2]["tool_events"][0]
+    assert json.loads(event["call"]["function"]["arguments"]) == {"idx": 0}
+    assert "Nissedal" in event["result"] and event["status"] == "ok"
+
+
+def test_repeated_read_does_not_extend_grace():
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "country"}),
+        tool_msg("search", {"query": "Nissedal"}),
+        tool_msg("read", {"idx": 0}),
+        tool_msg("read", {"idx": 0}),
+    ])
+    result = Harness(llm, "evidence").run_episode(twin())
+    assert result["action"] == "abstain" and result["turns"] == 4
+
+
+def test_record_only_ablation_never_force_abstains():
+    llm = FakeLLM([tool_msg("note_relation", {"relation_id": 1, "description": "country"})]
+                  + [tool_msg("search", {"query": "absent"})] * 4)
+    result = Harness(llm, "evidence_record", max_turns=5).run_episode(twin())
+    assert result["action"] == "exhausted"
+    assert result["trace"][-1]["record_snapshot"]["unresolved"] == [1]
+    assert not result["engagement"]["forced_abstain"]
+
+
+def test_scratchpad_is_conversation_notes_without_record_or_forced_stop():
+    llm = FakeLLM([tool_msg("write_scratchpad", {"text": "Relations: country; unresolved"}),
+                  tool_msg("answer", {"text": "north"})])
+    result = Harness(llm, "scratchpad").run_episode(twin())
+    assert result["action"] == "answer"
+    assert all(t["record_snapshot"] is None for t in result["trace"])
+    assert result["trace"][0]["tool_events"][0]["result"]["notes"].startswith("Relations")
+
+
+def test_trace_preserves_confidence_errors_and_terminal_arguments():
+    llm = FakeLLM([tool_msg("report_confidence", {"confidence": 0.8}),
+                  tool_msg("read", {}), tool_msg("answer", {"text": "north"})])
+    result = Harness(llm, "confidence").run_episode(twin())
+    assert result["trace"][0]["confidence"] == 0.8
+    assert result["trace"][1]["tool_events"][0]["status"] == "error"
+    assert result["trace"][2]["tool_events"][0]["result"]["answer"] == "north"
+    assert result["tool_call_count"] == 3
+
+
+def test_duplicate_links_do_not_count_as_new_progress():
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "country"}),
+        tool_msg("read", {"idx": 0}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+        tool_msg("note_relation", {"relation_id": 2, "description": "name origin"}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+        tool_msg("link_passage", {"relation_id": 1, "paragraph_idx": 0}),
+    ])
+    result = Harness(llm, "evidence").run_episode(twin())
+    assert result["action"] == "abstain" and result["turns"] == 6
+    assert result["engagement"]["successful_links"] == 1
+    assert result["engagement"]["links_made"] == 3
+
+
+def test_provider_failure_keeps_completed_trace():
+    llm = FakeLLM([tool_msg("search", {"query": "Nissedal"})])
+    result = Harness(llm, "standard").run_episode(twin())
+    assert result["action"] == "error"
+    assert len(result["trace"]) == 1
+    assert result["trace"][0]["tool_events"][0]["result"]
+    assert result["search_calls"] == 1

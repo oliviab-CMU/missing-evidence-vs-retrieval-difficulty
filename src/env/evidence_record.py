@@ -33,6 +33,8 @@ class EvidenceRecord:
         relation_id = _relation_id(relation_id)
         if relation_id not in self.relations:
             return False
+        if (relation_id, paragraph_idx) in self.linked_passages:
+            return False
         self.linked_passages.append((relation_id, paragraph_idx))
         self.unresolved.discard(relation_id)
         return True

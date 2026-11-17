@@ -1,6 +1,6 @@
 """CLI entry points: audit/freeze pipeline, episode runs, full-context control."""
 from __future__ import annotations
-import argparse, contextlib, json, os, sys
+import argparse, contextlib, json, os, sys, uuid, copy, math
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -13,13 +13,25 @@ from src.agents.model_registry import models_from_env, resolve, ModelRegistryErr
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate, engagement_summary
-from src.eval.cross_policy import cross_policy_ci
-from src.eval.full_context import run_full_context
+from src.eval.cross_policy import cross_policy_ci, joint_policy_ci
+from src.eval.full_context import run_full_context, summarize_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, confirm_untracked,
                                       sanitize_model, write_meta,
                                       UntrackedRunError)
 from src.tracking.wandb_tracker import make_tracker, NullTracker, CATEGORY_RENAMES
+
+def _run_config(args, cfg, pairs):
+    from src.tracking.run_context import _git_commit
+    return {"model": cfg.model, "provider": args.model_config, "split": args.split,
+            "policy": args.policy, "temperature": cfg.temperature,
+            "max_tokens": cfg.max_tokens, "api_seed": cfg.api_seed, "seed": args.seed,
+            "max_turns": args.max_turns, "confidence_threshold": args.confidence_threshold,
+            "conf_patience": args.conf_patience, "evidence_patience": args.evidence_patience,
+            "max_tool_result_chars": int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000")),
+            "pairs_sha256": pairs_digest(pairs), "pair_ids": [p.pair_id for p in pairs],
+            "git_commit": _git_commit(), "n": len(pairs)}
+
 
 def load_pairs(path: str):
     lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
@@ -43,6 +55,34 @@ class LLMJudge(JudgeClient):
 
 # Category renamed at the logging boundary (code term -> proposal term); the
 # summary uses the same rename, so per-episode and summary keys stay aligned.
+def observed_support(twin, result):
+    read_ids = set()
+    for turn in result.get("trace", []):
+        for event in turn.get("tool_events", []):
+            call = event.get("call") or {}
+            if not isinstance(call, dict):
+                continue
+            function = call.get("function", {})
+            if not isinstance(function, dict):
+                continue
+            if function.get("name") != "read" or event.get("status") != "ok":
+                continue
+            args = function.get("arguments")
+            try:
+                args = json.loads(args) if isinstance(args, str) else args
+                idx = int(args["idx"])
+            except (ValueError, TypeError, KeyError):
+                continue
+            if any(p.idx == idx for p in twin.paragraphs):
+                read_ids.add(idx)
+    support_ids = {s.paragraph_support_idx for s in twin.decomposition}
+    if twin.condition == "missing":
+        support_ids.discard(twin.removed_paragraph_idx)
+    return {"read_ids": sorted(read_ids), "present_support_ids": sorted(support_ids),
+            "present_support_read": sorted(support_ids & read_ids),
+            "all_present_support_read": support_ids <= read_ids}
+
+
 def _episode_counts(outcomes) -> dict:
     counts = Counter(CATEGORY_RENAMES.get(o.category, o.category)
                      for o in outcomes)
@@ -52,7 +92,7 @@ def _episode_counts(outcomes) -> dict:
             **{f"action/{k}": v for k, v in acts.items()}}
 
 
-def resolve_tracking(args, cfg, fingerprint_seed):
+def resolve_tracking(args, cfg, fingerprint_seed, provenance=None):
     """Build run context, enforce the untracked-run guard, and make a tracker.
 
     Episode runs only: callers return before this for --audit. --full-context
@@ -70,8 +110,9 @@ def resolve_tracking(args, cfg, fingerprint_seed):
                 "temperature": 0.0, "max_tokens": 1024, "api_seed": None,
                 # cost_known is derived, not tunable; mirroring it in defaults
                 # keeps it out of the variant tags in the run name.
-                "cost_known": cost_known}
-    params = {"max_turns": 15,
+                "cost_known": cost_known, "n": None, "max_tool_result_chars": 8000}
+    params = {"max_turns": getattr(args, "max_turns", 15),
+              "n": getattr(args, "n", None), "max_tool_result_chars": int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000")),
               "confidence_threshold": args.confidence_threshold,
               "evidence_patience": args.evidence_patience,
               "conf_patience": args.conf_patience,
@@ -96,6 +137,8 @@ def resolve_tracking(args, cfg, fingerprint_seed):
     # Provenance for the frozen pair set; kept out of params so it cannot
     # produce a variant tag in the run name.
     ctx.config["fingerprint_seed"] = fingerprint_seed
+    if provenance:
+        ctx.config.update(provenance)
     write_meta(ctx)  # hard failure here (OSError propagates) — before episodes
     tracker = make_tracker(ctx)
     # wandb key present but unusable (bad/expired key, 401): WandbTracker
@@ -144,6 +187,10 @@ def _verify_frozen_pairs(pairs, split: str,
        a hand-edited or regenerated pair file, and any `--pairs` pointing
        somewhere else.
     """
+    if not pairs:
+        raise SystemExit("frozen pair set is empty")
+    if len({p.pair_id for p in pairs}) != len(pairs):
+        raise SystemExit("duplicate pair IDs in frozen set")
     mismatched = [p.pair_id for p in pairs if p.split != split]
     if mismatched:
         raise SystemExit(
@@ -177,11 +224,12 @@ _MAX_CONSECUTIVE_ERRORS = 5
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  out_path: Path | None, tracker, run_id: str,
                  confidence_threshold: float = 0.3,
-                 evidence_patience: int = 2, conf_patience: int = 2):
+                 evidence_patience: int = 2, conf_patience: int = 2,
+                 max_turns: int = 15, run_config: dict | None = None):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path and --pilot (which passes a NullTracker).
-    ``out_path=None`` skips writing (--calibrate only needs the aggregates).
+    ``out_path=None`` is an in-memory seam; calibration persists trajectories.
     Returns ``(outcomes, episode_results)`` where ``episode_results`` are the
     raw per-episode result dicts (engagement telemetry lives there).
 
@@ -192,15 +240,16 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     """
     outcomes = []
     episode_results = []
+    dataset_digest = pairs_digest(pairs)
     episode_idx = 0
     error_streak = 0
     last_error = None
-    # --calibrate passes out_path=None: it only needs the aggregates.
-    handle = (open(out_path, "w", encoding="utf-8") if out_path is not None
+    # Optional in-memory seam for callers; CLI runs always persist rows.
+    handle = (open(out_path, "x", encoding="utf-8") if out_path is not None
               else contextlib.nullcontext())
     with handle as f:
         for pair in pairs:
-            harness = Harness(client, policy=policy, model=model, seed=seed,
+            harness = Harness(client, policy=policy, model=model, seed=seed, max_turns=max_turns,
                               confidence_threshold=confidence_threshold,
                               evidence_patience=evidence_patience,
                               conf_patience=conf_patience)
@@ -225,10 +274,12 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                     last_error = result.get("reason")
                 else:
                     error_streak = 0
+                result["retrieval"] = observed_support(twin, result)
                 episode_results.append(result)
                 if f is not None:
                     f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
                                         "policy": policy, "result": result,
+                                        "run_config": run_config, "pairs_sha256": dataset_digest,
                                         "model": model, "seed": seed,
                                         "run_id": run_id, "episode_id": episode_id,
                                         "total_cost_usd": client.total_cost_usd},
@@ -267,15 +318,16 @@ def _pilot(args, cfg, client) -> int:
     # Model name in the filename: pilots for two models in the same second
     # must not overwrite each other.
     out_path = Path(f"results/pilot/{args.policy}_{args.split}_"
-                    f"{sanitize_model(cfg.model)}_{timestamp}.jsonl")
+                    f"{sanitize_model(cfg.model)}_{timestamp}_{uuid.uuid4().hex[:8]}.jsonl")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         outcomes, episode_results = run_episodes(
             pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-            out_path=out_path, tracker=NullTracker(), run_id="pilot",
+            out_path=out_path, tracker=NullTracker(), run_id=out_path.stem,
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
-            conf_patience=args.conf_patience)
+            conf_patience=args.conf_patience, max_turns=args.max_turns,
+            run_config=_run_config(args, cfg, pairs))
     except EpisodeErrorStreak as e:
         raise SystemExit(f"pilot ABORTED: {e}")
     summary = aggregate(outcomes, pairs)
@@ -290,51 +342,72 @@ def _parse_grid(raw: str) -> list[float]:
         values = [float(v) for v in raw.split(",") if v.strip()]
     except ValueError:
         raise SystemExit(f"--threshold-grid must be comma-separated floats: {raw!r}")
+    if any(not math.isfinite(v) or not 0 <= v <= 1 for v in values):
+        raise SystemExit("threshold grid values must be between 0 and 1")
     if not values:
         raise SystemExit("--threshold-grid must contain at least one value")
     return values
 
 
 def _calibrate(args, cfg, client) -> int:
-    """Sweep confidence_threshold; print + persist per-threshold diagnostics.
-
-    No wandb and no untracked-run guard, but the same split/digest gate as the
-    main path: a diagnostic must not evaluate mislabeled pairs either.
-    """
-    if args.policy != "confidence":
-        raise SystemExit("--calibrate requires --policy confidence")
+    """Dev-only sweeps with persisted raw trajectories and an explicit objective."""
+    if args.policy not in {"confidence", "evidence"}:
+        raise SystemExit("--calibrate requires --policy confidence or evidence")
+    if args.split != "dev":
+        raise SystemExit("calibration is dev-only")
     if not Path(args.pairs).is_file():
-        raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first, or pass --pairs")
+        raise SystemExit(f"pairs file not found: {args.pairs} — run --audit first")
     pairs = load_pairs(args.pairs)
-    # Verify before slicing: --n is a view of the frozen set, not a new set.
     _verify_frozen_pairs(pairs, args.split)
     pairs = pairs[:args.n]
+    if not pairs:
+        raise SystemExit("calibration requires nonempty dev pairs")
+    if args.policy == "confidence":
+        grid = _parse_grid(args.threshold_grid)
+        knob = "confidence_threshold"
+    else:
+        try:
+            grid = [int(v) for v in args.evidence_patience_grid.split(",")]
+        except ValueError:
+            raise SystemExit("evidence patience grid requires positive integers")
+        if not grid or min(grid) < 1:
+            raise SystemExit("evidence patience grid requires positive integers")
+        knob = "evidence_patience"
+    grid = sorted(set(grid))
+    stem = (f"calibration_{sanitize_model(cfg.model)}_{args.policy}_"
+            f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:8]}")
+    directory = Path("results/pilot")
+    directory.mkdir(parents=True, exist_ok=True)
     table = {}
-    for threshold in _parse_grid(args.threshold_grid):
+    for value in grid:
+        variant = copy.copy(args)
+        setattr(variant, knob, value)
+        config = _run_config(variant, cfg, pairs)
         try:
             outcomes, episode_results = run_episodes(
-                pairs, client, policy="confidence", model=cfg.model,
-                seed=args.seed, out_path=None, tracker=NullTracker(),
-                run_id="calibrate", confidence_threshold=threshold,
-                evidence_patience=args.evidence_patience,
-                conf_patience=args.conf_patience)
+                pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
+                out_path=directory / f"{stem}_{value:g}.jsonl", tracker=NullTracker(),
+                run_id=f"{stem}_{value:g}", confidence_threshold=variant.confidence_threshold,
+                evidence_patience=variant.evidence_patience, conf_patience=args.conf_patience,
+                max_turns=args.max_turns, run_config=config)
         except EpisodeErrorStreak as e:
-            # Abort the whole sweep: a systemic failure would otherwise
-            # produce a table of equally broken thresholds.
-            raise SystemExit(f"calibration ABORTED at threshold {threshold:g}: {e}")
+            raise SystemExit(f"calibration ABORTED at {knob}={value:g}: {e}")
+        if any(o.action == "error" for o in outcomes):
+            raise SystemExit("calibration contains episode errors; repair and rerun before selection")
         summary = aggregate(outcomes, pairs)
-        table[f"{threshold:g}"] = {
-            "available": summary["by_condition"]["available"],
-            "missing": summary["by_condition"]["missing"],
-            "engagement": engagement_summary(episode_results),
-        }
-    payload = json.dumps(table)
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    cal_path = Path(f"results/pilot/calibration_{sanitize_model(cfg.model)}"
-                    f"_{timestamp}.json")
-    cal_path.parent.mkdir(parents=True, exist_ok=True)
-    cal_path.write_text(json.dumps(table, indent=2), encoding="utf-8")
-    print(payload)
+        table[f"{value:g}"] = {"available": summary["by_condition"]["available"],
+                              "missing": summary["by_condition"]["missing"],
+                              "both_decisions_rate": summary["both_decisions_rate"],
+                              "config": config, "engagement": engagement_summary(episode_results)}
+    # Predeclared objective: joint success, then available success, then fewer turns.
+    selected = max(table, key=lambda k: (table[k]["both_decisions_rate"],
+        table[k]["available"]["success_rate"],
+        -table[k]["available"]["mean_turns"] - table[k]["missing"]["mean_turns"]))
+    (directory / f"{stem}.json").write_text(json.dumps(table, indent=2), encoding="utf-8")
+    (directory / f"{stem}.selection.json").write_text(json.dumps({
+        "objective": "joint_success_then_available_success_then_fewer_turns", "knob": knob,
+        "selected": selected, "config": table[selected]["config"]}, indent=2), encoding="utf-8")
+    print(json.dumps(table))
     return 0
 
 
@@ -349,6 +422,7 @@ def _read_results(path: str) -> list[dict]:
     if not p.is_file():
         raise SystemExit(f"compare results file not found: {path}")
     records = []
+    seen = set()
     for lineno, line in enumerate(
             p.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
@@ -359,22 +433,48 @@ def _read_results(path: str) -> list[dict]:
             raise SystemExit(
                 f"compare results file {path} line {lineno}: invalid "
                 f"condition {condition!r} (expected 'available' or 'missing')")
+        key = (rec.get("pair_id"), condition)
+        if key in seen:
+            raise SystemExit(f"duplicate pair/condition in {path}: {key}")
+        seen.add(key)
         records.append(rec)
     if not records:
         raise SystemExit(f"compare results file is empty: {path}")
     return records
 
 
-def _compare(path_a: str, path_b: str, pairs) -> dict:
+def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dict:
     """Cross-policy paired CI per condition over two results files.
 
     Runs offline: no tracker, no model client, no network.
     """
     by_id = {p.pair_id: p for p in pairs}
     outs = {}
+    file_records = {path: _read_results(path) for path in (path_a, path_b)}
+    for records in file_records.values():
+        for rec in records:
+            if rec["pair_id"] not in by_id:
+                raise SystemExit(f"pair_id {rec['pair_id']!r} is not in --pairs")
+    configurations = []
+    key_sets = []
     for path in (path_a, path_b):
         classified = []
-        for rec in _read_results(path):
+        records = file_records[path]
+        key_sets.append({(r["pair_id"], r["condition"]) for r in records})
+        configs = [r.get("run_config") for r in records]
+        if any(c != configs[0] for c in configs):
+            raise SystemExit("mixed run configurations in results")
+        config = configs[0]
+        if not config and not allow_legacy:
+            raise SystemExit("results lack provenance; --allow-legacy-results is descriptive only")
+        if config:
+            selected = [p for p in pairs if p.pair_id in {r["pair_id"] for r in records}]
+            if config.get("pairs_sha256") != pairs_digest(selected):
+                raise SystemExit("results dataset fingerprint does not match --pairs")
+        configurations.append(config)
+        for rec in records:
+            if rec["result"].get("action") == "error":
+                raise SystemExit("comparison contains infrastructure errors; repair and rerun")
             pair = by_id.get(rec["pair_id"])
             if pair is None:
                 raise SystemExit(
@@ -383,8 +483,19 @@ def _compare(path_a: str, path_b: str, pairs) -> dict:
             classified.append(classify_episode(pair, rec["condition"],
                                                rec["result"]))
         outs[path] = classified
+    if key_sets[0] != key_sets[1]:
+        raise SystemExit("comparison requires identical pair/condition coverage")
+    if any({c for p, c in key_sets[0] if p == pid} != {"available", "missing"}
+           for pid, _ in key_sets[0]):
+        raise SystemExit("comparison requires both twins for every pair")
+    if all(configurations):
+        for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", "git_commit"):
+            if configurations[0].get(key) != configurations[1].get(key):
+                raise SystemExit(f"incompatible comparison configurations: {key}")
     a_out, b_out = outs[path_a], outs[path_b]
-    return {"cross_policy": [cross_policy_ci(a_out, b_out, cond)
+    return {"legacy_descriptive": not all(configurations),
+            "joint_cross_policy": joint_policy_ci(a_out, b_out),
+            "cross_policy": [cross_policy_ci(a_out, b_out, cond)
                              for cond in ("available", "missing")],
             "cross_policy_lenient": [cross_policy_ci(a_out, b_out, cond,
                                                      metric="lenient")
@@ -420,7 +531,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pairs", type=str, default="src/data/dev_pairs.jsonl")
     ap.add_argument("--policy", type=str, default="evidence",
-                    choices=["standard", "confidence", "evidence"])
+                    choices=["standard", "confidence", "evidence", "evidence_record", "scratchpad"])
     ap.add_argument("--model-config", type=str, default="SAIL")
     ap.add_argument("--split", type=str, default="dev")
     ap.add_argument("--full-context", action="store_true")
@@ -430,6 +541,9 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--compare-b", type=str, default=None)
     ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--calibrate", action="store_true")
+    ap.add_argument("--max-turns", type=int, default=15)
+    ap.add_argument("--evidence-patience-grid", default="2,3,4,6")
+    ap.add_argument("--allow-legacy-results", action="store_true")
     ap.add_argument("--threshold-grid", type=str, default="0.2,0.3,0.4,0.5")
     # Harness stopping knobs. --calibrate ignores --confidence-threshold: its
     # grid owns that value (the flag only applies to pilot/main runs).
@@ -445,6 +559,14 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--no-interactive", dest="interactive",
                     action="store_false")
     args = ap.parse_args(argv)
+    if args.n is not None and args.n < 1:
+        ap.error("--n must be positive")
+    if min(args.max_turns, args.conf_patience, args.evidence_patience) < 1:
+        ap.error("turn and patience budgets must be positive")
+    if not 0 <= args.confidence_threshold <= 1:
+        ap.error("confidence threshold must be between 0 and 1")
+    if args.calibrate and args.split != "dev":
+        ap.error("calibration is dev-only")
     if args.n is None:
         # --audit needs a candidate budget; pilot/calibrate are small diagnostics.
         # Main and --full-context runs default to all pairs in --pairs.
@@ -456,8 +578,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
         os.environ["ALLOW_UNTRACKED"] = "1"
     # Checked before the client is built so the intended message wins even in
     # an environment with no provider credentials configured.
-    if args.calibrate and args.policy != "confidence":
-        raise SystemExit("--calibrate requires --policy confidence")
+    if args.calibrate and args.policy not in {"confidence", "evidence"}:
+        raise SystemExit("--calibrate requires --policy confidence or evidence")
 
     if args.compare:
         # Offline analysis path: no model client, no tracker, and deliberately
@@ -466,7 +588,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
         if not args.compare_a or not args.compare_b:
             raise SystemExit("--compare requires both --compare-a and --compare-b")
         print(json.dumps(_compare(args.compare_a, args.compare_b,
-                                  load_pairs(args.pairs))))
+                                  load_pairs(args.pairs), allow_legacy=args.allow_legacy_results)))
         return 0
 
     cfg = LLMConfig.from_env(args.model_config)
@@ -499,6 +621,10 @@ def main_parsed(argv: list[str], env: dict) -> int:
                                   heldout_n=250, seed=args.seed)
         # Provenance: a shared-model gate must be visible in the frozen set.
         result.fingerprint["judge_shared"] = judge_shared
+        result.fingerprint["audit_version"] = "2"
+        result.fingerprint["judge"] = {"model": judge_cfg.model, "base_url": judge_cfg.base_url,
+            "temperature": judge_cfg.temperature, "max_tokens": judge_cfg.max_tokens,
+            "api_seed": judge_cfg.api_seed}
         write_sets(result, "src/data")
         # Persist rejected pairs so gate failures are reported, not silently dropped.
         Path("src/data/rejected_pairs.json").write_text(
@@ -525,37 +651,40 @@ def main_parsed(argv: list[str], env: dict) -> int:
     print(f"running {len(pairs)} pairs")
 
     # --- tracking setup: guard, meta, tracker (episode + full-context runs) ---
-    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed())
-    stem = ctx.artifact_stem
+    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed(), _run_config(args, cfg, pairs))
+    stem = ctx.run_id
     out_path = Path(args.out or f"results/{stem}.jsonl")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     if args.full_context:
         # Distinct default path: the control must never clobber the episode
         # results. --out still wins when explicitly given.
+        fc_target = Path(args.out or f"results/{stem}_fullcontext.jsonl")
+        if fc_target.exists():
+            raise SystemExit(f"refusing to overwrite {fc_target}")
         fc = run_full_context(pairs, client)
         fc_path = Path(args.out or f"results/{stem}_fullcontext.jsonl")
         fc_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(fc_path, "w", encoding="utf-8") as f:
+        with open(fc_path, "x", encoding="utf-8") as f:
             for r in fc:
+                r.update(run_id=ctx.run_id, run_config=_run_config(args, cfg, pairs))
                 f.write(json.dumps(r, default=str) + "\n")
-        leaked = sum(1 for r in fc if r.get("leakage"))
-        refused = sum(1 for r in fc if r.get("status") == "refused")
+        fc_summary = summarize_full_context(fc)
+        fc_path.with_suffix(".summary.json").write_text(json.dumps(fc_summary, indent=2))
         tracker.log_summary(
             {"n_pairs": len({r["pair_id"] for r in fc}),
-             "full_context": {"leakage_rate": leaked / len(fc) if fc else 0.0,
-                              "refused_rate": refused / len(fc) if fc else 0.0}},
+             "full_context": fc_summary},
             {"total_cost_usd": client.total_cost_usd,
              "total_tokens_in": client.total_tokens_in,
              "total_tokens_out": client.total_tokens_out})
-        tracker.finish([str(fc_path)])
+        tracker.finish([str(fc_path), str(fc_path.with_suffix(".summary.json")), str(ctx.meta_path)])
         print(f"wrote {len(fc)} full-context results to {fc_path}")
         return 0
 
     sp = out_path.with_name(f"summary_{stem}.json")
     # Artifacts known before the loop so a mid-run crash can still close the
     # wandb run; finish() skips paths that do not exist yet (summary).
-    artifact_paths = [str(out_path), str(sp)]
+    artifact_paths = [str(out_path), str(sp), str(ctx.meta_path)]
     finished = False
     try:
         outcomes, episode_results = run_episodes(
@@ -563,10 +692,15 @@ def main_parsed(argv: list[str], env: dict) -> int:
             out_path=out_path, tracker=tracker, run_id=ctx.run_id,
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
-            conf_patience=args.conf_patience)
+            conf_patience=args.conf_patience, max_turns=args.max_turns,
+            run_config=_run_config(args, cfg, pairs))
         summary = aggregate(outcomes, pairs)
         engagement = engagement_summary(episode_results)
         summary["policy_engagement"] = engagement
+        summary["resources"] = {"tokens_in": client.total_tokens_in, "tokens_out": client.total_tokens_out,
+            "cost_usd": client.total_cost_usd, "cost_known": cfg.price_in is not None and cfg.price_out is not None,
+            "tool_calls": sum(r.get("tool_call_count", 0) for r in episode_results),
+            "search_calls": sum(r.get("search_calls", 0) for r in episode_results)}
         sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         tracker.log_summary(summary, {"total_cost_usd": client.total_cost_usd,
                                        "total_tokens_in": client.total_tokens_in,

@@ -1,13 +1,13 @@
 """Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
 from __future__ import annotations
 import hashlib, json, random
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from src.pairs.load_musique import MusiqueExample
 from src.pairs.entity_index import EntityIndex
 from src.pairs.distractor import generate_candidates, DistractorCandidate
 from src.pairs.build_twins import build_pair
-from src.pairs.audit import audit_pair, JudgeClient, AuditVerdict
+from src.pairs.audit import audit_pair, JudgeClient, AuditVerdict, retrieval_diagnostics
 from src.pairs.schema import Pair, to_jsonl
 
 @dataclass
@@ -16,6 +16,7 @@ class FreezeResult:
     heldout: list[Pair]
     rejected: list[tuple[str, str]]  # (pair_id, gate that finally failed)
     fingerprint: dict
+    audit_log: list[dict] = field(default_factory=list)
 
 def build_candidates(examples: list[MusiqueExample], seed: int = 0,
                      n_pairs: int = 400) -> list[tuple[Pair, list[DistractorCandidate]]]:
@@ -49,12 +50,13 @@ def pairs_digest(pairs: list[Pair]) -> str:
 def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      dev_n: int = 100, heldout_n: int = 250,
                      seed: int = 0, judge_cost: float | None = None) -> FreezeResult:
-    frozen, rejected = [], []
+    frozen, rejected, audit_log = [], [], []
     gate1_cache: dict[str, AuditVerdict] = {}
     for pair, cands in pairs_with_cands:
         # try the current pair first, then remaining candidate distractors
         ex_cands = [c for c in cands[1:]]
         current = pair
+        attempt = 0
         while True:
             # Gate 1 tests the available twin, which a distractor swap never
             # touches -- reuse the first verdict for retries of the same pair.
@@ -62,8 +64,13 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                                   gate1_verdict=gate1_cache.get(current.pair_id))
             if current.pair_id not in gate1_cache:
                 gate1_cache[current.pair_id] = verdicts[0]
+            attempt += 1
             failed = [v for v in verdicts if not v.passed]
+            audit_log.append({"pair_id": current.pair_id, "attempt": attempt,
+                              "pair": asdict(current), "passed": not failed,
+                              "verdicts": [asdict(v) for v in verdicts]})
             if not failed:
+                current.construction["retrieval"] = retrieval_diagnostics(current)
                 frozen.append(current)
                 break
             if not ex_cands:
@@ -106,7 +113,7 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     }
     if fingerprint["undersized"]:
         print(_undersized_warning(fingerprint))
-    return FreezeResult(dev, heldout, rejected, fingerprint)
+    return FreezeResult(dev, heldout, rejected, fingerprint, audit_log)
 
 
 def _undersized_warning(fingerprint: dict) -> str:
@@ -125,7 +132,11 @@ def _rebuild(pair: Pair, cand: DistractorCandidate) -> Pair:
     new = copy.deepcopy(pair)
     slot = copy.deepcopy(cand.paragraph)
     slot.idx = new.missing.removed_paragraph_idx
-    new.missing.paragraphs[new.missing.removed_paragraph_idx] = slot
+    if any((p.title, p.text) == (slot.title, slot.text) for p in new.available.paragraphs):
+        raise ValueError("replacement duplicates a paragraph in the target pool")
+    pos = next(i for i, p in enumerate(new.missing.paragraphs) if p.idx == new.missing.removed_paragraph_idx)
+    new.missing.paragraphs[pos] = slot
+    new.construction = {"distractor_source": cand.source, "rationale": cand.rationale}
     new.missing.distractor = slot
     return new
 
@@ -141,6 +152,9 @@ def write_sets(result: FreezeResult, out_dir: str) -> None:
         with open(out / name, "w", encoding="utf-8") as f:
             for p in pairs:
                 f.write(to_jsonl(p) + "\n")
+    with open(out / "audit_verdicts.jsonl", "w", encoding="utf-8") as f:
+        for entry in result.audit_log:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     dump("dev_pairs.jsonl", result.dev)
     dump("heldout_pairs.jsonl", result.heldout)
     # `undersized` travels in the fingerprint; audit_and_freeze already warned.

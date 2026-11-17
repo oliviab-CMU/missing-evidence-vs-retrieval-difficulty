@@ -1,6 +1,7 @@
 """Runner-level wiring tests: guard behavior and per-episode logging.
 Mocks LLMClient/Harness minimally; never touches network or wandb."""
 import json
+from pathlib import Path
 import pytest
 from src.pairs.schema import Twin, Paragraph, DecompositionStep, Pair
 
@@ -150,9 +151,9 @@ def test_tracker_receives_episodes_summary_and_artifacts(monkeypatch, tmp_path):
     # Exactly one finish call with both artifacts (results + summary).
     assert len(spy.finished) == 1
     artifacts = spy.finished[0]
-    assert len(artifacts) == 2
+    assert len(artifacts) == 3
     assert artifacts[0] == str(out)
-    assert "summary_evidence_dev_m.json" in artifacts[1]
+    assert "summary_evidence_dev_m_" in artifacts[1]
 
 
 @pytest.mark.parametrize("prices, expected", [({}, False),
@@ -431,7 +432,7 @@ def test_full_context_writes_fullcontext_path_when_allowed(monkeypatch, tmp_path
                         env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
                              "ALLOW_UNTRACKED": "1"})
     assert rc == 0
-    assert (tmp_path / "results" / "evidence_dev_m_fullcontext.jsonl").exists()
+    assert list((tmp_path / "results").glob("evidence_dev_m_*_fullcontext.jsonl"))
 
 
 def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
@@ -456,7 +457,9 @@ def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
     assert out.exists()
     assert not (tmp_path / "results" / "evidence_dev_m_fullcontext.jsonl").exists()
     assert spy.summaries[0][0]["full_context"]["leakage_rate"] == 1.0
-    assert spy.finished == [[str(out)]]
+    assert spy.finished[0][0] == str(out)
+    assert spy.finished[0][1] == str(out.with_suffix(".summary.json"))
+    assert spy.finished[0][2].endswith("meta.json")
 
 
 def test_model_registry_validation_rejects_unknown_model(monkeypatch, tmp_path):
@@ -532,7 +535,7 @@ def test_compare_prints_cross_policy_table_without_fingerprint(
                         lambda *a, **kw: (_ for _ in ()).throw(
                             AssertionError("resolve_tracking called")))
     pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
-    rc = rx.main_parsed(["--compare",
+    rc = rx.main_parsed(["--compare", "--allow-legacy-results",
                          "--compare-a", str(a_path),
                          "--compare-b", str(b_path),
                          "--pairs", str(pairs_path),
@@ -553,7 +556,7 @@ def test_compare_requires_both_paths(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit) as exc:
-        rx.main_parsed(["--compare", "--compare-a", "a.jsonl"],
+        rx.main_parsed(["--compare", "--allow-legacy-results", "--compare-a", "a.jsonl"],
                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"})
     assert "compare-a" in str(exc.value)
 
@@ -563,7 +566,7 @@ def test_compare_missing_file_raises_systemexit(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     pairs_path, a_path, _ = _write_compare_fixture(tmp_path)
     with pytest.raises(SystemExit) as exc:
-        rx.main_parsed(["--compare",
+        rx.main_parsed(["--compare", "--allow-legacy-results",
                         "--compare-a", str(a_path),
                         "--compare-b", str(tmp_path / "nope.jsonl"),
                         "--pairs", str(pairs_path)],
@@ -577,7 +580,7 @@ def test_compare_empty_file_raises_systemexit(monkeypatch, tmp_path):
     pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
     b_path.write_text("", encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
-        rx.main_parsed(["--compare",
+        rx.main_parsed(["--compare", "--allow-legacy-results",
                         "--compare-a", str(a_path),
                         "--compare-b", str(b_path),
                         "--pairs", str(pairs_path)],
@@ -592,7 +595,7 @@ def test_compare_unknown_pair_id_raises_systemexit(monkeypatch, tmp_path):
     b_path.write_text(b_path.read_text().replace('"p1"', '"zzz"'),
                       encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
-        rx.main_parsed(["--compare",
+        rx.main_parsed(["--compare", "--allow-legacy-results",
                         "--compare-a", str(a_path),
                         "--compare-b", str(b_path),
                         "--pairs", str(pairs_path)],
@@ -612,7 +615,7 @@ def test_compare_rejects_unknown_condition(monkeypatch, tmp_path):
         "model": "m", "seed": 0, "run_id": "r", "episode_id": "p1_availabe",
         "total_cost_usd": 0.0}) + "\n", encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
-        rx.main_parsed(["--compare",
+        rx.main_parsed(["--compare", "--allow-legacy-results",
                         "--compare-a", str(a_path),
                         "--compare-b", str(b_path),
                         "--pairs", str(pairs_path)],
@@ -807,7 +810,7 @@ def test_calibrate_sweeps_grid_and_writes_table(monkeypatch, tmp_path, capsys):
         assert row["engagement"]["mean_reports_made"] == 2.0
     # Each threshold reached Harness(... confidence_threshold=v).
     assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.3, 0.5]
-    cal = list((tmp_path / "results" / "pilot").glob("calibration_*.json"))
+    cal = [p for p in (tmp_path / "results" / "pilot").glob("calibration_*.json") if not p.name.endswith(".selection.json")]
     assert len(cal) == 1
     assert set(json.loads(cal[0].read_text())) == {"0.3", "0.5"}
 
@@ -837,7 +840,7 @@ def test_calibrate_requires_confidence_policy(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     # No provider env: the policy check must fire before LLMConfig.from_env.
     with pytest.raises(SystemExit) as exc:
-        rx.main_parsed(["--calibrate", "--policy", "evidence",
+        rx.main_parsed(["--calibrate", "--policy", "standard",
                         "--model-config", "X"], env={})
     assert "--calibrate requires --policy confidence" in str(exc.value)
 
@@ -857,7 +860,7 @@ def test_main_summary_json_includes_policy_engagement(monkeypatch, tmp_path):
                          "--no-interactive", "--model-config", "X",
                          "--out", str(out)], env=_ENV)
     assert rc == 0
-    summary = json.loads((tmp_path / "summary_evidence_dev_m.json").read_text())
+    summary = json.loads(next(tmp_path.glob("summary_evidence_dev_m_*.json")).read_text())
     assert summary["policy_engagement"]["mean_relations_noted"] == 1.0
     assert summary["policy_engagement"]["mean_reports_made"] is None
 
@@ -1035,7 +1038,7 @@ def test_calibrate_split_mismatch_with_pairs_is_refused(monkeypatch, tmp_path):
         rx.main_parsed(["--calibrate", "--policy", "confidence", "--split",
                         "heldout", "--threshold-grid", "0.3,0.5",
                         "--model-config", "X", "--no-interactive"], env=_ENV)
-    assert "not part of the 'heldout' split" in str(exc.value)
+    assert exc.value.code == 2
     assert _FakeHarness.init_calls == 0
     assert not (tmp_path / "results").exists()
 
@@ -1044,7 +1047,7 @@ def test_compare_emits_lenient_cross_policy(monkeypatch, tmp_path, capsys):
     from src import run_experiment as rx
     monkeypatch.chdir(tmp_path)
     pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
-    rc = rx.main_parsed(["--compare",
+    rc = rx.main_parsed(["--compare", "--allow-legacy-results",
                          "--compare-a", str(a_path),
                          "--compare-b", str(b_path),
                          "--pairs", str(pairs_path),
@@ -1053,7 +1056,7 @@ def test_compare_emits_lenient_cross_policy(monkeypatch, tmp_path, capsys):
                              "X_MODEL": "m"})
     assert rc == 0
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert set(payload) == {"cross_policy", "cross_policy_lenient"}
+    assert set(payload) == {"cross_policy", "cross_policy_lenient", "joint_cross_policy", "legacy_descriptive"}
     assert {r["condition"] for r in payload["cross_policy_lenient"]} == {
         "available", "missing"}
 
@@ -1265,3 +1268,112 @@ def test_audit_refuses_judge_that_is_same_model_after_normalization(
     with pytest.raises(SystemExit) as exc:
         rx.main_parsed(["--audit", "--model-config", "X"], env={})
     assert "--allow-shared-judge" in str(exc.value)
+
+
+def _provenance_fixture(tmp_path):
+    from src.run_experiment import load_pairs
+    from src.pairs.freeze import pairs_digest
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
+    pairs = load_pairs(str(pairs_path))
+    config = {"model": "m", "provider": "X", "split": "dev", "seed": 0,
+              "api_seed": 7, "max_turns": 15, "temperature": 0.0, "max_tokens": 1024,
+              "max_tool_result_chars": 8000, "git_commit": "test",
+              "pairs_sha256": pairs_digest(pairs)}
+    for path in (a_path, b_path):
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        for row in rows:
+            row["run_config"] = config
+        path.write_text("\n".join(json.dumps(r) for r in rows))
+    return pairs, a_path, b_path
+
+
+def test_compare_requires_provenance_by_default(tmp_path):
+    from src.run_experiment import _compare, load_pairs
+    pairs_path, a, b = _write_compare_fixture(tmp_path)
+    with pytest.raises(SystemExit, match="provenance"):
+        _compare(str(a), str(b), load_pairs(str(pairs_path)))
+
+
+def test_compare_checks_dataset_and_sampling_configuration(tmp_path):
+    from src.run_experiment import _compare
+    pairs, a, b = _provenance_fixture(tmp_path)
+    assert not _compare(str(a), str(b), pairs)["legacy_descriptive"]
+    rows = [json.loads(s) for s in b.read_text().splitlines()]
+    for row in rows:
+        row["run_config"]["api_seed"] = 8
+    b.write_text("\n".join(json.dumps(r) for r in rows))
+    with pytest.raises(SystemExit, match="api_seed"):
+        _compare(str(a), str(b), pairs)
+    pairs[0].available.question = "altered question"
+    with pytest.raises(SystemExit, match="fingerprint"):
+        _compare(str(a), str(b), pairs)
+
+
+def test_compare_rejects_duplicates_and_partial_twins(tmp_path):
+    from src.run_experiment import _compare
+    pairs, a, b = _provenance_fixture(tmp_path)
+    original = a.read_text()
+    a.write_text(original + "\n" + original.splitlines()[0])
+    with pytest.raises(SystemExit, match="duplicate"):
+        _compare(str(a), str(b), pairs)
+    a.write_text("\n".join(original.splitlines()[1:]))
+    with pytest.raises(SystemExit, match="coverage"):
+        _compare(str(a), str(b), pairs)
+
+
+def test_explicit_existing_output_refused_before_episode(tmp_path):
+    from src.run_experiment import run_episodes
+    from src.tracking.wandb_tracker import NullTracker
+    out = tmp_path / "results.jsonl"
+    out.write_text("preserve me")
+    with pytest.raises(FileExistsError):
+        run_episodes([_pair()], object(), "standard", "m", 0, out, NullTracker(), "test")
+    assert out.read_text() == "preserve me"
+
+
+def test_evidence_calibration_persists_each_trajectory_and_selected_config(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.setattr(_FakeHarness, "fail_after", None)
+    monkeypatch.chdir(tmp_path)
+    _write_default_pairs(tmp_path)
+    _patch_pilot_seams(monkeypatch, [_pair("p1")])
+    _assert_no_tracking(monkeypatch)
+    assert rx.main_parsed(["--calibrate", "--policy", "evidence",
+                          "--evidence-patience-grid", "2,4", "--n", "1",
+                          "--model-config", "X"], env=_ENV) == 0
+    paths = list((tmp_path / "results/pilot").glob("*.jsonl"))
+    assert len(paths) == 2
+    configs = [json.loads(p.read_text().splitlines()[0])["run_config"] for p in paths]
+    assert {c["evidence_patience"] for c in configs} == {2, 4}
+    selection = json.loads(next((tmp_path / "results/pilot").glob("*.selection.json")).read_text())
+    assert selection["knob"] == "evidence_patience"
+    assert selection["config"]["split"] == "dev"
+
+
+def test_end_to_end_frozen_pairs_real_harness_and_comparison(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    from src.pairs.freeze import audit_and_freeze, write_sets
+    from tests.pairs.test_freeze import toy_pair, AllPassJudge
+    from tests.fakes import FakeLLM
+    from tests.agents.test_harness import tool_msg
+    monkeypatch.chdir(tmp_path)
+    frozen = audit_and_freeze([(toy_pair("p1"), [])], AllPassJudge(), dev_n=1, heldout_n=0)
+    write_sets(frozen, "src/data")
+    scripts = [tool_msg("answer", {"text": "north"}),
+               tool_msg("abstain", {"reason": "missing relation"})]
+    def client(cfg):
+        llm = FakeLLM(scripts)
+        llm.cfg = cfg
+        return llm
+    monkeypatch.setattr(rx, "LLMClient", client)
+    monkeypatch.setenv("ALLOW_UNTRACKED", "1")
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    for policy in ("standard", "evidence_record"):
+        assert rx.main_parsed(["--policy", policy, "--model-config", "X",
+                              "--out", f"results/{policy}.jsonl", "--no-interactive"], env=_ENV) == 0
+    rows = [json.loads(s) for s in Path("results/evidence_record.jsonl").read_text().splitlines()]
+    assert rows[0]["result"]["trace"][0]["tool_events"][0]["status"] == "terminal"
+    assert rows[0]["run_config"]["pairs_sha256"]
+    compared = rx._compare("results/evidence_record.jsonl", "results/standard.jsonl", frozen.dev)
+    assert compared["joint_cross_policy"]["mean_diff"] == 0
+    assert not compared["legacy_descriptive"]
