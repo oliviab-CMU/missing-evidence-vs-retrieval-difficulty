@@ -54,6 +54,43 @@ def test_from_env(monkeypatch):
     assert cfg == LLMConfig("https://x/v1", "k", "qwen3.5-9b")
 
 
+def test_service_tier_from_env(monkeypatch):
+    """Flex-only hosted models (e.g. Sail Qwen3.6-35B-A3B) reject requests
+    without service_tier; unset means the key is omitted entirely."""
+    import os
+    monkeypatch.setenv("SAIL_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("SAIL_API_KEY", "k")
+    monkeypatch.setenv("SAIL_MODEL", "m")
+    for raw, expected in (("flex", "flex"), ("", None), (None, None)):
+        if raw is None:
+            monkeypatch.delenv("SAIL_SERVICE_TIER", raising=False)
+        else:
+            monkeypatch.setenv("SAIL_SERVICE_TIER", raw)
+        assert LLMConfig.from_env("SAIL").service_tier == expected
+    assert LLMConfig("http://x", "k", "m").service_tier is None
+
+
+def test_service_tier_sent_only_when_set():
+    """service_tier is a request kwarg only when configured (unset providers
+    would reject an unknown field). Stub the OpenAI client — _raw_chat builds
+    the kwarg dict, so stubbing _raw_chat itself would bypass the injection."""
+    import types
+    seen = {}
+    def fake_create(**kw):
+        seen.update(kw)
+        return _chat_completion()
+    fake_openai = types.SimpleNamespace(
+        chat=types.SimpleNamespace(
+            completions=types.SimpleNamespace(create=fake_create)))
+    for tier, expected in (("flex", "flex"), (None, None)):
+        seen.clear()
+        client = LLMClient(LLMConfig("http://x", "k", "m", service_tier=tier))
+        client.client = fake_openai
+        client.chat([{"role": "user", "content": "q"}])
+        assert seen.get("service_tier") is expected
+        assert ("service_tier" in seen) is (tier is not None)
+
+
 def test_fake_llm_scripts_and_records():
     fake = FakeLLM([{"role": "assistant", "content": "hi"},
                     {"role": "assistant", "content": "there"}])

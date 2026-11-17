@@ -63,6 +63,11 @@ the pipeline.
 
 ### Agents under test: `Qwen/Qwen3.6-35B-A3B` + `deepseek-ai/DeepSeek-V4.1-Flash-1017`
 
+> **REVISED 2026-11-17 after the live smoke test — see "Smoke test results"
+> below.** Qwen3.6-35B-A3B is flex-tier-only on Sail and cannot serve the
+> synchronous ReAct loop; the recommended second family is now
+> `zai-org/GLM-5.3-Flash`.
+
 | | in $/M | out $/M |
 |---|---|---|
 | Qwen3.6-35B-A3B | 0.05 (flex) | 0.40 |
@@ -109,6 +114,56 @@ the pipeline.
   different model family — the constraint is the *model*, not the vendor)
 - `JUDGE_MODEL=moonshotai/Kimi-K3.1-Pro`
 - `JUDGE_PRICE_IN=1.20`, `JUDGE_PRICE_OUT=8.00` (balanced tier)
+
+## Smoke test results (live, 2026-11-17) — model decisions updated
+
+The spend-gated smoke tests ran live against Sail. Total spend: **~$0.002**.
+The Qwen recommendation did not survive contact with the provider; that is
+exactly what the smoke test was for.
+
+| Check | Result |
+|---|---|
+| Config loads through `LLMConfig.from_env` | Pass (agent + judge, correctly separate) |
+| Judge: Kimi-K3.1-Pro JSON-mode call | Pass — clean JSON verdict shape, $0.0009 |
+| Agent tool-calling: DeepSeek-V4.1-Flash-1017 | Pass — native tool calls, $0.00004 |
+| Agent tool-calling: **Qwen3.6-35B-A3B** | **Fail — unusable synchronously** |
+| Agent tool-calling: GLM-5.3-Flash | Pass — native tool calls, $0.00002 |
+| Agent tool-calling: Gemma-4-31B-it | Pass — native tool calls, $0.00001 |
+| Agent tool-calling: DeepSeek-V4-Flash-0731 / V4-Pro / GLM-5.3 | Pass (all emit `echo`) |
+
+**Qwen3.6-35B-A3B findings:** Sail serves it flex-tier-only. Every
+synchronous `/v1/chat/completions` request is rejected: omitted tier → 400
+("does not support synchronous requests without a sync-compatible
+service_tier"); `service_tier=flex` → 400 ("only available for background
+responses or Batch work"); `balanced`/`asap` → 400 ("this model supports:
+flex"). The only working path is `POST /v1/responses` with
+`background=true` + polling (verified: it completes) — a batch shape that
+cannot drive an interactive 15-turn ReAct loop where every turn waits on the
+last. **Conclusion: Qwen3.6-35B-A3B cannot be an agent model on Sail.**
+This also motivated a small code fix: `<PREFIX>_SERVICE_TIER` support in
+`LLMClient` (omitted unless set) — useful for future tier-restricted models,
+harmless otherwise.
+
+**Revised recommendation:**
+
+- **Agent primary:** `deepseek-ai/DeepSeek-V4.1-Flash-1017` (unchanged —
+  proposal's exact tier, verified working)
+- **Agent second family:** `zai-org/GLM-5.3-Flash` ($0.08/$0.28) — replaces
+  Qwen. Family-disjoint from both the primary agent (DeepSeek) and the judge
+  (Kimi). This means **no Qwen family in the agent set for the first time in
+  the project's planning** — the proposal named a Qwen, but Sail's catalog
+  offers no sync-compatible Qwen. Options if a Qwen is required for
+  fidelity: (a) self-host Qwen3.5-9B on Modal via vLLM (the proposal's
+  original compute plan; requires verifying the vLLM tool-call parser),
+  or (b) Ollama cloud — rejected earlier on cost/concurrency, and Ollama's
+  cloud catalog has no Qwen either. Given the Nov 19 freeze, GLM-5.3-Flash
+  on Sail is the pragmatic second family; the Modal-Qwen path remains the
+  documented fidelity fallback.
+- **Judge:** `moonshotai/Kimi-K3.1-Pro` (unchanged, verified)
+
+Remaining unverified: full-episode behavior (context handling, tool-registry
+interaction) — covered by the next step, one full harness episode on an
+unaudited candidate pair (~$0.02), before the trial audit.
 
 ## Fit with the proposals' compute plan
 

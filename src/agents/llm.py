@@ -47,6 +47,7 @@ class LLMConfig:
     temperature: float = 0.0
     max_tokens: int = 1024
     api_seed: int | None = None
+    service_tier: str | None = None  # provider-specific (e.g. Sail flex-only models)
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
@@ -60,7 +61,8 @@ class LLMConfig:
             price_out=_env_float(prefix, "PRICE_OUT", None),
             temperature=_env_float(prefix, "TEMPERATURE", 0.0),
             max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
-            api_seed=_env_int(prefix, "SEED", None))
+            api_seed=_env_int(prefix, "SEED", None),
+            service_tier=(os.environ.get(f"{prefix}_SERVICE_TIER") or None))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -88,6 +90,7 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
         temperature=_env_float("JUDGE", "TEMPERATURE", 0.0),
         max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
         api_seed=_env_int("JUDGE", "SEED", None),
+        service_tier=(os.environ.get("JUDGE_SERVICE_TIER") or None),
     ), True
 
 
@@ -115,6 +118,8 @@ class LLMClient:
               "max_tokens": self.cfg.max_tokens}
         if self.cfg.api_seed is not None:
             kw["seed"] = self.cfg.api_seed
+        if self.cfg.service_tier:
+            kw["service_tier"] = self.cfg.service_tier
         if tools:
             kw["tools"] = tools
         if response_format:
