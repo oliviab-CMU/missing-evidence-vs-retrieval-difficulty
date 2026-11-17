@@ -110,6 +110,91 @@ the pipeline.
 - `JUDGE_MODEL=moonshotai/Kimi-K3.1-Pro`
 - `JUDGE_PRICE_IN=1.20`, `JUDGE_PRICE_OUT=8.00` (balanced tier)
 
+## Fit with the proposals' compute plan
+
+Both proposals budget **$1,700 in platform credits** with initial caps: Sail
+$1,000 (cap $350), Modal $300–400 (cap $100–150), Fireworks $400 (cap $150).
+Planned total spend across the full study: $230–450.
+
+Estimated spend under this selection (all on Sail):
+
+| Item | Estimate |
+|---|---|
+| Audit judge (Kimi, ~1,400 candidates, worst case) | $25–73 |
+| Agent episodes (5 policies × 2 twins × 350 pairs × 2 models, flash tier) | $15–25 |
+| Calibration sweeps (dev only, ~1,600 episodes) | $5–10 |
+| Full-context controls | $5–10 |
+| **Total** | **$50–120** |
+
+Comfortably inside the $100–200 Sail planned spend and far under the $350 cap.
+The judge dominates; if yield is poor and a re-audit (or a GLM-5.3 judge
+comparison run) is needed, double the judge line — still within caps. Note the
+Sail catalog lists `cached_input` prices (e.g. Qwen $0.02/M, DeepSeek-V4.1
+$0.004–0.005/M); if Sail honors implicit prompt caching, the multi-turn
+episode costs above are an overestimate, since the harness reinjects a stable
+prefix every turn. Treat caching as a bonus, not a plan assumption.
+
+## Modal's role (yes, it is associated with models here)
+
+Modal is this project's **self-hosting path**: `modal/serve_vllm.py` serves
+open-weight models behind an OpenAI-compatible vLLM endpoint, and
+`modal/run_experiment_modal.py` runs episodes in-cloud against it. The
+proposals explicitly planned it — $300–400 in credits, ~$80–150 planned spend —
+for **self-hosted Qwen3.5-4B/9B on L40S (~$1.95/hr) as the "workhorse" model
+and gpt-oss-20b on A100 as the second open model**. So the proposal's letter is
+actually Modal-self-hosted Qwen + Sail DeepSeek; this selection instead uses
+Sail-hosted Qwen3.6-35B-A3B (Sail doesn't host Qwen3.5-9B).
+
+Decision points for Modal:
+
+1. **Model fidelity vs. deadline risk.** Self-serving Qwen3.5-9B matches the
+   proposal letter, but vLLM tool-call parsing (`--tool-call-parser hermes`) is
+   explicitly unverified (2026-11-13 spec) and debugging it days before the
+   Nov 19 freeze risks the whole schedule. The live smoke test should settle
+   this quickly either way.
+2. **Credit-pool diversification.** All spend in this selection lands on Sail.
+   Modal credits are otherwise idle; if Sail tool-calling works, a reasonable
+   compromise is Sail-hosted agents (this selection) and leave Modal as the
+   documented fallback — or, if the team wants the proposal's exact Qwen3.5-9B,
+   self-host it on Modal for one agent and accept the parser-verification step.
+3. **Do not split a model across providers.** If any model runs on both Modal
+   and Sail (same weights, different quantization/serving stack), treat them
+   as different models in provenance; never compare or pool across them.
+
+## Ollama subscription — considered and not adopted for experiment runs
+
+An Ollama subscription can serve DeepSeek, Qwen, and Kimi families, so it was
+evaluated as a cost-relief path. Findings (Ollama pricing/cloud docs, 2026-11-17):
+
+1. **Ollama cloud is 3–5× *more* expensive than Sail for the same models.**
+   kimi-k3.1-pro: $2.00/$10.00 per M tokens (Ollama) vs $1.20/$8.00 (Sail).
+   deepseek-v4.1-flash: $0.30/$1.20 vs Sail's $0.07/$0.22. glm-5.3: $1.40/$4.40
+   vs $0.50/$2.50. The $60/month Pro credits (~2 audits' worth of judge spend)
+   don't offset this; the experiment is not subscription-shaped.
+2. **No Qwen models in Ollama's cloud catalog at all** (verified via
+   `ollama.com/api/tags`), so the primary agent model can't run there anyway.
+3. **Concurrency 3 on the Pro tier** (10 on Max, $100/mo) — thousands of
+   sequential multi-turn episodes would take impractically long even ignoring
+   cost.
+4. **Quality/integrity impact if used for experiment runs:** using Ollama
+   *instead of* Sail for all runs of a model is methodologically clean
+   (consistent provenance), but mixing the same model across Ollama and Sail
+   within a comparison is not — different serving stacks/quantizations behave
+   differently, and the comparator's provenance checks exist precisely to
+   block that. Ollama cloud also lacks `tool_choice` and structured outputs;
+   native tool calling is supported via `/v1/chat/completions`, so agents
+   would technically run.
+5. **Local Ollama (the free part of the subscription) has one legitimate role:**
+   zero-credit harness debugging and smoke tests on her own hardware before
+   touching paid credits. It is *not* suitable for recorded experiment runs:
+   local hardware speed makes thousands of episodes impractical, and any
+   quantized local model would be a third provenance variant. The test suite's
+   FakeLLM already covers most of this, so the niche is small — e.g. eyeballing
+   tool-call formatting against a real model without spend.
+
+Net: keep Sail as the single experiment provider; use local Ollama only for
+free eyeball testing if ever needed; do not route recorded runs through it.
+
 ## Confirmation still required (spend-gated, in order)
 
 1. **Smoke test before the audit** (fractions of a cent): one Kimi judge call
