@@ -23,6 +23,12 @@ current specification and tests together.
 7. Pair all policy comparisons by question. Never silently pool conditions or
    sampling seeds. Comparisons validate complete twins and compatible provenance.
 8. Keep env and audit BM25 tokenization identical via src/env/retrieval.py.
+9. **Shut down what you start.** After running any tests, a live endpoint, a
+   Modal container, or any other sandbox/dev-server process, confirm it has
+   actually stopped before ending the work session — don't leave containers,
+   `modal serve`/`vllm serve` processes, or GPU instances sitting open and
+   billing. Containers and served endpoints accrue cost by wall-clock time,
+   not by usage.
 
 ## Mechanics
 
