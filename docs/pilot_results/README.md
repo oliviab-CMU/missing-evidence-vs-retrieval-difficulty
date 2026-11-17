@@ -1,0 +1,13 @@
+# Pilot results — dated record of live diagnostic runs and decisions
+
+One document per live run or review, named `<thing>-<date>.md`. Each doc
+records: purpose, design, results, interpretation, and an **Adaptations**
+section updated whenever something was changed for a stated reason.
+
+| Doc | Kind | Date |
+|---|---|---|
+| [model-fit-review-2026-11-17.md](model-fit-review-2026-11-17.md) | Difficulty/ceiling-risk review + pilot go/no-go criteria | 2026-11-17 |
+| [retrieval-off-probe-2026-11-17.md](retrieval-off-probe-2026-11-17.md) | Closed-book memorization probe | 2026-11-17 |
+
+Reproduction instructions for every live procedure live in
+[docs/execution_docs/](../execution_docs/README.md).

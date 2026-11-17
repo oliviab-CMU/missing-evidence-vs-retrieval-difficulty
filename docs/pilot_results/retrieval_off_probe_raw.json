@@ -1,0 +1,169 @@
+{
+ "seed": 20261117,
+ "sample_ids": [
+  "2hop__145680_77801",
+  "2hop__663623_552486",
+  "2hop__11212_11218",
+  "3hop1__247266_8995_1751",
+  "2hop__434702_58935",
+  "2hop__143378_263710",
+  "2hop__136696_78714",
+  "2hop__671317_36163",
+  "4hop1__722410_185356_328647_26110",
+  "2hop__573682_63979",
+  "2hop__181276_92853",
+  "2hop__686908_13703",
+  "2hop__497897_776856",
+  "2hop__122635_89953",
+  "2hop__634482_91782",
+  "2hop__763477_351187",
+  "2hop__131098_84128",
+  "2hop__344419_21587",
+  "3hop1__335074_327488_41129",
+  "2hop__84059_776061",
+  "2hop__2965_2999",
+  "4hop3__778278_796114_41291_242202",
+  "2hop__129178_412510",
+  "2hop__712784_127375",
+  "2hop__678787_5111",
+  "2hop__313849_55607",
+  "2hop__729658_24352",
+  "2hop__461874_44537",
+  "2hop__130637_92585",
+  "3hop1__766938_42913_390802"
+ ],
+ "questions": [
+  [
+   "When were the Olympic Games held in the city where Karel Halir died?",
+   "1936 Summer Olympics"
+  ],
+  [
+   "What city is Jacques Alexandre Bixio's birth place located?",
+   "Genoa"
+  ],
+  [
+   "What is the name of the major railroad related museum located in the city having the Gandhi Smriti?",
+   "National Rail Museum"
+  ],
+  [
+   "In what year was slavery eliminated in the state where Tito visited the employer of Sinha Basnayake?",
+   "1827"
+  ],
+  [
+   "When's the last time Auburn won in the city where WYNK-FM is licensed to broadcast?",
+   "1999"
+  ],
+  [
+   "Who is the spouse of the performer of Can I Get a Witness?",
+   "Anna Gordy Gaye"
+  ],
+  [
+   "When did the drinking age change to 19 in the state which Picket Fences is about?",
+   "July 1, 1984"
+  ],
+  [
+   "What is the traditional sport in the country where Amatuku is located?",
+   "kilikiti"
+  ],
+  [
+   "How much of the population is Black of the state containing the county that shares a border with the county that contains Sherman Township?",
+   "13 percent"
+  ],
+  [
+   "Who did the singer of The Man write the song Thinking Out Loud for?",
+   "his then - girlfriend, Athina Andrelos"
+  ],
+  [
+   "Who is the minister of local government in the country encompassing Centenary District?",
+   "Hon July Moyo"
+  ],
+  [
+   "What organization does the former employer of Eric O'Neill share jurisdiction with?",
+   "DEA"
+  ],
+  [
+   "What is the administrative territorial entity in the LaHave in the province where Debert is located?",
+   "Lunenburg Municipal District"
+  ],
+  [
+   "Where is the university that educated Vesa Kanniainen located?",
+   "Westminster, central London, near the boundary between Covent Garden and Holborn"
+  ],
+  [
+   "Who is the model in the video for She Doesn't Mind by the lyricist of Wine It Up?",
+   "Lisa Jackson"
+  ],
+  [
+   "What county is the city where Shelia Burrell was born a part of?",
+   "Bernalillo County, New Mexico"
+  ],
+  [
+   "How long is a governor's term in the state where WPMR-LP is located?",
+   "Four years"
+  ],
+  [
+   "When was Jim Buckmaster's birthplace founded?",
+   "1824"
+  ],
+  [
+   "When was the great plague in the city where the performer of Bossy lives?",
+   "1665"
+  ],
+  [
+   "Who wrote the screenplay for the film named after the state where the Nathula Pass can be found?",
+   "Satyajit Ray"
+  ],
+  [
+   "When did the original judge who was a music executive announce he was no longer going to be a judge?",
+   "January 11, 2010"
+  ],
+  [
+   "Crawford House in the birth city of the performer of Jyothi and the first US state having compulsory education is type of what?",
+   "hotels"
+  ],
+  [
+   "Who publishes the quarterly that bears the name of the state where Dakota Prairie High School is located?",
+   "University of North Dakota"
+  ],
+  [
+   "What year was the performer of Ready 1 formed in?",
+   "1995"
+  ],
+  [
+   "Where in Plymouth is the past operator of the Clyde-class lifeboats?",
+   "Millbay Docks"
+  ],
+  [
+   "When did Flatline from the performer of My World's Acoustic come out?",
+   "January 2, 2014"
+  ],
+  [
+   "How long does the biggest celebration last in the country where Eagle Beach is located?",
+   "a month"
+  ],
+  [
+   "Who is the leader of the opposition in the country where the Blue Mountains are found?",
+   "Peter Phillips"
+  ],
+  [
+   "Who formed and first came to the colony that is now the state where Foxhill Park is located?",
+   "the English"
+  ],
+  [
+   "What's the citizen country of the actor who plays John, in the movie where the title requests a meeting, in the city where James Cuno was born?",
+   "America"
+  ]
+ ],
+ "results": {
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+   "correct": 5,
+   "n": 30,
+   "cost": 0.0033169600000000003
+  },
+  "zai-org/GLM-5.3-Flash": {
+   "correct": 2,
+   "n": 30,
+   "cost": 0.0038043599999999997
+  }
+ }
+}

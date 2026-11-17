@@ -1,0 +1,20 @@
+# Execution docs — how to reproduce live runs
+
+One document per live procedure. These are the reproduction instructions for
+anything that spends credits or produces a recorded result; results and
+decisions live in `docs/pilot_results/` and the specs.
+
+| Doc | What it reproduces | Status |
+|---|---|---|
+| [retrieval-off-probe.md](retrieval-off-probe.md) | Closed-book memorization probe (30 Qs, 2 models) | Run 2026-11-17 |
+
+## Conventions
+
+- Every doc states: exact command(s), environment prerequisites, expected
+  cost, expected runtime, and which result file it produces.
+- If a procedure is adapted for a reason (different n, different model,
+  different knobs), add a dated **Adaptations** note in the doc *and* the
+  matching results doc in `docs/pilot_results/` — never silently diverge.
+- One-off diagnostics (like the probe) stay as scripts in these docs rather
+  than CLI modes; promote to the CLI only if they become recurring
+  methodology.
