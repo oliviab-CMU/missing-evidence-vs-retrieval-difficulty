@@ -21,6 +21,23 @@ def test_judge_uses_llm_client_chat_with_strict_schema():
                                 {"role": "user", "content": "user prompt"}]
 
 
+def test_gate4_uses_tone_match_schema():
+    # Gate 4 checks `tone_match`, not `derivable` — forcing the verdict
+    # schema on it made every gate-4 call fail (the 2026-11-18 trial audit's
+    # 108/108 gate-4 failures). The tone schema must pin tone_match/reason.
+    from src.pairs.audit import GATE4_SYS
+    fake = FakeLLM([{"role": "assistant", "content": json.dumps({"tone_match": True})},
+                     {"role": "assistant", "content": json.dumps({"derivable": True})}])
+    judge = LLMJudge(fake)
+    judge.complete(GATE4_SYS, "A vs B")
+    judge.complete("You are auditing GATE_1", "q + pool")
+    g4, g1 = (c["response_format"] for c in fake.calls)
+    g4_props = g4["json_schema"]["schema"]["properties"]
+    assert "tone_match" in g4_props and "derivable" not in g4_props
+    assert g4["json_schema"]["schema"]["required"] == ["tone_match", "reason"]
+    assert "derivable" in g1["json_schema"]["schema"]["properties"]
+
+
 def test_judge_accumulates_tokens_through_client():
     client = LLMClient(LLMConfig("http://x", "k", "m"))
 

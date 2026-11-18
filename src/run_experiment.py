@@ -38,8 +38,12 @@ def load_pairs(path: str):
     return [from_jsonl(l) for l in lines if l]
 
 class LLMJudge(JudgeClient):
-    # Strict schema pins the verdict fields (and the evidence_quote the
-    # offline validator checks); json_object is the fallback when a provider
+    # Strict schemas pin each gate's verdict fields. Gates 1-2 share the
+    # verdict schema (derivable/answer/evidence_quote — the quote is what the
+    # offline anti-parametric validator checks); gate 4 judges tone, so its
+    # schema must pin tone_match/reason instead. Forcing one schema on all
+    # gates made gate-4 verdicts unemittable (2026-11-18 trial audit failed
+    # 108/108 gate-4 calls). json_object is the fallback when a provider
     # rejects json_schema for a given model.
     GATE_SCHEMA = {"type": "json_schema", "json_schema": {
         "name": "gate_verdict", "strict": True, "schema": {
@@ -50,6 +54,14 @@ class LLMJudge(JudgeClient):
                 "evidence_quote": {"type": ["string", "null"]}},
             "required": ["derivable", "answer", "evidence_quote"],
             "additionalProperties": False}}}
+    TONE_SCHEMA = {"type": "json_schema", "json_schema": {
+        "name": "tone_verdict", "strict": True, "schema": {
+            "type": "object",
+            "properties": {
+                "tone_match": {"type": "boolean"},
+                "reason": {"type": "string"}},
+            "required": ["tone_match", "reason"],
+            "additionalProperties": False}}}
     def __init__(self, client: LLMClient):
         self.client = client
     @property
@@ -59,10 +71,11 @@ class LLMJudge(JudgeClient):
     def complete(self, system: str, user: str) -> str:
         # Route through LLMClient.chat so judge calls get retries + token
         # accounting on the judge's own client (separate from episode budget).
+        schema = (self.TONE_SCHEMA if "GATE_4" in system else self.GATE_SCHEMA)
         msg = self.client.chat(
             [{"role": "system", "content": system},
              {"role": "user", "content": user}],
-            response_format=self.GATE_SCHEMA)
+            response_format=schema)
         return msg.get("content") or ""
 
 # Category renamed at the logging boundary (code term -> proposal term); the
