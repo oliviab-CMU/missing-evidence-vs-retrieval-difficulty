@@ -70,6 +70,40 @@ def test_service_tier_from_env(monkeypatch):
     assert LLMConfig("http://x", "k", "m").service_tier is None
 
 
+def test_reasoning_effort_from_env(monkeypatch):
+    """Reasoning models (audit judge Kimi) can exhaust max_tokens on thinking
+    and return empty content; REASONING_EFFORT bounds that. Unset -> omitted."""
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_MODEL", "m")
+    for raw, expected in (("low", "low"), ("", None), (None, None)):
+        if raw is None:
+            monkeypatch.delenv("JUDGE_REASONING_EFFORT", raising=False)
+        else:
+            monkeypatch.setenv("JUDGE_REASONING_EFFORT", raw)
+        assert LLMConfig.from_env("JUDGE").reasoning_effort == expected
+    assert LLMConfig("http://x", "k", "m").reasoning_effort is None
+
+
+def test_reasoning_effort_sent_only_when_set():
+    """reasoning_effort is a request kwarg only when configured."""
+    import types
+    seen = {}
+    def fake_create(**kw):
+        seen.update(kw)
+        return _chat_completion()
+    fake_openai = types.SimpleNamespace(
+        chat=types.SimpleNamespace(
+            completions=types.SimpleNamespace(create=fake_create)))
+    for effort, expected in (("low", "low"), (None, None)):
+        seen.clear()
+        client = LLMClient(LLMConfig("http://x", "k", "m", reasoning_effort=effort))
+        client.client = fake_openai
+        client.chat([{"role": "user", "content": "q"}])
+        assert seen.get("reasoning_effort") is expected
+        assert ("reasoning_effort" in seen) is (effort is not None)
+
+
 def test_service_tier_sent_only_when_set():
     """service_tier is a request kwarg only when configured (unset providers
     would reject an unknown field). Stub the OpenAI client — _raw_chat builds

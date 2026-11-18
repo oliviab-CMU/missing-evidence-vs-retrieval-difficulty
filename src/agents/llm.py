@@ -48,6 +48,7 @@ class LLMConfig:
     max_tokens: int = 1024
     api_seed: int | None = None
     service_tier: str | None = None  # provider-specific (e.g. Sail flex-only models)
+    reasoning_effort: str | None = None  # e.g. 'low' to bound reasoning-model thinking
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
@@ -62,7 +63,8 @@ class LLMConfig:
             temperature=_env_float(prefix, "TEMPERATURE", 0.0),
             max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
             api_seed=_env_int(prefix, "SEED", None),
-            service_tier=(os.environ.get(f"{prefix}_SERVICE_TIER") or None))
+            service_tier=(os.environ.get(f"{prefix}_SERVICE_TIER") or None),
+            reasoning_effort=(os.environ.get(f"{prefix}_REASONING_EFFORT") or None))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -91,6 +93,7 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
         max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
         api_seed=_env_int("JUDGE", "SEED", None),
         service_tier=(os.environ.get("JUDGE_SERVICE_TIER") or None),
+        reasoning_effort=(os.environ.get("JUDGE_REASONING_EFFORT") or None),
     ), True
 
 
@@ -120,6 +123,13 @@ class LLMClient:
             kw["seed"] = self.cfg.api_seed
         if self.cfg.service_tier:
             kw["service_tier"] = self.cfg.service_tier
+        if self.cfg.reasoning_effort:
+            # Reasoning models (e.g. Kimi as audit judge) can burn the whole
+            # max_tokens budget on thinking and emit no content at all; an
+            # explicit effort setting bounds that. Ignored by non-reasoning
+            # endpoints only if the provider tolerates the field — set it
+            # per-prefix only where it is supported.
+            kw["reasoning_effort"] = self.cfg.reasoning_effort
         if tools:
             kw["tools"] = tools
         if response_format:

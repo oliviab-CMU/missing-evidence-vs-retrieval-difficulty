@@ -7,6 +7,7 @@ decisions live in `docs/pilot_results/` and the specs.
 | Doc | What it reproduces | Status |
 |---|---|---|
 | [retrieval-off-probe.md](retrieval-off-probe.md) | Closed-book memorization probe (30 Qs, 2 models) | Run 2026-11-17 |
+| [trial-audit.md](trial-audit.md) | Trial `--audit` run + judge-config diagnostics | Run 2026-11-17 |
 
 ## Conventions
 

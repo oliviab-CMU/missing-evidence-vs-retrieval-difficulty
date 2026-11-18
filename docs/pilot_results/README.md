@@ -9,6 +9,7 @@ section updated whenever something was changed for a stated reason.
 | [model-fit-review-2026-11-17.md](model-fit-review-2026-11-17.md) | Difficulty/ceiling-risk review + pilot go/no-go criteria | 2026-11-17 |
 | [retrieval-off-probe-2026-11-17.md](retrieval-off-probe-2026-11-17.md) | Closed-book memorization probe | 2026-11-17 |
 | [harness-episode-smoke-2026-11-17.md](harness-episode-smoke-2026-11-17.md) | Full ReAct-loop episode, both agent models | 2026-11-17 |
+| [trial-audit-postmortem-2026-11-17.md](trial-audit-postmortem-2026-11-17.md) | Trial audit 0/12: judge truncation; high-effort decision | 2026-11-17 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).
