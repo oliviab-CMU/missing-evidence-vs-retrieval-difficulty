@@ -159,3 +159,71 @@ def test_external_fallback_is_distinct_from_target_and_other_candidates():
     candidates = generate_candidates(ex, ix)
     assert len(candidates) == 1 and candidates[0].source == "external_fallback"
     assert candidates[0].paragraph.title == "External"
+
+
+def _ex_with_bridge_query():
+    """2-hop example whose bridge step grounds to a query with real tokens:
+    'when did Norway leave the british empire'. Fillers share query terms so
+    BM25 ranks actually discriminate; without distractor text matching the
+    query, a candidate cannot outrank them."""
+    ex = base_ex()
+    ex.answer = "1905"
+    ex.decomposition = [
+        DecompositionStep(id=1, question="What country is Nissedal in?",
+                          answer="Norway", paragraph_support_idx=0),
+        DecompositionStep(id=73321, question="when did #1 leave the british empire?",
+                          answer="1905", paragraph_support_idx=1),
+    ]
+    filler_texts = [
+        "The british empire spanned many colonies in the nineteenth century.",
+        "Norway traded fish with the british empire for decades.",
+        "Ships left the harbour carrying timber and fish to distant ports.",
+        "The empire established trade routes across several continents.",
+        "Historians debate when various territories formally seceded.",
+        "Norway is a Nordic country located in northern Europe.",
+        "The british empire dissolved gradually over the twentieth century.",
+    ]
+    for i, txt in enumerate(filler_texts):
+        ex.paragraphs.append(Paragraph(idx=3 + i, title=f"Filler {i}", text=txt,
+                                       is_supporting=False))
+    return ex
+
+
+def _example_with_paragraph(eid, para):
+    return MusiqueExample(
+        id=eid, question="q", answer="a", answer_aliases=[],
+        decomposition=[DecompositionStep(id=1, question="q", answer="a",
+                                         paragraph_support_idx=0)],
+        paragraphs=[para])
+
+
+def test_retrievability_beats_length_similarity():
+    # Gate-3 measures bridge-query BM25 retrievability, so candidate order must
+    # optimize for that — not the old length-similarity proxy. The
+    # query-matching paragraph ("Union history", ~63 chars, far from the
+    # bridge's ~62-char × 2 length) outranks the length-matched one ("Fjords")
+    # under the 2026-11-17 fix; under the old length sort it was the reverse.
+    ex = _ex_with_bridge_query()
+    ix = EntityIndex()
+    ix.add_example(_example_with_paragraph(
+        "e2", Paragraph(0, "Fjords", "Norway has many fjords and tall mountains.", False)))
+    ix.add_example(_example_with_paragraph(
+        "e3", Paragraph(0, "Union history",
+                        "Norway and the british empire negotiated the union treaty.", False)))
+    cands = generate_candidates(ex, ix)
+    assert cands[0].paragraph.title == "Union history"
+    assert any(c.paragraph.title == "Fjords" for c in cands)
+
+
+def test_gold_leaking_candidate_ranks_last():
+    # The distractor itself leaking the gold answer fails gate-3; such
+    # candidates must be tried last so judge-spend retries aren't wasted.
+    ex = _ex_with_bridge_query()
+    ix = EntityIndex()
+    ix.add_example(_example_with_paragraph(
+        "e2", Paragraph(0, "Independence", "Norway left the british empire in 1905.", False)))
+    ix.add_example(_example_with_paragraph(
+        "e3", Paragraph(0, "Union history",
+                        "Norway and the british empire negotiated the union treaty.", False)))
+    cands = generate_candidates(ex, ix)
+    assert cands[-1].paragraph.title == "Independence"

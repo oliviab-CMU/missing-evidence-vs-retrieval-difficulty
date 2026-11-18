@@ -37,7 +37,14 @@ def bridge_question(pair: Pair) -> str:
     return grounded_question(pair.missing.decomposition[-1].question, pair.missing.decomposition)
 
 def grounded_question(question, decomposition):
-    answers = {s.id: s.answer for s in decomposition}
+    """Substitute #N placeholders with the answer of the N-th step.
+
+    In MuSiQue, #N refers to the step at 1-BASED POSITION N in the
+    decomposition, NOT to a step's `id` field — those are global question-bank
+    ids (e.g. 102775) and never match, which left literal "#1" in bridge
+    queries and sank nearly every gate-3 BM25 rank (2026-11-17 trial audit).
+    """
+    answers = {i + 1: s.answer for i, s in enumerate(decomposition)}
     return re.sub(r"#(\d+)", lambda m: answers.get(int(m.group(1)), m.group(0)), question)
 
 

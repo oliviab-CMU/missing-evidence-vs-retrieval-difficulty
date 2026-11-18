@@ -10,6 +10,7 @@ section updated whenever something was changed for a stated reason.
 | [retrieval-off-probe-2026-11-17.md](retrieval-off-probe-2026-11-17.md) | Closed-book memorization probe | 2026-11-17 |
 | [harness-episode-smoke-2026-11-17.md](harness-episode-smoke-2026-11-17.md) | Full ReAct-loop episode, both agent models | 2026-11-17 |
 | [trial-audit-postmortem-2026-11-17.md](trial-audit-postmortem-2026-11-17.md) | Trial audit 0/12: judge truncation; high-effort decision | 2026-11-17 |
+| [gate3-root-cause-2026-11-17.md](gate3-root-cause-2026-11-17.md) | Gate-3 failures: ungrounded `#N` queries + retrievability-blind selection | 2026-11-17 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).

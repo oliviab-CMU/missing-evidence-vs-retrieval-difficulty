@@ -39,6 +39,19 @@ def test_bm25_rank_finds_distractor():
 def test_bridge_question_is_bridge_step():
     assert bridge_question(make_pair()) == "The Norway was named for whom?"
 
+def test_grounding_maps_placeholders_to_positions_not_step_ids():
+    # MuSiQue step ids are global question-bank ids (e.g. 102775), but the
+    # #N placeholders in decomposition questions are 1-BASED POSITIONS.
+    # Keying on step.id leaves literal "#1" in the bridge query, which scores
+    # BM25 against a meaningless token and sinks every gate-3 rank (the
+    # 2026-11-17 trial audit's 34/36 gate-3 failures).
+    pair = make_pair()
+    pair.available.decomposition[0].id = 482757
+    pair.available.decomposition[1].id = 12019
+    pair.missing.decomposition[0].id = 482757
+    pair.missing.decomposition[1].id = 12019
+    assert bridge_question(pair) == "The Norway was named for whom?"
+
 def test_gate3_ranks_against_bridge_query_not_full_question():
     # Distractor matches the BRIDGE query ("named for whom") but not the full
     # multi-hop question. It must pass gate3 on the bridge query.
