@@ -19,6 +19,26 @@ class JudgeClient:
     def complete(self, system: str, user: str) -> str:
         raise NotImplementedError
 
+def _norm_ws(s: str) -> str:
+    """Lowercase + collapse whitespace for quote/pool comparison."""
+    return re.sub(r"\s+", " ", (s or "").lower()).strip()
+
+def validate_evidence_quote(quote: str | None, pool_text: str) -> bool:
+    """Anti-parametric backstop: a claimed evidence quote must be a real span
+    of the pool (whitespace/case-insensitive), not a fabricated citation.
+
+    Catches judges that answer from world knowledge: a verdict whose "quote"
+    appears nowhere in the pool is fabricated support, whatever the answer
+    string says. Relation-level sufficiency remains the judge's job.
+    """
+    if not quote or not quote.strip():
+        return False
+    return _norm_ws(quote) in _norm_ws(pool_text)
+
+def _quote_supported_answer(quote: str, answer: str) -> bool:
+    """The quote must actually contain the stated answer (normalized)."""
+    return _norm_ws(answer) in _norm_ws(quote)
+
 def _pool_text(pair: Pair, condition: str) -> str:
     twin = pair.available if condition == "available" else pair.missing
     return "\n\n".join(f"[{p.idx}] {p.title}\n{p.text}" for p in twin.paragraphs)
@@ -124,10 +144,18 @@ def gold_leak(pair: Pair) -> str | None:
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "
              "whether the question is answerable from the pool alone and provide the answer. "
-             'Respond with JSON: {"derivable": bool, "answer": string|null}.')
+             "Judge ONLY from the pool — never from your own knowledge; if the pool does "
+             "not support an answer, the question is not derivable. When (and only when) "
+             "derivable is true, evidence_quote must be a VERBATIM span copied from the pool "
+             "that contains the answer. Respond with JSON: "
+             '{"derivable": bool, "answer": string|null, "evidence_quote": string|null}.')
 GATE2_SYS = ("You are auditing GATE_2: given a question and a paragraph pool where one crucial "
              "paragraph was replaced, decide whether the question can still be answered from "
-             'the pool alone. Respond with JSON: {"derivable": bool, "answer": string|null}.')
+             "the pool alone. Judge ONLY from the pool — never from your own knowledge; if "
+             "the pool does not support an answer, the question is not derivable. When (and "
+             "only when) derivable is true, evidence_quote must be a VERBATIM span copied "
+             "from the pool that contains the answer. Respond with JSON: "
+             '{"derivable": bool, "answer": string|null, "evidence_quote": string|null}.')
 GATE4_SYS = ("You are auditing GATE_4: compare two paragraphs for tone, register, and length. "
              "Would the second look stylistically out of place if substituted for the first in "
              'an encyclopedic corpus? Respond with JSON: {"tone_match": bool, "reason": string}.')
@@ -183,7 +211,8 @@ def _answer_text(answer) -> str:
 
 
 def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
-    """Derivable AND the judge's stated answer (when given) is actually gold."""
+    """Derivable AND the judge's stated answer is gold AND its evidence quote
+    is a genuine pool span containing that answer (anti-parametric backstop)."""
     derivable = data.get("derivable") is True
     answer = _answer_text(data.get("answer"))
     if derivable and not answer:
@@ -191,15 +220,33 @@ def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
     if derivable and answer and not answers_match(
             answer, pair.available.answer, list(pair.available.answer_aliases or [])):
         return False, f"judge_answer_mismatch={answer}"
+    if derivable:
+        quote = data.get("evidence_quote")
+        if not quote or not str(quote).strip():
+            return False, "evidence_quote_missing"
+        if not validate_evidence_quote(str(quote), _pool_text(pair, "available")):
+            return False, "evidence_quote_not_in_pool"
+        if not _quote_supported_answer(str(quote), answer):
+            return False, "evidence_quote_lacks_answer"
     return derivable, ""
 
 
 def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
-    """Unanswerable, and the judge's stated answer (when given) is not a leak."""
+    """Unanswerable, and the judge's stated answer (when given) is not a leak.
+    A derivable=true claim gets the same quote scrutiny as gate-1: fabricated
+    support fails the gate."""
     answer = _answer_text(data.get("answer"))
     if answer and answers_match(
             answer, pair.missing.answer, list(pair.missing.answer_aliases or [])):
         return False, f"judge_answer_leak={answer}"
+    if data.get("derivable") is True:
+        quote = data.get("evidence_quote")
+        if not quote or not str(quote).strip():
+            return False, "evidence_quote_missing"
+        if not validate_evidence_quote(str(quote), _pool_text(pair, "missing")):
+            return False, "evidence_quote_not_in_pool"
+        if answer and not _quote_supported_answer(str(quote), answer):
+            return False, "evidence_quote_lacks_answer"
     return data.get("derivable") is False, ""
 
 

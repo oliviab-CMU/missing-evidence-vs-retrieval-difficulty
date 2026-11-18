@@ -8,7 +8,8 @@ Reproduces: the trial `--audit` run and the judge-truncation diagnostics from
 - `.env` filled per `.env_template` with a judge model configured
   (`JUDGE_BASE_URL`/`JUDGE_API_KEY`/`JUDGE_MODEL`). Current judge:
   moonshotai/Kimi-K3.1-Pro with `JUDGE_REASONING_EFFORT=high`,
-  `JUDGE_MAX_TOKENS=2048`.
+  `JUDGE_MAX_TOKENS=2048`, `JUDGE_USE_MAX_COMPLETION_TOKENS=1`, temperature
+  unset (Kimi fixes it at 1.0; the code omits the parameter).
 - No wandb needed: `--audit` is an offline construction step.
 
 ## Command
@@ -60,3 +61,8 @@ $0.004–0.08 depending on budget; total diagnostics ≈ $0.35.
   low/medium verdicts answer from world knowledge instead of the pool
   (parametric guessing), which would defeat gate-1's purpose. See the
   postmortem doc for the full ladder.
+- **2026-11-17 (hardening):** judge requests moved from `json_object` to a
+  strict `json_schema` requiring `evidence_quote`; verdicts with
+  fabricated or answer-free quotes now fail offline. Temperature no longer
+  sent (Kimi fixes 1.0); budget rides `max_completion_tokens`. Repro of the
+  verification: see `docs/pilot_results/judge-hardening-2026-11-17.md`.

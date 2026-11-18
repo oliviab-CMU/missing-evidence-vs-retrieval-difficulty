@@ -44,11 +44,14 @@ class LLMConfig:
     model: str
     price_in: float | None = None   # $/1M prompt tokens
     price_out: float | None = None  # $/1M completion tokens
-    temperature: float = 0.0
+    # None = omit the parameter entirely (some reasoning models fix temperature
+    # server-side and reject an explicit value; Kimi K3.1-Pro is one).
+    temperature: float | None = 0.0
     max_tokens: int = 1024
     api_seed: int | None = None
     service_tier: str | None = None  # provider-specific (e.g. Sail flex-only models)
-    reasoning_effort: str | None = None  # e.g. 'low' to bound reasoning-model thinking
+    reasoning_effort: str | None = None  # e.g. 'high' to bound reasoning-model thinking
+    use_max_completion_tokens: bool = False  # providers deprecating `max_tokens`
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
@@ -64,7 +67,10 @@ class LLMConfig:
             max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
             api_seed=_env_int(prefix, "SEED", None),
             service_tier=(os.environ.get(f"{prefix}_SERVICE_TIER") or None),
-            reasoning_effort=(os.environ.get(f"{prefix}_REASONING_EFFORT") or None))
+            reasoning_effort=(os.environ.get(f"{prefix}_REASONING_EFFORT") or None),
+            use_max_completion_tokens=(
+                (os.environ.get(f"{prefix}_USE_MAX_COMPLETION_TOKENS") or "")
+                .strip().lower() in ("1", "true", "yes")))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -78,22 +84,30 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
     different price sheet.
 
     Reads the real environment only: `load_dotenv` already ran in `main()`.
+
+    The judge's temperature defaults to OMITTED (None): reasoning judges
+    like Kimi K3.1-Pro fix temperature server-side and their docs say not to
+    pass it explicitly. Setting `JUDGE_TEMPERATURE` opts back in.
     """
     names = ("BASE_URL", "API_KEY", "MODEL")
     values = {n: os.environ.get(f"JUDGE_{n}") for n in names}
     if not all(values.values()):
         return agent_cfg, False
+    raw_temp = (os.environ.get("JUDGE_TEMPERATURE") or "").strip()
     return LLMConfig(
         base_url=values["BASE_URL"],
         api_key=values["API_KEY"],
         model=values["MODEL"],
         price_in=_env_float("JUDGE", "PRICE_IN", None),
         price_out=_env_float("JUDGE", "PRICE_OUT", None),
-        temperature=_env_float("JUDGE", "TEMPERATURE", 0.0),
+        temperature=float(raw_temp) if raw_temp else None,
         max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
         api_seed=_env_int("JUDGE", "SEED", None),
         service_tier=(os.environ.get("JUDGE_SERVICE_TIER") or None),
         reasoning_effort=(os.environ.get("JUDGE_REASONING_EFFORT") or None),
+        use_max_completion_tokens=(
+            (os.environ.get("JUDGE_USE_MAX_COMPLETION_TOKENS") or "")
+            .strip().lower() in ("1", "true", "yes")),
     ), True
 
 
@@ -116,9 +130,16 @@ class LLMClient:
         self.last_tokens_out = 0
 
     def _raw_chat(self, messages, tools=None, response_format=None):
-        kw = {"model": self.cfg.model, "messages": messages,
-              "temperature": self.cfg.temperature,
-              "max_tokens": self.cfg.max_tokens}
+        kw = {"model": self.cfg.model, "messages": messages}
+        # Some reasoning models fix temperature server-side and reject an
+        # explicit value (Kimi K3.1-Pro), so None must omit the key entirely.
+        if self.cfg.temperature is not None:
+            kw["temperature"] = self.cfg.temperature
+        # Providers deprecating `max_tokens` (Sail's reference) want
+        # `max_completion_tokens`; send exactly one of the two.
+        budget_key = ("max_completion_tokens" if self.cfg.use_max_completion_tokens
+                      else "max_tokens")
+        kw[budget_key] = self.cfg.max_tokens
         if self.cfg.api_seed is not None:
             kw["seed"] = self.cfg.api_seed
         if self.cfg.service_tier:

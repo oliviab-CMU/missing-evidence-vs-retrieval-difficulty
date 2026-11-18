@@ -4,14 +4,19 @@ from tests.fakes import FakeLLM
 from src.run_experiment import LLMJudge
 
 
-def test_judge_uses_llm_client_chat_with_json_mode():
+def test_judge_uses_llm_client_chat_with_strict_schema():
     # I5: judge calls go through LLMClient.chat (retries + token accounting),
-    # forwarding response_format=json_object.
+    # forwarding the strict json_schema that pins the verdict fields —
+    # including evidence_quote, which the offline anti-parametric validator
+    # checks against the pool.
     fake = FakeLLM([{"role": "assistant", "content": json.dumps({"derivable": True})}])
     judge = LLMJudge(fake)
     assert judge.complete("system prompt", "user prompt") == json.dumps({"derivable": True})
     call = fake.calls[0]
-    assert call["response_format"] == {"type": "json_object"}
+    rf = call["response_format"]
+    assert rf["type"] == "json_schema"
+    assert "evidence_quote" in rf["json_schema"]["schema"]["properties"]
+    assert rf["json_schema"]["strict"] is True
     assert call["messages"] == [{"role": "system", "content": "system prompt"},
                                 {"role": "user", "content": "user prompt"}]
 

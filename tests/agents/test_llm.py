@@ -266,7 +266,86 @@ def test_judge_config_from_env_separate(monkeypatch):
     agent = LLMConfig("https://a.example/v1", "a", "agent-m")
     cfg, separate = judge_config_from_env(agent)
     assert separate is True
-    assert cfg == LLMConfig("https://j.example/v1", "k", "judge-m", 0.5, 2.0)
+    # Judge temperature defaults to OMITTED (None): Kimi K3.1-Pro fixes
+    # temperature at 1.0 and its docs say not to pass it explicitly.
+    assert cfg == LLMConfig("https://j.example/v1", "k", "judge-m", 0.5, 2.0,
+                            temperature=None)
+
+
+def test_judge_temperature_unset_omits_explicit_none_keeps_value(monkeypatch):
+    """Kimi K3.1-Pro fixes temperature at 1.0 and rejects an explicit value;
+    JUDGE_TEMPERATURE unset/empty must omit the parameter, a set value wins."""
+    from src.agents.llm import LLMConfig, judge_config_from_env
+    for k in ("JUDGE_BASE_URL", "JUDGE_API_KEY", "JUDGE_MODEL"):
+        monkeypatch.setenv(k, {"JUDGE_BASE_URL": "https://j.example/v1",
+                               "JUDGE_API_KEY": "k", "JUDGE_MODEL": "m"}[k])
+    agent = LLMConfig("https://a.example/v1", "a", "agent-m")
+    monkeypatch.delenv("JUDGE_TEMPERATURE", raising=False)
+    cfg, _ = judge_config_from_env(agent)
+    assert cfg.temperature is None
+    monkeypatch.setenv("JUDGE_TEMPERATURE", "")
+    cfg, _ = judge_config_from_env(agent)
+    assert cfg.temperature is None
+    monkeypatch.setenv("JUDGE_TEMPERATURE", "0.3")
+    cfg, _ = judge_config_from_env(agent)
+    assert cfg.temperature == 0.3
+
+
+def test_temperature_omitted_when_none():
+    """temperature=None sends no temperature key; a float sends it."""
+    import types
+    def make_client(temp):
+        seen = {}
+        def fake_create(**kw):
+            seen.update(kw)
+            return _chat_completion()
+        client = LLMClient(LLMConfig("http://x", "k", "m", temperature=temp))
+        client.client = types.SimpleNamespace(
+            chat=types.SimpleNamespace(
+                completions=types.SimpleNamespace(create=fake_create)))
+        client.chat([{"role": "user", "content": "q"}])
+        return seen
+    assert "temperature" not in make_client(None)
+    assert make_client(0.5)["temperature"] == 0.5
+
+
+def test_use_max_completion_tokens_from_env(monkeypatch):
+    """Sail's reference deprecates `max_tokens`; USE_MAX_COMPLETION_TOKENS=1
+    sends `max_completion_tokens` instead (opt-in, off for other providers)."""
+    monkeypatch.setenv("X_BASE_URL", "u")
+    monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    for raw, expected in (("1", True), ("true", True), ("0", False),
+                         ("", False), (None, False)):
+        if raw is None:
+            monkeypatch.delenv("X_USE_MAX_COMPLETION_TOKENS", raising=False)
+        else:
+            monkeypatch.setenv("X_USE_MAX_COMPLETION_TOKENS", raw)
+        assert LLMConfig.from_env("X").use_max_completion_tokens is expected
+
+
+def test_max_completion_tokens_swaps_request_param():
+    """The completion budget rides `max_completion_tokens` when opted in,
+    `max_tokens` otherwise — never both."""
+    import types
+
+    def make_client(flag):
+        seen = {}
+
+        def fake_create(**kw):
+            seen.update(kw)
+            return _chat_completion()
+        client = LLMClient(LLMConfig("http://x", "k", "m", max_tokens=64,
+                                      use_max_completion_tokens=flag))
+        client.client = types.SimpleNamespace(
+            chat=types.SimpleNamespace(
+                completions=types.SimpleNamespace(create=fake_create)))
+        client.chat([{"role": "user", "content": "q"}])
+        return seen
+    modern = make_client(True)
+    assert modern["max_completion_tokens"] == 64 and "max_tokens" not in modern
+    legacy = make_client(False)
+    assert legacy["max_tokens"] == 64 and "max_completion_tokens" not in legacy
 
 
 def test_judge_config_from_env_fallback(monkeypatch):

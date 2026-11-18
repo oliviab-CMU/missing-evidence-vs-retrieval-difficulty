@@ -1,7 +1,8 @@
 import json
 from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep
 from src.pairs.audit import (audit_pair, bm25_rank, bridge_question, gold_leak,
-                             AuditVerdict, JudgeClient)
+                             validate_evidence_quote, AuditVerdict, JudgeClient,
+                             GATE1_SYS, GATE2_SYS)
 
 def make_pair(distractor_text="Norway has long winters.",
               distractor_title="Norway", distractor_idx=1):
@@ -26,12 +27,72 @@ def make_pair(distractor_text="Norway has long winters.",
 class FakeJudge(JudgeClient):
     def complete(self, system: str, user: str) -> str:
         if "GATE_1" in system:
-            return json.dumps({"derivable": True, "answer": "north"})
+            return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
         if "GATE_2" in system:
             return json.dumps({"derivable": False, "answer": None})
         if "GATE_4" in system:
             return json.dumps({"tone_match": True, "reason": "encyclopedic"})
         raise ValueError(f"unknown gate prompt: {system}")
+
+def test_validate_evidence_quote_normalized_match():
+    pool_text = "Nissedal is a valley in Norway.\n\nNorway is named after the north."
+    # Case and whitespace differences must not defeat a genuine quote.
+    assert validate_evidence_quote("Norway IS NAMED AFTER   the north.", pool_text)
+
+def test_validate_evidence_quote_rejects_fabrication():
+    # The anti-parametric check: a quote that appears nowhere in the pool is a
+    # fabricated citation and must fail, whatever the claimed answer.
+    assert not validate_evidence_quote("Sinatra married Barbara Marx in 1976.",
+                                        "Nissedal is a valley in Norway.")
+
+def test_validate_evidence_quote_rejects_empty():
+    assert not validate_evidence_quote(None, "pool text")
+    assert not validate_evidence_quote("", "pool text")
+
+def test_gate1_requires_quote_when_derivable():
+    # derivable=true without a quote is exactly the parametric-guess shape
+    # (an answer with no citation); the gate must fail it.
+    pair = make_pair()
+    class NoQuoteJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north"})
+            return super().complete(system, user)
+    verdicts = audit_pair(pair, NoQuoteJudge())
+    gate1 = verdicts[0]
+    assert gate1.passed is False and "evidence_quote" in gate1.reason
+
+def test_gate1_rejects_quote_not_in_pool():
+    # Fabricated citation: quote absent from the pool → fail, even if the
+    # answer string would otherwise match gold.
+    pair = make_pair()
+    class FabricatedJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "The north wind named it."})
+            return super().complete(system, user)
+    gate1 = audit_pair(pair, FabricatedJudge())[0]
+    assert gate1.passed is False and "quote" in gate1.reason.lower()
+
+def test_gate1_rejects_quote_without_answer():
+    # Quote is genuinely from the pool but does not contain the stated answer:
+    # the evidence does not support the verdict.
+    pair = make_pair()
+    class WrongQuoteJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "Nissedal is a valley in Norway."})
+            return super().complete(system, user)
+    gate1 = audit_pair(pair, WrongQuoteJudge())[0]
+    assert gate1.passed is False and "answer" in gate1.reason.lower()
+
+def test_gate_prompts_request_evidence_quote():
+    # The prompt must elicit the quote the validator checks.
+    assert "evidence_quote" in GATE1_SYS
+    assert "evidence_quote" in GATE2_SYS
 
 def test_bm25_rank_finds_distractor():
     assert bm25_rank(make_pair(), top_k=5) < 5
@@ -149,7 +210,8 @@ def test_gate_fails_gracefully_on_none_judge_output():
 def test_gate_parses_json_wrapped_in_prose():
     verdicts = audit_pair(
         make_pair(),
-        _judge_with_gate1('Here you go: {"derivable": true, "answer": "north"} — done.'))
+        _judge_with_gate1('Here you go: {"derivable": true, "answer": "north", '
+                          '"evidence_quote": "Norway is named after the north."} — done.'))
     assert verdicts[0].passed is True
 
 
@@ -158,10 +220,20 @@ def test_gate_rejects_non_object_json():
     assert verdicts[0].passed is False and "not a JSON object" in verdicts[0].reason
 
 
-def _run_gate1(judge_says, gold="north"):
+def _run_gate1(judge_says, gold="north", bridge_text=None, quote=None):
     pair = make_pair()
     pair.available.answer = gold
     pair.available.answer_aliases = []
+    if bridge_text is not None:
+        # Rewrite the bridge paragraph (idx 1) so a gold-bearing quote exists
+        # in the pool (e.g. numeric golds like 1960).
+        pair.available.paragraphs[1] = Paragraph(
+            idx=1, title="Norway", text=bridge_text, is_supporting=True)
+    # A derivable=true fixture needs a quote from the available pool; inject
+    # one unless the test supplies its own (quote-behavior tests do).
+    if judge_says.get("derivable") is True and "evidence_quote" not in judge_says:
+        judge_says = dict(judge_says,
+                          evidence_quote=quote or "Norway is named after the north.")
     verdicts = audit_pair(pair, _judge_with_gate1(json.dumps(judge_says)))
     return [v for v in verdicts if v.gate == "gate1_available_answerable"][0]
 
@@ -223,7 +295,9 @@ def test_gate1_numeric_judge_answer_mismatch_fails_not_crashes():
 
 
 def test_gate1_numeric_judge_answer_matching_gold_passes():
-    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="1960")
+    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="1960",
+                   bridge_text="Norway discovered oil in 1960.",
+                   quote="Norway discovered oil in 1960.")
     assert v.passed is True
 
 

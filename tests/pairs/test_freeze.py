@@ -25,7 +25,8 @@ def toy_pair(pid, split="dev"):
 class AllPassJudge(JudgeClient):
     def complete(self, system, user):
         if "GATE_1" in system:
-            return json.dumps({"derivable": True, "answer": "north"})
+            return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
         if "GATE_2" in system:
             return json.dumps({"derivable": False, "answer": None})
         return json.dumps({"tone_match": True, "reason": "ok"})
@@ -68,7 +69,8 @@ def test_rejected_pairs_are_reported():
     class FailJudge(JudgeClient):
         def complete(self, system, user):
             if "GATE_1" in system:
-                return json.dumps({"derivable": True, "answer": "north"})
+                return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
             if "GATE_2" in system:
                 return json.dumps({"derivable": True, "answer": "leak"})  # gate 2 fails
             return json.dumps({"tone_match": True, "reason": "ok"})
@@ -145,7 +147,8 @@ def test_candidate_fallback_retries_next_distractor():
             self.gate2_calls = 0
         def complete(self, system, user):
             if "GATE_1" in system:
-                return json.dumps({"derivable": True, "answer": "north"})
+                return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
             if "GATE_2" in system:
                 self.gate2_calls += 1
                 # first attempt leaks; the rebuilt pair is unanswerable
@@ -179,7 +182,8 @@ def test_gate1_is_cached_across_distractor_retries():
         def complete(self, system, user):
             if "GATE_1" in system:
                 self.gate1_prompts.append(system)
-                return json.dumps({"derivable": True, "answer": "north"})
+                return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
             if "GATE_2" in system:
                 self.gate2_calls += 1
                 ok = self.gate2_calls > 1
