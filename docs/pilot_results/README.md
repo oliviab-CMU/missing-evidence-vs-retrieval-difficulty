@@ -12,6 +12,7 @@ section updated whenever something was changed for a stated reason.
 | [trial-audit-postmortem-2026-11-17.md](trial-audit-postmortem-2026-11-17.md) | Trial audit 0/12: judge truncation; high-effort decision | 2026-11-17 |
 | [gate3-root-cause-2026-11-17.md](gate3-root-cause-2026-11-17.md) | Gate-3 failures: ungrounded `#N` queries + retrievability-blind selection | 2026-11-17 |
 | [judge-hardening-2026-11-17.md](judge-hardening-2026-11-17.md) | Strict schema + evidence-quote validator + API fixes; live verification | 2026-11-17 |
+| [trial-audit-rerun-2026-11-18.md](trial-audit-rerun-2026-11-18.md) | Trial re-run: 11/36 frozen (30.6%); gate-1 strictness decision | 2026-11-18 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).
