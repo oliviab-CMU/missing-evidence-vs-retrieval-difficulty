@@ -52,3 +52,22 @@ def test_lenient_min_length_guard():
 
 def test_lenient_mismatch():
     assert not answers_match_lenient("south", "north", [])
+
+
+def test_lenient_restricted_direction_requires_gold_in_prediction():
+    # Gate-1 direction: a verbose answer containing gold passes...
+    assert answers_match_lenient("Covington, Georgia", "Covington", [],
+                                 require_gold_in_pred=True)
+    # ...but an under-specified answer contained BY gold fails: the pool may
+    # not support the full gold ("Covington, Georgia").
+    assert not answers_match_lenient("Covington", "Covington, Georgia", [],
+                                     require_gold_in_pred=True)
+    assert not answers_match_lenient("Georgia", "Covington, Georgia", [],
+                                     require_gold_in_pred=True)
+
+
+def test_lenient_default_stays_bidirectional():
+    # Gate-2 leak detection keeps the default so a leak contained by gold
+    # ("Covington" for gold "Covington, Georgia") is still caught.
+    assert answers_match_lenient("Covington", "Covington, Georgia", [])
+    assert answers_match_lenient("Paris", "Paris, France", [])

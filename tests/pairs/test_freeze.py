@@ -122,6 +122,37 @@ def test_fingerprint_reads_cost_from_judge_ledger():
     assert result.fingerprint["audit_cost_usd"] > 0
 
 
+def test_gate1_failure_stops_distractor_retries():
+    # Gate-1 failures are guaranteed rejections (the available twin never
+    # changes), so retrying further distractors only burns gate-2/gate-4 judge
+    # calls. Exactly one candidate must be evaluated.
+    class Gate1FailJudge(JudgeClient):
+        def __init__(self):
+            self.calls = {"gate1": 0, "gate2": 0, "gate4": 0}
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                self.calls["gate1"] += 1
+                return json.dumps({"derivable": False, "answer": None})
+            if "GATE_2" in system:
+                self.calls["gate2"] += 1
+                return json.dumps({"derivable": False, "answer": None})
+            self.calls["gate4"] += 1
+            return json.dumps({"tone_match": True, "reason": "ok"})
+    cands = [
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has long winters.", is_supporting=False),
+            "same_pool", "first"),
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has cold winters.", is_supporting=False),
+            "same_pool", "second"),
+    ]
+    judge = Gate1FailJudge()
+    result = audit_and_freeze([(toy_pair("p000"), cands)], judge, dev_n=1, heldout_n=1)
+    assert result.rejected == [("p000", "gate1_available_answerable")]
+    assert judge.calls == {"gate1": 1, "gate2": 1, "gate4": 1}
+    assert len(result.audit_log) == 1
+
+
 def toy_example(eid, name):
     paras = [
         Paragraph(idx=0, title=name, text=f"{name} is a place.", is_supporting=True),
