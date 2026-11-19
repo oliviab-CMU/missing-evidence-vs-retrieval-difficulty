@@ -30,6 +30,29 @@ current specification and tests together.
    billing. Containers and served endpoints accrue cost by wall-clock time,
    not by usage.
 
+## Working conventions
+
+**Update docs after major work.** After a feature, experiment-logic fix,
+audit/pipeline change, or decision, add a dated doc to `docs/pilot_results/`
+following its README: purpose, design, results, interpretation, spend, and an
+**Adaptations** section for convention changes. Live procedures get a matching
+`docs/execution_docs/` doc. Results are artifacts (see Layout) — regenerate
+them, never hand-edit.
+
+**Dispatch subagents for well-scoped work.** Prefer focused subagents for
+independent investigations, tests, and isolated feature branches, keeping the
+main session's context for coordination. Give each a self-contained prompt
+with specific scope, constraints, and the expected return format.
+
+**Ask clarifying questions.** When a request is ambiguous or the decision is
+genuinely the user's, ask rather than guess — in the main session or a
+subagent. Decisions with a conventional default, or that the code verifies,
+should be made and stated, not offloaded.
+
+**Ground every claim; label assumptions.** Verify claims against code, logs,
+docs, or command output before asserting them. Label anything unverified as
+"assumed", "estimated", or "projected" rather than stating it as fact.
+
 ## Mechanics
 
 Policies: standard, confidence, evidence, evidence_record (no forced stopping),
