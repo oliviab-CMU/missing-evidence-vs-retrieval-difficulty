@@ -460,3 +460,51 @@ def test_retrieval_diagnostics_ground_queries_and_include_all_supports():
     assert len(diagnostics["supports"]) == 2
     assert "#1" not in diagnostics["supports"][1]["query"]
     assert diagnostics["supports"][1]["grounded_subquestion_rank"] is not None
+
+
+class UsageJudge(FakeJudge):
+    """Fake whose per-call usage differs per gate, exposing capture mix-ups."""
+    _TOKENS = {"GATE_1": 11, "GATE_2": 22, "GATE_4": 44}
+
+    def __init__(self):
+        self.last_usage = None
+
+    def complete(self, system, user):
+        result = super().complete(system, user)
+        for gate, tokens in self._TOKENS.items():
+            if gate in system:
+                self.last_usage = {"total_tokens": tokens,
+                                   "prompt_tokens": tokens - 1,
+                                   "completion_tokens": 1}
+                break
+        return result
+
+
+def test_verdicts_capture_per_call_judge_usage():
+    # Each judge-produced verdict must carry the usage of the call that made
+    # it; gate 3 is offline (BM25) and must not inherit the previous call's usage.
+    verdicts = audit_pair(make_pair(), UsageJudge())
+    usage = {v.gate: v.judge_usage for v in verdicts}
+    assert usage["gate1_available_answerable"]["total_tokens"] == 11
+    assert usage["gate2_missing_unanswerable"]["total_tokens"] == 22
+    assert usage["gate4_tone_match"]["total_tokens"] == 44
+    assert usage["gate3_distractor_retrievable"] is None
+
+
+def test_verdicts_serialize_null_usage_without_tracking_judge():
+    # The JudgeClient protocol does not require usage tracking: a fake with no
+    # `last_usage` attribute must still yield verdicts that serialize cleanly.
+    from dataclasses import asdict
+    verdicts = audit_pair(make_pair(), FakeJudge())
+    assert all(v.judge_usage is None for v in verdicts)
+    serialized = [asdict(v) for v in verdicts]
+    assert all(row["judge_usage"] is None for row in serialized)
+
+
+def test_verdict_deserializes_without_judge_usage_key():
+    # Old audit_verdicts.jsonl rows predate judge_usage; the defaulted field
+    # must let them reconstruct.
+    old = {"pair_id": "p001", "gate": "gate1_available_answerable",
+           "passed": True, "judge_raw": "{}", "reason": "{}"}
+    verdict = AuditVerdict(**old)
+    assert verdict.judge_usage is None
