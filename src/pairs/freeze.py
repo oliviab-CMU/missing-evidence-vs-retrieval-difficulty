@@ -169,8 +169,12 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
 
     `hard_quota` guarantees that many hard pairs (any grounded support rank
     >= 5; see `audit.is_hard`) reach the frozen split before easy pairs fill
-    the remainder. Gates are never relaxed to fill it: when fewer hard pairs
-    pass, the shortfall is logged and the quota goes unmet.
+    the remainder, and distributes hard pairs across dev and heldout in
+    proportion to the requested split sizes. Dev-first filling would leave the
+    heldout split easy-only, so calibration (hard-enriched dev) and evaluation
+    (easy-only heldout) would no longer measure the same policy. Gates are
+    never relaxed to fill the quota: when fewer hard pairs pass, the shortfall
+    is logged and the quota goes unmet.
 
     Candidates are processed in chunks of ``workers`` (in parallel when
     ``workers > 1``; the judge must then be thread-safe) and auditing stops
@@ -236,22 +240,41 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     # before easy pairs fill the rest. Hard pairs were the supply-skew victim
     # (27% freeze vs 52% easy): they pass gates on merit but were crowded out
     # of the frozen set, so they must not simply queue behind easy candidates.
-    # Order within each stratum is the audit order (deterministic given seed).
+    # The reservation is then stratified WITHIN each split: filling dev first
+    # would leave heldout easy-only, so calibration (hard-enriched dev) and
+    # evaluation (easy-only heldout) would select a policy under different
+    # difficulty compositions. Order within each stratum is the audit order
+    # (deterministic given seed).
     hard_frozen = [p for p in frozen if hard_flags.get(p.pair_id)]
     easy_frozen = [p for p in frozen if not hard_flags.get(p.pair_id)]
     quota = max(0, min(hard_quota, dev_n + heldout_n))
-    # quota 0 disables stratification entirely: preserve the original audit
-    # order rather than reordering the frozen set as a side effect.
-    selected = (hard_frozen + easy_frozen) if quota else frozen
-    if quota and len(hard_frozen) < quota:
-        print(_hard_shortfall_warning(len(hard_frozen), quota))
-    for p in selected:
+    if quota:
+        # quota 0 disables stratification entirely and keeps the original
+        # audit order; otherwise hard pairs are dealt to the splits in
+        # proportion to the requested sizes, and easy pairs fill the rest.
+        if len(hard_frozen) < quota:
+            print(_hard_shortfall_warning(len(hard_frozen), quota))
+        hard_dev_n, hard_heldout_n = _hard_split_counts(
+            len(hard_frozen), dev_n, heldout_n)
+        if len(hard_frozen) and dev_n and heldout_n and not (
+                hard_dev_n and hard_heldout_n):
+            print(_hard_unstratified_warning(
+                len(hard_frozen), hard_dev_n, hard_heldout_n))
+        dev = [_retag(p, "dev") for p in hard_frozen[:hard_dev_n]]
+        heldout = [_retag(p, "heldout")
+                   for p in hard_frozen[hard_dev_n:hard_dev_n + hard_heldout_n]]
+        # Any hard pairs not allocated (only possible when a split's capacity
+        # clips its proportional share) keep priority over easy pairs.
+        filler = hard_frozen[hard_dev_n + hard_heldout_n:] + easy_frozen
+    else:
+        filler = frozen
+    for p in filler:
         if len(dev) < dev_n:
-            p = _retag(p, "dev")
-            dev.append(p)
+            dev.append(_retag(p, "dev"))
         elif len(heldout) < heldout_n:
-            p = _retag(p, "heldout")
-            heldout.append(p)
+            heldout.append(_retag(p, "heldout"))
+    dev_hard = sum(1 for p in dev if hard_flags.get(p.pair_id))
+    heldout_hard = sum(1 for p in heldout if hard_flags.get(p.pair_id))
     lines = sorted([to_jsonl(p) for p in dev + heldout])
     digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
     requested = dev_n + heldout_n
@@ -277,13 +300,17 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
         "yield": {"passed": passed, "candidates": candidates,
                   "rate": passed / candidates if candidates else 0.0},
         # Difficulty stratification of the frozen set (hard = any grounded
-        # support rank >= 5); downstream analysis can stratify on this. With
-        # early stop, `shortfall` is measured against what the run could have
-        # frozen: a quota the run never had candidates to fill is still a
-        # shortfall for the frozen set, but `stopped_early` below says whether
-        # more supply existed.
+        # support rank >= 5); downstream analysis can stratify on this. The
+        # per-split counts (`dev`/`heldout`) make the composition auditable
+        # from the artifact alone: a heldout split with zero hard pairs would
+        # silently make the headline evaluation easy-only. With early stop,
+        # `shortfall` is measured against what the run could have frozen: a
+        # quota the run never had candidates to fill is still a shortfall for
+        # the frozen set, but `stopped_early` below says whether more supply
+        # existed.
         "hard": {"frozen": len(hard_frozen), "quota": quota,
-                 "shortfall": max(0, quota - len(hard_frozen))},
+                 "shortfall": max(0, quota - len(hard_frozen)),
+                 "dev": dev_hard, "heldout": heldout_hard},
         "candidates_built": len(items),
         "stopped_early": audited < len(items),
         "audit_cost_usd": judge_cost,
@@ -292,6 +319,41 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
         print(_undersized_warning(fingerprint))
     return FreezeResult(dev, heldout, rejected, fingerprint, audit_log,
                         judge_summary=_judge_summary(judge, gate_stats))
+
+
+def _hard_split_counts(hard_total: int, dev_n: int, heldout_n: int) -> tuple[int, int]:
+    """Allocate `hard_total` hard pairs across dev/heldout proportionally.
+
+    Dev receives ``round(dev_n / (dev_n + heldout_n) * hard_total)`` and
+    heldout the rest, so the hard rate is comparable across splits (dev-first
+    filling would make heldout easy-only). Each requested (non-empty) split is
+    guaranteed one hard pair when supply allows; when hard supply cannot cover
+    both, everything goes to dev (or heldout if dev is empty). Capacity is
+    never exceeded; unallocated surplus is returned to the frozen pool.
+    """
+    if hard_total <= 0:
+        return 0, 0
+    total = dev_n + heldout_n
+    if total <= 0:
+        return 0, 0
+    split_count = int(dev_n > 0) + int(heldout_n > 0)
+    if hard_total < split_count:
+        return (min(hard_total, dev_n), 0) if dev_n > 0 else (
+            0, min(hard_total, heldout_n))
+    dev_min = 1 if dev_n > 0 else 0
+    held_min = 1 if heldout_n > 0 else 0
+    dev_hard = round(dev_n / total * hard_total)
+    dev_hard = max(dev_min, min(dev_hard, hard_total - held_min))
+    dev_hard = min(dev_hard, dev_n)
+    heldout_hard = min(hard_total - dev_hard, heldout_n)
+    return dev_hard, heldout_hard
+
+
+def _hard_unstratified_warning(hard_frozen: int, dev_hard: int,
+                               heldout_hard: int) -> str:
+    return (f"WARNING: hard pairs too few to stratify — {hard_frozen} hard "
+            f"pairs frozen; allocating dev {dev_hard}, heldout {heldout_hard} "
+            f"rather than splitting proportionally across both.")
 
 
 def _hard_shortfall_warning(hard_frozen: int, quota: int) -> str:
