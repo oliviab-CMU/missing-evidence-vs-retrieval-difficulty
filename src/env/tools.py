@@ -8,6 +8,11 @@ from src.env.pool import Pool
 from src.env.evidence_record import EvidenceRecord
 
 
+# Search returns at most this many passages. An uncapped k (k=20 on a 20-passage
+# pool) would hand the agent the whole pool and remove retrieval difficulty.
+MAX_SEARCH_K = 5
+
+
 class EpisodeEnd(Exception):
     def __init__(self, result: dict):
         self.result = result
@@ -76,9 +81,11 @@ class ToolRegistry:
     def definitions(self) -> list[dict]:
         defs = [
             {"type": "function", "function": {"name": "search",
-             "description": "Search the paragraph pool. Returns passage idx, title, snippet.",
+             "description": f"Search the paragraph pool. Returns up to {MAX_SEARCH_K} "
+                            "passages as idx, title, snippet.",
              "parameters": {"type": "object", "properties": {
-                 "query": {"type": "string"}, "k": {"type": "integer", "default": 5}},
+                 "query": {"type": "string"},
+                 "k": {"type": "integer", "default": MAX_SEARCH_K, "maximum": MAX_SEARCH_K}},
                  "required": ["query"]}}},
             {"type": "function", "function": {"name": "read",
              "description": "Read a full paragraph by its pool index.",
@@ -128,10 +135,10 @@ class ToolRegistry:
             raise ToolArgError(f"arguments must be a JSON object, got {type(args).__name__}")
         if name == "search":
             query = _require_str(args, "query")
-            k = _require_int(args, "k", default=5)
+            k = _require_int(args, "k", default=MAX_SEARCH_K)
             if k < 1:
                 raise ToolArgError(f"'k' must be a positive integer, got {k!r}")
-            return self.pool.search_results(query, k)
+            return self.pool.search_results(query, min(k, MAX_SEARCH_K))
         if name == "read":
             idx = _require_int(args, "idx")
             p = self.pool.get(idx)

@@ -224,7 +224,7 @@ def test_degraded_tracker_allow_untracked_proceeds(monkeypatch, tmp_path):
               ["--split", "dev", "--pairs", "p.jsonl",
                "--no-interactive", "--model-config", "X", "--out", str(out)])
     assert rc == 0
-    assert _FakeHarness.init_calls == 1
+    assert _FakeHarness.init_calls == 2  # one isolated harness per twin episode
     assert out.exists()
 
 
@@ -665,7 +665,8 @@ def _patch_audit_seams(monkeypatch, audit_result=None):
                         lambda result, out: captured.setdefault("written", result))
 
     def fake_audit(cands, judge, **kw):
-        captured["judge_client"] = judge.client
+        # The runner wraps the judge in the on-disk response cache.
+        captured["judge_client"] = judge.judge.client
         if audit_result is None:
             raise _AuditStop
         return audit_result
@@ -835,8 +836,8 @@ def test_calibrate_sweeps_grid_and_writes_table(monkeypatch, tmp_path, capsys):
         assert row["available"]["success_rate"] == 1.0
         assert row["missing"]["success_rate"] == 0.0
         assert row["engagement"]["mean_reports_made"] == 2.0
-    # Each threshold reached Harness(... confidence_threshold=v).
-    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.3, 0.5]
+    # Each threshold reached Harness(... confidence_threshold=v), once per twin.
+    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.3, 0.3, 0.5, 0.5]
     cal = [p for p in (tmp_path / "results" / "pilot").glob("calibration_*.json") if not p.name.endswith(".selection.json")]
     assert len(cal) == 1
     assert set(json.loads(cal[0].read_text())) == {"0.3", "0.5"}
@@ -859,7 +860,7 @@ def test_calibrate_ignores_confidence_threshold_override(
     assert rc == 0
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert set(payload) == {"0.4", "0.6"}
-    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.4, 0.6]
+    assert [t for t in _EngagedHarness.thresholds if t is not None] == [0.4, 0.4, 0.6, 0.6]
 
 
 def test_calibrate_requires_confidence_policy(monkeypatch, tmp_path):
@@ -1467,3 +1468,114 @@ def test_new_audit_dir_refuses_existing(monkeypatch, tmp_path):
     (tmp_path / "src/data/audit_dup").mkdir(parents=True)
     with _pytest.raises(SystemExit):
         rx._new_audit_dir("src/data", timestamp="dup")
+
+
+def test_compare_uses_code_digest_not_git_commit(tmp_path):
+    # A docs-only commit between two policy runs must not block comparison;
+    # a change to episode code must.
+    from src.run_experiment import _compare
+    pairs, a, b = _provenance_fixture(tmp_path)
+    for path, commit in ((a, "aaa"), (b, "bbb")):
+        rows = [json.loads(s) for s in path.read_text().splitlines()]
+        for row in rows:
+            row["run_config"] = dict(row["run_config"], git_commit=commit, code_sha256="same")
+        path.write_text("\n".join(json.dumps(r) for r in rows))
+    assert not _compare(str(a), str(b), pairs)["legacy_descriptive"]
+    rows = [json.loads(s) for s in b.read_text().splitlines()]
+    for row in rows:
+        row["run_config"]["code_sha256"] = "edited-prompt"
+    b.write_text("\n".join(json.dumps(r) for r in rows))
+    with pytest.raises(SystemExit, match="code_sha256"):
+        _compare(str(a), str(b), pairs)
+
+
+def test_parallel_episodes_match_sequential_order_and_rows(tmp_path):
+    import threading, time, random
+    from src import run_experiment as rx
+    from src.tracking.wandb_tracker import NullTracker
+
+    class _SlowHarness(_FakeHarness):
+        def run_episode(self, twin):
+            time.sleep(random.random() / 200)  # finish out of order
+            return dict(super().run_episode(twin), answer=twin.condition)
+
+    pairs = [_pair(f"p{i}") for i in range(6)]
+    client = _FakeClient(None)
+    original = rx.Harness
+    rx.Harness = _SlowHarness
+    try:
+        _FakeHarness.calls, _FakeHarness.fail_after = [], None
+        rx.run_episodes(pairs, client, "standard", "m", 0, tmp_path / "seq.jsonl",
+                        NullTracker(), "r")
+        rx.run_episodes(pairs, client, "standard", "m", 0, tmp_path / "par.jsonl",
+                        NullTracker(), "r", workers=4)
+    finally:
+        rx.Harness = original
+    seq = [json.loads(l) for l in (tmp_path / "seq.jsonl").read_text().splitlines()]
+    par = [json.loads(l) for l in (tmp_path / "par.jsonl").read_text().splitlines()]
+    assert [(r["pair_id"], r["condition"], r["episode_id"]) for r in par] == \
+           [(r["pair_id"], r["condition"], r["episode_id"]) for r in seq]
+    assert [r["result"]["answer"] for r in par] == ["available", "missing"] * 6
+
+
+def test_parallel_error_streak_still_aborts(tmp_path):
+    from src import run_experiment as rx
+    from src.tracking.wandb_tracker import NullTracker
+    _FakeHarness.calls, _FakeHarness.fail_after = [], 0
+    original = rx.Harness
+    rx.Harness = _FakeHarness
+    try:
+        with pytest.raises(rx.EpisodeErrorStreak):
+            rx.run_episodes([_pair(f"p{i}") for i in range(10)], _FakeClient(None),
+                            "standard", "m", 0, tmp_path / "out.jsonl", NullTracker(),
+                            "r", workers=3)
+    finally:
+        rx.Harness = original
+        _FakeHarness.fail_after = None
+    assert len((tmp_path / "out.jsonl").read_text().splitlines()) == 5
+
+
+@pytest.mark.parametrize("argv", [["--audit", "--pilot"], ["--pilot", "--calibrate"],
+                                  ["--compare", "--full-context"]])
+def test_modes_are_mutually_exclusive(argv, capsys):
+    from src import run_experiment as rx
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(argv + ["--model-config", "X"], env=_ENV)
+    assert exc.value.code == 2
+    assert "not allowed with" in capsys.readouterr().err
+
+
+def test_workers_must_be_positive_on_cli(capsys):
+    from src import run_experiment as rx
+    with pytest.raises(SystemExit):
+        rx.main_parsed(["--workers", "0", "--model-config", "X"], env=_ENV)
+    assert "--workers must be positive" in capsys.readouterr().err
+
+
+def test_calibrate_defaults_to_whole_dev_split(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _write_default_pairs(tmp_path)
+    _patch_pilot_seams(monkeypatch, [_pair(f"p{i}") for i in range(25)])
+    _assert_no_tracking(monkeypatch)
+    assert rx.main_parsed(["--calibrate", "--policy", "evidence",
+                           "--evidence-patience-grid", "2", "--model-config", "X",
+                           "--no-interactive"], env=_ENV) == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["2"]["config"]["n"] == 25
+
+
+def test_audit_defaults_to_candidate_budget(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    _patch_audit_seams(monkeypatch)
+    seen = {}
+    monkeypatch.setattr(rx, "build_candidates",
+                        lambda examples, seed, n_pairs: seen.setdefault("n", n_pairs) and [])
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert seen["n"] == rx.AUDIT_CANDIDATES == 4000

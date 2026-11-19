@@ -1,13 +1,14 @@
 """Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
 from __future__ import annotations
 import hashlib, json, random
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from src.pairs.load_musique import MusiqueExample
 from src.pairs.entity_index import EntityIndex
 from src.pairs.distractor import generate_candidates, DistractorCandidate
 from src.pairs.build_twins import build_pair
-from src.pairs.audit import (audit_pair, JudgeClient, AuditVerdict,
+from src.pairs.audit import (audit_pair, JudgeClient,
                              retrieval_diagnostics, is_hard)
 from src.pairs.schema import Pair, to_jsonl
 
@@ -125,99 +126,160 @@ def pairs_digest(pairs: list[Pair]) -> str:
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
+def _audit_candidate(pair: Pair, cands: list[DistractorCandidate], judge: JudgeClient):
+    """Audit one candidate, retrying its alternate distractors.
+
+    Returns ``(frozen_pair_or_None, log_entries, failed_gate_or_None)``. Gate 1
+    depends only on the available twin, so it is judged at most once per pair,
+    and a gate-1 failure ends the pair: no distractor swap can fix it.
+    """
+    log = []
+    remaining = list(cands[1:])
+    current = pair
+    gate1 = None
+    attempt = 0
+    while True:
+        verdicts = audit_pair(current, judge, gate1_verdict=gate1)
+        attempt += 1
+        gate1 = next((v for v in verdicts if v.gate == "gate1_available_answerable"), gate1)
+        failed = [v for v in verdicts if not v.passed]
+        log.append({"pair_id": current.pair_id, "attempt": attempt,
+                    "pair": asdict(current), "passed": not failed,
+                    "verdicts": [asdict(v) for v in verdicts]})
+        if not failed:
+            current.construction["retrieval"] = retrieval_diagnostics(current)
+            # Difficulty label (support rank outside the BM25 top-5) is computed
+            # only for pairs that passed every gate: the frozen set is what the
+            # hard-quota stratification draws from.
+            current.construction["hard"] = is_hard(
+                current, current.construction["retrieval"])
+            current.hard = current.construction["hard"]
+            return current, log, None
+        if not remaining or failed[0].gate == "gate1_available_answerable":
+            return None, log, failed[0].gate
+        current = _rebuild(current, remaining.pop(0))
+
+
 def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      dev_n: int = 100, heldout_n: int = 250,
                      seed: int = 0, judge_cost: float | None = None,
-                     hard_quota: int = 0) -> FreezeResult:
-    """Audit candidates and freeze a dev/heldout split.
+                     hard_quota: int = 0,
+                     workers: int = 1) -> FreezeResult:
+    """Audit candidates in order until dev_n + heldout_n pairs are frozen.
 
     `hard_quota` guarantees that many hard pairs (any grounded support rank
     >= 5; see `audit.is_hard`) reach the frozen split before easy pairs fill
-    the remainder. Gates are never relaxed to fill it: when fewer hard pairs
-    pass, the shortfall is logged and the quota goes unmet.
+    the remainder, and distributes hard pairs across dev and heldout in
+    proportion to the requested split sizes. Dev-first filling would leave the
+    heldout split easy-only, so calibration (hard-enriched dev) and evaluation
+    (easy-only heldout) would no longer measure the same policy. Gates are
+    never relaxed to fill the quota: when fewer hard pairs pass, the shortfall
+    is logged and the quota goes unmet.
+
+    Candidates are processed in chunks of ``workers`` (in parallel when
+    ``workers > 1``; the judge must then be thread-safe) and auditing stops
+    after the chunk that fills the target, so no judge spend goes to pairs
+    that could never be used. Results are consumed in candidate order, so the
+    frozen set does not depend on thread scheduling.
     """
+    if workers < 1:
+        raise ValueError("workers must be positive")
     frozen, rejected, audit_log = [], [], []
     hard_flags: dict[str, bool] = {}
-    gate1_cache: dict[str, AuditVerdict] = {}
     # Per-gate judge-call accounting. A verdict with usage is a judge call for
     # that gate; gate 3 (offline BM25) has usage None and is not counted.
     gate_stats: dict[str, dict] = {}
-    for pair, cands in pairs_with_cands:
-        # try the current pair first, then remaining candidate distractors
-        ex_cands = [c for c in cands[1:]]
-        current = pair
-        attempt = 0
-        while True:
-            # Gate 1 tests the available twin, which a distractor swap never
-            # touches -- reuse the first verdict for retries of the same pair.
-            cached_gate1 = gate1_cache.get(current.pair_id)
-            verdicts = audit_pair(current, judge, gate1_verdict=cached_gate1)
-            if current.pair_id not in gate1_cache:
-                gate1_cache[current.pair_id] = verdicts[0]
-            attempt += 1
-            # Count judge calls once: a cached gate-1 verdict was already
-            # counted on the attempt that made the call, and gate 3 is offline.
-            for v in verdicts:
-                if v is cached_gate1 or v.gate in _OFFLINE_GATES:
-                    continue
-                stats = gate_stats.setdefault(v.gate, {"calls": 0, "total_tokens": 0})
-                stats["calls"] += 1
-                tokens = _usage_tokens(v.judge_usage)
-                if tokens is not None:
-                    stats["total_tokens"] += tokens
-            failed = [v for v in verdicts if not v.passed]
-            audit_log.append({"pair_id": current.pair_id, "attempt": attempt,
-                              "pair": asdict(current), "passed": not failed,
-                              "verdicts": [asdict(v) for v in verdicts]})
-            if not failed:
-                current.construction["retrieval"] = retrieval_diagnostics(current)
-                hard_flags[current.pair_id] = is_hard(
-                    current, current.construction["retrieval"])
-                current.construction["hard"] = hard_flags[current.pair_id]
-                current.hard = hard_flags[current.pair_id]
-                frozen.append(current)
+    items = list(pairs_with_cands)
+    target = dev_n + heldout_n
+    wanted_hard = max(0, min(hard_quota, target))
+    audited = 0
+    executor = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    try:
+        for start in range(0, len(items), workers):
+            # Early stop must still leave room for the hard quota: with the
+            # quota unmet, hard candidates later in the audit order could not
+            # fill their reserved slots, so keep auditing until the target AND
+            # the quota are met (or candidates run out).
+            if len(frozen) >= target and sum(hard_flags.values()) >= wanted_hard:
                 break
-            # Gate 1 tests the available twin, which a distractor swap never
-            # touches: a gate-1 failure is guaranteed rejection for every
-            # candidate, so stop here instead of spending fresh gate-2/gate-4
-            # judge calls on distractors that cannot rescue the pair.
-            gate1 = next((v for v in verdicts
-                          if v.gate == "gate1_available_answerable"), None)
-            if gate1 is not None and not gate1.passed:
-                rejected.append((current.pair_id, gate1.gate))
-                break
-            if not ex_cands:
-                rejected.append((current.pair_id, failed[0].gate))
-                break
-            # rebuild pair with the next candidate distractor
-            next_cand = ex_cands.pop(0)
-            current = _rebuild(current, next_cand)
+            chunk = items[start:start + workers]
+            if executor is None:
+                outcomes = [_audit_candidate(p, c, judge) for p, c in chunk]
+            else:
+                outcomes = list(executor.map(lambda item: _audit_candidate(*item, judge), chunk))
+            for accepted, log, failed_gate in outcomes:
+                audited += 1
+                audit_log.extend(log)
+                for entry in log:
+                    for verdict in entry["verdicts"]:
+                        gate = verdict["gate"]
+                        if gate in _OFFLINE_GATES:
+                            continue
+                        # A retried attempt replays attempt 1's gate-1 verdict
+                        # (the available twin never changes); counting it again
+                        # would inflate the per-gate call count.
+                        if gate == "gate1_available_answerable" and entry["attempt"] > 1:
+                            continue
+                        stats = gate_stats.setdefault(gate,
+                                                      {"calls": 0, "total_tokens": 0})
+                        stats["calls"] += 1
+                        tokens = _usage_tokens(verdict.get("judge_usage"))
+                        if tokens is not None:
+                            stats["total_tokens"] += tokens
+                if accepted is not None:
+                    frozen.append(accepted)
+                    hard_flags[accepted.pair_id] = bool(
+                        getattr(accepted, "hard", False))
+                else:
+                    rejected.append((log[-1]["pair_id"], failed_gate))
+    finally:
+        if executor is not None:
+            executor.shutdown(wait=True)
     dev, heldout = [], []
     # Stratified selection: hard pairs get reserved slots up to `hard_quota`
     # before easy pairs fill the rest. Hard pairs were the supply-skew victim
     # (27% freeze vs 52% easy): they pass gates on merit but were crowded out
     # of the frozen set, so they must not simply queue behind easy candidates.
-    # Order within each stratum is the audit order (deterministic given seed).
+    # The reservation is then stratified WITHIN each split: filling dev first
+    # would leave heldout easy-only, so calibration (hard-enriched dev) and
+    # evaluation (easy-only heldout) would select a policy under different
+    # difficulty compositions. Order within each stratum is the audit order
+    # (deterministic given seed).
     hard_frozen = [p for p in frozen if hard_flags.get(p.pair_id)]
     easy_frozen = [p for p in frozen if not hard_flags.get(p.pair_id)]
     quota = max(0, min(hard_quota, dev_n + heldout_n))
-    # quota 0 disables stratification entirely: preserve the original audit
-    # order rather than reordering the frozen set as a side effect.
-    selected = (hard_frozen + easy_frozen) if quota else frozen
-    if quota and len(hard_frozen) < quota:
-        print(_hard_shortfall_warning(len(hard_frozen), quota))
-    for p in selected:
+    if quota:
+        # quota 0 disables stratification entirely and keeps the original
+        # audit order; otherwise hard pairs are dealt to the splits in
+        # proportion to the requested sizes, and easy pairs fill the rest.
+        if len(hard_frozen) < quota:
+            print(_hard_shortfall_warning(len(hard_frozen), quota))
+        hard_dev_n, hard_heldout_n = _hard_split_counts(
+            len(hard_frozen), dev_n, heldout_n)
+        if len(hard_frozen) and dev_n and heldout_n and not (
+                hard_dev_n and hard_heldout_n):
+            print(_hard_unstratified_warning(
+                len(hard_frozen), hard_dev_n, hard_heldout_n))
+        dev = [_retag(p, "dev") for p in hard_frozen[:hard_dev_n]]
+        heldout = [_retag(p, "heldout")
+                   for p in hard_frozen[hard_dev_n:hard_dev_n + hard_heldout_n]]
+        # Any hard pairs not allocated (only possible when a split's capacity
+        # clips its proportional share) keep priority over easy pairs.
+        filler = hard_frozen[hard_dev_n + hard_heldout_n:] + easy_frozen
+    else:
+        filler = frozen
+    for p in filler:
         if len(dev) < dev_n:
-            p = _retag(p, "dev")
-            dev.append(p)
+            dev.append(_retag(p, "dev"))
         elif len(heldout) < heldout_n:
-            p = _retag(p, "heldout")
-            heldout.append(p)
+            heldout.append(_retag(p, "heldout"))
+    dev_hard = sum(1 for p in dev if hard_flags.get(p.pair_id))
+    heldout_hard = sum(1 for p in heldout if hard_flags.get(p.pair_id))
     lines = sorted([to_jsonl(p) for p in dev + heldout])
     digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
     requested = dev_n + heldout_n
     obtained = len(dev) + len(heldout)
-    candidates = len(pairs_with_cands)
+    candidates = audited
     passed = len(frozen)
     if judge_cost is None:
         # Callers need not thread the ledger: a judge that tracks cost exposes
@@ -233,18 +295,65 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
         "undersized": obtained < requested,
         "seed": seed,
         # Audit yield lets `--n` be sized from observed data: n = wanted / rate.
+        # `candidates` counts AUDITED candidates; auditing stops once the
+        # target is filled, so `candidates_built` may be larger.
         "yield": {"passed": passed, "candidates": candidates,
                   "rate": passed / candidates if candidates else 0.0},
         # Difficulty stratification of the frozen set (hard = any grounded
-        # support rank >= 5); downstream analysis can stratify on this.
+        # support rank >= 5); downstream analysis can stratify on this. The
+        # per-split counts (`dev`/`heldout`) make the composition auditable
+        # from the artifact alone: a heldout split with zero hard pairs would
+        # silently make the headline evaluation easy-only. With early stop,
+        # `shortfall` is measured against what the run could have frozen: a
+        # quota the run never had candidates to fill is still a shortfall for
+        # the frozen set, but `stopped_early` below says whether more supply
+        # existed.
         "hard": {"frozen": len(hard_frozen), "quota": quota,
-                 "shortfall": max(0, quota - len(hard_frozen))},
+                 "shortfall": max(0, quota - len(hard_frozen)),
+                 "dev": dev_hard, "heldout": heldout_hard},
+        "candidates_built": len(items),
+        "stopped_early": audited < len(items),
         "audit_cost_usd": judge_cost,
     }
     if fingerprint["undersized"]:
         print(_undersized_warning(fingerprint))
     return FreezeResult(dev, heldout, rejected, fingerprint, audit_log,
                         judge_summary=_judge_summary(judge, gate_stats))
+
+
+def _hard_split_counts(hard_total: int, dev_n: int, heldout_n: int) -> tuple[int, int]:
+    """Allocate `hard_total` hard pairs across dev/heldout proportionally.
+
+    Dev receives ``round(dev_n / (dev_n + heldout_n) * hard_total)`` and
+    heldout the rest, so the hard rate is comparable across splits (dev-first
+    filling would make heldout easy-only). Each requested (non-empty) split is
+    guaranteed one hard pair when supply allows; when hard supply cannot cover
+    both, everything goes to dev (or heldout if dev is empty). Capacity is
+    never exceeded; unallocated surplus is returned to the frozen pool.
+    """
+    if hard_total <= 0:
+        return 0, 0
+    total = dev_n + heldout_n
+    if total <= 0:
+        return 0, 0
+    split_count = int(dev_n > 0) + int(heldout_n > 0)
+    if hard_total < split_count:
+        return (min(hard_total, dev_n), 0) if dev_n > 0 else (
+            0, min(hard_total, heldout_n))
+    dev_min = 1 if dev_n > 0 else 0
+    held_min = 1 if heldout_n > 0 else 0
+    dev_hard = round(dev_n / total * hard_total)
+    dev_hard = max(dev_min, min(dev_hard, hard_total - held_min))
+    dev_hard = min(dev_hard, dev_n)
+    heldout_hard = min(hard_total - dev_hard, heldout_n)
+    return dev_hard, heldout_hard
+
+
+def _hard_unstratified_warning(hard_frozen: int, dev_hard: int,
+                               heldout_hard: int) -> str:
+    return (f"WARNING: hard pairs too few to stratify — {hard_frozen} hard "
+            f"pairs frozen; allocating dev {dev_hard}, heldout {heldout_hard} "
+            f"rather than splitting proportionally across both.")
 
 
 def _hard_shortfall_warning(hard_frozen: int, quota: int) -> str:

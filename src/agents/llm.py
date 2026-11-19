@@ -1,6 +1,6 @@
 """OpenAI-compatible client with retries and token accounting."""
 from __future__ import annotations
-import os, random, time
+import os, random, threading, time
 from dataclasses import dataclass
 
 
@@ -137,18 +137,50 @@ TRUNCATION_MARKER = "[llm_truncated: finish_reason=length]"
 
 
 class LLMClient:
+    """OpenAI-compatible client; safe to share across worker threads.
+
+    Running totals are updated under a lock. Per-call stats (``last_*``) are
+    thread-local: the harness reads them right after its own ``chat`` call, and
+    a shared attribute would hand it another episode's usage under concurrency.
+    """
+
     def __init__(self, cfg: LLMConfig):
         import openai
         self.cfg = cfg
         self.client = openai.OpenAI(base_url=cfg.base_url, api_key=cfg.api_key)
         self.total_tokens = 0
-        self.last_usage = None
         self.total_tokens_in = 0
         self.total_tokens_out = 0
         self.total_cost_usd = 0.0
+        self.last_usage = None
         self.last_cost_usd = 0.0
         self.last_tokens_in = 0
         self.last_tokens_out = 0
+
+    # Created lazily: test doubles subclass without calling __init__.
+    def _state(self, name: str, factory):
+        value = self.__dict__.get(name)
+        if value is None:
+            value = self.__dict__.setdefault(name, factory())
+        return value
+
+    @property
+    def _tls(self) -> threading.local:
+        return self._state("_tls_store", threading.local)
+
+    @property
+    def _totals_lock(self) -> threading.Lock:
+        return self._state("_lock_store", threading.Lock)
+
+    def _local(name: str, default):  # noqa: N805 - property factory, not a method
+        return property(lambda self: getattr(self._tls, name, default),
+                        lambda self, value: setattr(self._tls, name, value))
+
+    last_usage = _local("last_usage", None)
+    last_cost_usd = _local("last_cost_usd", 0.0)
+    last_tokens_in = _local("last_tokens_in", 0)
+    last_tokens_out = _local("last_tokens_out", 0)
+    del _local
 
     def _raw_chat(self, messages, tools=None, response_format=None):
         kw = {"model": self.cfg.model, "messages": messages}
@@ -186,18 +218,21 @@ class LLMClient:
             self.last_usage = {"total_tokens": usage.total_tokens,
                                "prompt_tokens": tin,
                                "completion_tokens": tout}
-            self.total_tokens += usage.total_tokens
             self.last_tokens_in = tin
             self.last_tokens_out = tout
-            self.total_tokens_in += tin
-            self.total_tokens_out += tout
             cost = 0.0
             if self.cfg.price_in is not None:
                 cost += tin / 1e6 * self.cfg.price_in
             if self.cfg.price_out is not None:
                 cost += tout / 1e6 * self.cfg.price_out
             self.last_cost_usd = cost
-            self.total_cost_usd += cost
+            # `--workers N` shares one client across threads: per-call stats are
+            # thread-local (above), running totals must not lose updates.
+            with self._totals_lock:
+                self.total_tokens += usage.total_tokens
+                self.total_tokens_in += tin
+                self.total_tokens_out += tout
+                self.total_cost_usd += cost
         else:
             # Per-call stats describe only the last response: do not let a
             # usage-less response leave stale values from a previous call.

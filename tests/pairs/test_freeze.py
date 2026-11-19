@@ -149,7 +149,10 @@ def test_gate1_failure_stops_distractor_retries():
     judge = Gate1FailJudge()
     result = audit_and_freeze([(toy_pair("p000"), cands)], judge, dev_n=1, heldout_n=1)
     assert result.rejected == [("p000", "gate1_available_answerable")]
-    assert judge.calls == {"gate1": 1, "gate2": 1, "gate4": 1}
+    # Cheapest-first ordering + gate-1 short-circuit: the offline gate 3 passes
+    # on this fixture (the distractor itself matches the bridge query), then
+    # gate 1 fails and stops the attempt -- gate 2 and gate 4 are never bought.
+    assert judge.calls == {"gate1": 1, "gate2": 0, "gate4": 0}
     assert len(result.audit_log) == 1
 
 
@@ -353,7 +356,8 @@ def test_hard_quota_reserves_hard_pairs_even_when_easy_sorts_earlier():
                               hard_quota=2)
     assert {p.pair_id for p in result.dev} == {"h0", "h1"}
     assert all(p.hard is True for p in result.dev)
-    assert result.fingerprint["hard"] == {"frozen": 2, "quota": 2, "shortfall": 0}
+    assert result.fingerprint["hard"] == {"frozen": 2, "quota": 2,
+                                          "shortfall": 0, "dev": 2, "heldout": 0}
 
 
 def test_hard_quota_shortfall_logs_and_proceeds(capsys):
@@ -377,7 +381,8 @@ def test_hard_quota_shortfall_logs_and_proceeds(capsys):
                               hard_quota=2)
     out = capsys.readouterr().out
     assert "hard-pair quota unmet" in out and "quota 2" in out
-    assert result.fingerprint["hard"] == {"frozen": 1, "quota": 2, "shortfall": 1}
+    assert result.fingerprint["hard"] == {"frozen": 1, "quota": 2,
+                                          "shortfall": 1, "dev": 1, "heldout": 0}
     ids = {p.pair_id for p in result.dev}
     assert "hard0" in ids
     # hard1 legitimately fails gate-2 — the gate is not relaxed to fill quota.
@@ -389,6 +394,82 @@ def test_hard_quota_shortfall_logs_and_proceeds(capsys):
     # Round-trip: the frozen record's hard flag survives serialization.
     from src.pairs.schema import from_jsonl, to_jsonl
     assert from_jsonl(to_jsonl(hard_records[0])).hard is True
+
+
+def test_hard_quota_stratifies_hard_pairs_across_both_splits():
+    # Dev-first filling put nearly every hard pair in dev, leaving heldout
+    # easy-only -- calibration and evaluation then measured different
+    # difficulty mixes. With 8 hard frozen, dev 5 / heldout 10, dev gets
+    # round(5/15 * 8) = 3 and heldout the other 5.
+    pair_cands = [(toy_hard_pair(f"h{i}"), []) for i in range(8)]
+    pair_cands += [(toy_pair(f"e{i}"), []) for i in range(7)]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=5,
+                              heldout_n=10, hard_quota=8)
+    assert len(result.dev) == 5 and len(result.heldout) == 10
+    dev_hard = [p.pair_id for p in result.dev if p.hard]
+    heldout_hard = [p.pair_id for p in result.heldout if p.hard]
+    assert len(dev_hard) == 3 and len(heldout_hard) == 5
+    # Audit order preserved within each split's hard stratum.
+    assert dev_hard == ["h0", "h1", "h2"]
+    assert heldout_hard == ["h3", "h4", "h5", "h6", "h7"]
+    # No split is easy-only; easy pairs fill the remaining capacity.
+    assert all(not p.hard for p in result.dev[3:])
+    assert all(not p.hard for p in result.heldout[5:])
+    assert result.fingerprint["hard"] == {"frozen": 8, "quota": 8,
+                                          "shortfall": 0, "dev": 3, "heldout": 5}
+
+
+def test_hard_quota_dev_first_enrichment_is_impossible():
+    # Regression for the original bug: with 8 hard frozen and dev 5 / heldout
+    # 10, dev-first filling produced 5 hard in dev and 0 in heldout.
+    pair_cands = [(toy_hard_pair(f"h{i}"), []) for i in range(8)]
+    pair_cands += [(toy_pair(f"e{i}"), []) for i in range(7)]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=5,
+                              heldout_n=10, hard_quota=8)
+    assert sum(1 for p in result.dev if p.hard) == 3
+    assert sum(1 for p in result.heldout if p.hard) == 5
+
+
+def test_hard_quota_zero_preserves_original_ordering():
+    # quota 0 must reproduce the pre-stratification behavior exactly: the
+    # frozen set in audit order, dev filled first.
+    pair_cands = [(toy_pair("e0"), []), (toy_hard_pair("h0"), []),
+                  (toy_pair("e1"), []), (toy_hard_pair("h1"), []),
+                  (toy_pair("e2"), [])]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=5,
+                              heldout_n=0, hard_quota=0)
+    assert [p.pair_id for p in result.dev] == ["e0", "h0", "e1", "h1", "e2"]
+    assert result.fingerprint["hard"] == {"frozen": 2, "quota": 0,
+                                          "shortfall": 0, "dev": 2, "heldout": 0}
+
+
+def test_hard_too_few_to_cover_both_splits_logs_and_goes_to_dev(capsys):
+    # A single hard pair cannot seed both splits; all of it goes to dev and
+    # the run says so rather than silently leaving heldout easy-only.
+    pair_cands = [(toy_hard_pair("h0"), []), (toy_pair("e0"), []),
+                  (toy_pair("e1"), [])]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=2,
+                              heldout_n=1, hard_quota=1)
+    assert "hard pairs too few to stratify" in capsys.readouterr().out
+    assert sum(1 for p in result.dev if p.hard) == 1
+    assert sum(1 for p in result.heldout if p.hard) == 0
+    assert result.fingerprint["hard"]["dev"] == 1
+    assert result.fingerprint["hard"]["heldout"] == 0
+
+
+def test_fingerprint_records_per_split_hard_counts(tmp_path):
+    # The composition must be auditable from the artifact alone.
+    pair_cands = [(toy_hard_pair(f"h{i}"), []) for i in range(6)]
+    pair_cands += [(toy_pair(f"e{i}"), []) for i in range(6)]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=4,
+                              heldout_n=4, hard_quota=6)
+    write_sets(result, str(tmp_path))
+    fp = json.loads((tmp_path / "pairs_fingerprint.json").read_text())
+    # round(4/8 * 6) = 3 in dev, the other 3 in heldout.
+    assert fp["hard"] == {"frozen": 6, "quota": 6, "shortfall": 0,
+                          "dev": 3, "heldout": 3}
+    assert sum(1 for p in result.dev if p.hard) == 3
+    assert sum(1 for p in result.heldout if p.hard) == 3
 
 
 def test_hard_flag_defaults_off_and_is_backward_compatible():
@@ -510,3 +591,67 @@ def test_cached_gate1_calls_counted_once_in_summary():
     by_gate = result.judge_summary["by_gate"]
     assert by_gate["gate1_available_answerable"]["calls"] == 1
     assert by_gate["gate2_missing_unanswerable"]["calls"] == 2
+
+
+def test_audit_stops_once_target_is_filled():
+    # Candidates past the target could never be used; auditing them is waste.
+    class CountingJudge(AllPassJudge):
+        calls = 0
+        def complete(self, system, user):
+            CountingJudge.calls += 1
+            return super().complete(system, user)
+    judge = CountingJudge()
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(10)]
+    result = audit_and_freeze(pairs, judge, dev_n=2, heldout_n=1)
+    assert [p.pair_id for p in result.dev + result.heldout] == ["p000", "p001", "p002"]
+    assert judge.calls == 3 * 3  # three pairs x gates 1, 2, 4
+    assert result.fingerprint["yield"]["candidates"] == 3
+    assert result.fingerprint["candidates_built"] == 10
+    assert result.fingerprint["stopped_early"] is True
+
+
+def test_gate1_failure_does_not_retry_other_distractors():
+    class Gate1FailJudge(AllPassJudge):
+        def __init__(self):
+            self.calls = 0
+        def complete(self, system, user):
+            self.calls += 1
+            return json.dumps({"derivable": False, "answer": None})
+    cands = [DistractorCandidate(Paragraph(idx=0, title="Norway", text=t, is_supporting=False),
+                                 "entity_matched", t)
+             for t in ("Norway has long winters.", "Norway has cold winters.", "Norway has dark winters.")]
+    judge = Gate1FailJudge()
+    result = audit_and_freeze([(toy_pair("p000"), cands)], judge, dev_n=1, heldout_n=0)
+    assert result.rejected == [("p000", "gate1_available_answerable")]
+    assert judge.calls == 1
+    assert len(result.audit_log) == 1
+
+
+def test_parallel_audit_freezes_the_same_set_as_sequential():
+    import threading
+    class ThreadSafeFlakyJudge(JudgeClient):
+        """Gate 2 leaks for every third pair; deterministic per prompt."""
+        def __init__(self):
+            self.lock = threading.Lock()
+        def complete(self, system, user):
+            if "GATE_2" in system and "p003" in user:
+                return json.dumps({"derivable": True, "answer": "leak"})
+            return AllPassJudge().complete(system, user)
+    def build():
+        out = []
+        for i in range(9):
+            pair = toy_pair(f"p{i:03d}")
+            pair.missing.question = pair.available.question = f"{pair.available.question} p{i:03d}"
+            out.append((pair, []))
+        return out
+    seq = audit_and_freeze(build(), ThreadSafeFlakyJudge(), dev_n=3, heldout_n=3)
+    par = audit_and_freeze(build(), ThreadSafeFlakyJudge(), dev_n=3, heldout_n=3, workers=4)
+    assert [p.pair_id for p in seq.dev + seq.heldout] == [p.pair_id for p in par.dev + par.heldout]
+    assert seq.fingerprint["sha256"] == par.fingerprint["sha256"]
+    assert ("p003", "gate2_missing_unanswerable") in par.rejected
+
+
+def test_workers_must_be_positive():
+    import pytest
+    with pytest.raises(ValueError):
+        audit_and_freeze([], AllPassJudge(), workers=0)

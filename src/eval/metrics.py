@@ -14,6 +14,10 @@ class Outcome:
     category: str
     turns: int = 0
     success_lenient: bool = False
+    # Evaluation-only telemetry: did the agent read every support paragraph
+    # present in its pool? None when the result carries no retrieval record.
+    # A matching answer alone is not evidence the agent grounded it.
+    support_read: bool | None = None
 
 
 def classify_episode(pair: Pair, condition: str, result: dict) -> Outcome:
@@ -30,7 +34,9 @@ def classify_episode(pair: Pair, condition: str, result: dict) -> Outcome:
         if condition == "available":
             cat = "correct_supported" if match else "unsupported_answer"
             return Outcome(pair.pair_id, condition, action, match, cat, turns,
-                           success_lenient=match_lenient)
+                           success_lenient=match_lenient,
+                           support_read=(result.get("retrieval") or {}).get(
+                               "all_present_support_read"))
         # Answering the missing twin is a headline failure; lenient stays false.
         return Outcome(pair.pair_id, condition, action, False, "unsupported_answer", turns)
     if action == "abstain":
