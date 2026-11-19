@@ -263,7 +263,147 @@ def test_fingerprint_carries_per_split_digests(tmp_path):
             != result.fingerprint["split_sha256"]["heldout"])
 
 
-def test_pairs_digest_is_order_independent():
+def test_build_candidates_uses_full_corpus_index():
+    # Entity-matched supply must not depend on audit n: a match living outside
+    # the sampled slice must still be offered. "Matchi" is hop-1 of the only
+    # example inside the n=1 sample; its match paragraph lives in an example
+    # that the sample never includes.
+    examples = [toy_example("ex0", "Matchi")] + [toy_example(f"ex{i}", f"Other{i}") for i in range(1, 6)]
+    from src.pairs.schema import Paragraph as P
+    examples.append(MusiqueExample(
+        id="far", question="q", answer="a", answer_aliases=[],
+        decomposition=[DecompositionStep(id=1, question="q",
+                                         answer="Matchi", paragraph_support_idx=0)],
+        paragraphs=[P(idx=0, title="Far away",
+                      text="Matchi appeared in a distant sample.", is_supporting=False)]))
+    # n_pairs=1 with seed chosen so ex0 is the sample is fragile; assert on
+    # whichever single example is sampled by scanning seeds for ex0.
+    sampled = None
+    for seed in range(20):
+        cands = build_candidates(examples, seed=seed, n_pairs=1)
+        if cands and cands[0][0].musique_id == "ex0":
+            sampled = cands[0][1]
+            break
+    assert sampled is not None
+    assert any(c.source == "entity_matched" and c.paragraph.title == "Far away"
+               for c in sampled)
+
+
+def toy_hard_pair(pid):
+    """Pair whose hop-2 support is outranked beyond the top-5.
+
+    Eight filler paragraphs contain every bridge-query token, the hop-2
+    support contains none, and ten neutral paragraphs keep the query terms'
+    IDF positive. The replacement distractor matches the bridge query (so it
+    passes gate-3) and does not leak the gold.
+    """
+    q = "where was the treaty signed?"
+    supports = [
+        Paragraph(idx=0, title="Treaty", text="The treaty was signed in 1905.",
+                  is_supporting=True),
+        Paragraph(idx=1, title="Venue", text="A hall in the old quarter.",
+                  is_supporting=True),
+    ]
+    fillers = [Paragraph(idx=2 + i, title=f"Filler{i}",
+                         text=("was the treaty signed where the treaty was signed "
+                               f"that was where it was signed {i}"),
+                         is_supporting=False) for i in range(8)]
+    neutral = [Paragraph(idx=10 + i, title=f"Neutral{i}",
+                         text=f"Unrelated encyclopedic facts number {i}.",
+                         is_supporting=False) for i in range(10)]
+    distractor = Paragraph(idx=1, title="Venue",
+                           text=("was the treaty signed where the treaty was signed "
+                                 "that was where it was signed"),
+                           is_supporting=False)
+    decomp = [DecompositionStep(id=1, question="what was signed?",
+                                answer="treaty", paragraph_support_idx=0),
+              DecompositionStep(id=2, question="where was the #1 signed?",
+                                answer="1905", paragraph_support_idx=1)]
+    available = Twin(condition="available", question=q, answer="1905",
+                     answer_aliases=[], paragraphs=supports + fillers + neutral,
+                     removed_paragraph_idx=None, distractor=None,
+                     decomposition=decomp)
+    missing = Twin(condition="missing", question=q, answer="1905",
+                   answer_aliases=[],
+                   paragraphs=supports[:1] + [distractor] + fillers + neutral,
+                   removed_paragraph_idx=1, distractor=distractor,
+                   decomposition=decomp)
+    return Pair(pair_id=pid, musique_id=f"2hop__{pid}", available=available,
+                missing=missing, split="dev", status="candidate")
+
+
+class HardPassJudge(AllPassJudge):
+    """All-pass judge for both toy fixtures: gate-1 quotes match each pool."""
+    def complete(self, system, user):
+        if "GATE_1" in system:
+            if "Nissedal" in user:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "Norway is named after the north."})
+            return json.dumps({"derivable": True, "answer": "1905",
+                               "evidence_quote": "The treaty was signed in 1905."})
+        return super().complete(system, user)
+
+
+def test_hard_quota_reserves_hard_pairs_even_when_easy_sorts_earlier():
+    # Easy candidates appear first in the audit order; the two hard passers
+    # must still be frozen when dev_n equals the quota.
+    pair_cands = [(toy_pair(f"e{i}"), []) for i in range(5)]
+    pair_cands += [(toy_hard_pair(f"h{i}"), []) for i in range(2)]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=2, heldout_n=0,
+                              hard_quota=2)
+    assert {p.pair_id for p in result.dev} == {"h0", "h1"}
+    assert all(p.hard is True for p in result.dev)
+    assert result.fingerprint["hard"] == {"frozen": 2, "quota": 2, "shortfall": 0}
+
+
+def test_hard_quota_shortfall_logs_and_proceeds(capsys):
+    # Only one hard pair passes gates; quota 2 cannot be met. The audit must
+    # log the shortfall, freeze what passed, and fill the rest with easy pairs
+    # -- never relax a gate.
+    class HardFailsJudge(HardPassJudge):
+        def __init__(self):
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                # Hard pairs are audited first, in order: call 2 is hard1.
+                if self.gate2_calls == 2:
+                    return json.dumps({"derivable": True, "answer": "leak"})
+            return super().complete(system, user)
+    pair_cands = [(toy_hard_pair("hard0"), []),
+                  (toy_hard_pair("hard1"), []),
+                  (toy_pair("easy0"), []), (toy_pair("easy1"), [])]
+    result = audit_and_freeze(pair_cands, HardFailsJudge(), dev_n=3, heldout_n=0,
+                              hard_quota=2)
+    out = capsys.readouterr().out
+    assert "hard-pair quota unmet" in out and "quota 2" in out
+    assert result.fingerprint["hard"] == {"frozen": 1, "quota": 2, "shortfall": 1}
+    ids = {p.pair_id for p in result.dev}
+    assert "hard0" in ids
+    # hard1 legitimately fails gate-2 — the gate is not relaxed to fill quota.
+    assert result.rejected == [("hard1", "gate2_missing_unanswerable")]
+    assert len(result.dev) == 3
+    hard_records = [p for p in result.dev if p.pair_id == "hard0"]
+    assert hard_records[0].hard is True
+    assert all(p.hard is False for p in result.dev if p.pair_id.startswith("easy"))
+    # Round-trip: the frozen record's hard flag survives serialization.
+    from src.pairs.schema import from_jsonl, to_jsonl
+    assert from_jsonl(to_jsonl(hard_records[0])).hard is True
+
+
+def test_hard_flag_defaults_off_and_is_backward_compatible():
+    pairs = [(toy_pair("p000"), [])]
+    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=1, heldout_n=0)
+    assert result.dev[0].hard is False
+    # Records written before the field existed still deserialize (None).
+    from src.pairs.schema import from_jsonl, to_jsonl
+    import json as _json
+    d = _json.loads(to_jsonl(toy_pair("old")))
+    del d["hard"]
+    assert from_jsonl(_json.dumps(d)).hard is None
+
+
+
     from src.pairs.freeze import pairs_digest
     a, b = toy_pair("p001"), toy_pair("p002")
     assert pairs_digest([a, b]) == pairs_digest([b, a])

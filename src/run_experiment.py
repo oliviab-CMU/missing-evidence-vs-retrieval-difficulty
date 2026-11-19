@@ -661,6 +661,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     # Escape hatch for the audit judge guard: records judge_shared=true in the
     # frozen fingerprint so a shared-model gate is visible in the artifacts.
     ap.add_argument("--allow-shared-judge", action="store_true")
+    # Hard-pair quota: reserved slots for pairs whose grounded support rank
+    # falls outside the top-5 (supply-skew fix, on by default). 25% of the
+    # frozen target; --hard-quota 0 disables.
+    ap.add_argument("--hard-quota", default=None,
+                    help="hard pairs reserved before easy fill (default: 25%% of "
+                         "dev+heldout; 0 disables)")
     ap.add_argument("--interactive", dest="interactive",
                     action="store_true", default=None)
     ap.add_argument("--no-interactive", dest="interactive",
@@ -668,6 +674,18 @@ def main_parsed(argv: list[str], env: dict) -> int:
     args = ap.parse_args(argv)
     if args.n is not None and args.n < 1:
         ap.error("--n must be positive")
+    if args.hard_quota is None:
+        # ON by default: 25% of the frozen target (dev 100 + heldout 250).
+        # Resolved here rather than in argparse so the dev/heldout target is
+        # one source of truth.
+        args.hard_quota = (100 + 250) * 25 // 100
+    else:
+        try:
+            args.hard_quota = int(args.hard_quota)
+        except (TypeError, ValueError):
+            ap.error("--hard-quota must be a non-negative integer")
+        if args.hard_quota < 0:
+            ap.error("--hard-quota must be a non-negative integer")
     if min(args.max_turns, args.conf_patience, args.evidence_patience) < 1:
         ap.error("turn and patience budgets must be positive")
     if not 0 <= args.confidence_threshold <= 1:
@@ -730,7 +748,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # audit_and_freeze reads the ledger after the gates have run (LLMJudge
         # exposes the wrapped client's total_cost_usd for that read).
         result = audit_and_freeze(cands, judge, dev_n=100,
-                                  heldout_n=250, seed=args.seed)
+                                  heldout_n=250, seed=args.seed,
+                                  hard_quota=args.hard_quota)
         # Provenance: a shared-model gate must be visible in the frozen set.
         result.fingerprint["judge_shared"] = judge_shared
         result.fingerprint["audit_version"] = "2"

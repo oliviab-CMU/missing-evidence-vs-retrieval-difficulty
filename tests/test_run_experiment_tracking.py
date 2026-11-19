@@ -679,6 +679,33 @@ def _freeze_result():
     return FreezeResult(dev=[], heldout=[], rejected=[], fingerprint={"seed": 0})
 
 
+def test_audit_passes_default_and_overridden_hard_quota(monkeypatch, tmp_path):
+    # The hard-pair quota is ON by default at 25% of dev+heldout (350 -> 87),
+    # and --hard-quota overrides it (0 disables).
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    seen = {}
+
+    def fake_audit(cands, judge, **kw):
+        seen.update(kw)
+        raise _AuditStop
+    captured = _patch_audit_seams(monkeypatch)
+    monkeypatch.setattr(rx, "audit_and_freeze", fake_audit)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert seen["hard_quota"] == 350 * 25 // 100
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X", "--hard-quota", "0"], env={})
+    assert seen["hard_quota"] == 0
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X", "--hard-quota", "11"], env={})
+    assert seen["hard_quota"] == 11
+
+
 def test_audit_uses_separate_judge_client(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.chdir(tmp_path)
