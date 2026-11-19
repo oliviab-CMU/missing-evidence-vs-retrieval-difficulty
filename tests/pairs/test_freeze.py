@@ -4,7 +4,8 @@ from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep, to_jsonl
 from src.pairs.load_musique import MusiqueExample
 from src.pairs.distractor import DistractorCandidate
 from src.pairs.audit import JudgeClient
-from src.pairs.freeze import build_candidates, audit_and_freeze, write_sets, FreezeResult
+from src.pairs.freeze import (build_candidates, audit_and_freeze, write_sets,
+                              FreezeResult, load_progress, progress_path_for)
 
 def toy_pair(pid, split="dev"):
     avail_para = Paragraph(idx=0, title="Nissedal", text="Nissedal is a valley in Norway.", is_supporting=True)
@@ -655,3 +656,206 @@ def test_workers_must_be_positive():
     import pytest
     with pytest.raises(ValueError):
         audit_and_freeze([], AllPassJudge(), workers=0)
+
+
+# --- incremental progress / crash resume ------------------------------------
+
+class CrashAfterJudge(AllPassJudge):
+    """All-pass judge that raises on gate 2 after N completed pairs."""
+    def __init__(self, fail_on_call=None):
+        self.gate2_calls = 0
+        self.fail_on_call = fail_on_call
+    def complete(self, system, user):
+        if "GATE_2" in system:
+            self.gate2_calls += 1
+            if self.fail_on_call is not None and self.gate2_calls > self.fail_on_call:
+                raise RuntimeError("provider outage")
+        return super().complete(system, user)
+
+
+def _numbered_pairs(n):
+    out = []
+    for i in range(n):
+        pair = toy_pair(f"p{i:03d}")
+        # Unique questions keep prompts distinct across pairs.
+        pair.available.question = pair.missing.question = f"q{i:03d}?"
+        out.append((pair, []))
+    return out
+
+
+def test_progress_log_is_written_per_candidate_and_resumable(tmp_path):
+    path = progress_path_for(tmp_path)
+    # Crash on the fourth pair's gate 2: three pairs are fully finished.
+    judge = CrashAfterJudge(fail_on_call=3)
+    import pytest
+    with pytest.raises(RuntimeError, match="provider outage"):
+        audit_and_freeze(_numbered_pairs(6), judge, dev_n=5, heldout_n=0,
+                         progress_path=path)
+    state = load_progress(path)
+    # The in-flight pair is not logged; the three finished ones are.
+    assert {p.pair_id for p in state.frozen} == {"p000", "p001", "p002"}
+    assert state.rejected == []
+    assert len(state.audit_log) == 3
+
+
+def test_resume_completes_with_same_frozen_set_as_uninterrupted(tmp_path):
+    path = progress_path_for(tmp_path)
+    import pytest
+    with pytest.raises(RuntimeError):
+        audit_and_freeze(_numbered_pairs(6), CrashAfterJudge(fail_on_call=3),
+                         dev_n=4, heldout_n=0, progress_path=path)
+    state = load_progress(path)
+
+    class CountingJudge(AllPassJudge):
+        calls = 0
+        def complete(self, system, user):
+            CountingJudge.calls += 1
+            return super().complete(system, user)
+
+    resumed_judge = CountingJudge()
+    resumed = audit_and_freeze(_numbered_pairs(6), resumed_judge,
+                               dev_n=4, heldout_n=0, progress_path=path,
+                               resume_state=state)
+    clean = audit_and_freeze(_numbered_pairs(6), AllPassJudge(),
+                             dev_n=4, heldout_n=0)
+    assert [p.pair_id for p in resumed.dev + resumed.heldout] == \
+           [p.pair_id for p in clean.dev + clean.heldout] == \
+           ["p000", "p001", "p002", "p003"]
+    assert resumed.fingerprint["sha256"] == clean.fingerprint["sha256"]
+    # Resumed pairs are not re-audited: only p003's gates are bought.
+    assert resumed_judge.calls == 3
+    assert resumed.fingerprint["yield"]["candidates"] == 4
+    assert resumed.fingerprint["stopped_early"] is True
+    # The progress log now holds every finished candidate; a replay is the
+    # same done-set, with no duplicates.
+    final = load_progress(path)
+    assert {p.pair_id for p in final.frozen} == {"p000", "p001", "p002", "p003"}
+
+
+def test_resume_does_not_double_count_judge_summary(tmp_path):
+    path = progress_path_for(tmp_path)
+    import pytest
+    # First invocation: three pairs, 3 gate calls each (gates 1, 2, 4).
+    first = UsageJudge(tokens_per_call=10)
+    with pytest.raises(RuntimeError):
+        audit_and_freeze(_numbered_pairs(6), _CrashUsageJudge(first, 3),
+                         dev_n=4, heldout_n=0, progress_path=path)
+    state = load_progress(path)
+    # second invocation audits only the fourth pair.
+    second = UsageJudge(tokens_per_call=10)
+    result = audit_and_freeze(_numbered_pairs(6), second, dev_n=4, heldout_n=0,
+                              progress_path=path, resume_state=state)
+    assert result.judge_summary["judge_calls"] == 3
+    assert all(g == {"calls": 1, "total_tokens": 10}
+               for g in result.judge_summary["by_gate"].values())
+    assert result.judge_summary["total_tokens"] == second.total_tokens == 30
+
+
+class _CrashUsageJudge(UsageJudge):
+    """UsageJudge that crashes on gate 2 after `fail_after` finished pairs."""
+    def __init__(self, inner, fail_after):
+        self.inner = inner
+        self.fail_after = fail_after
+        self.gate2_calls = 0
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+    def complete(self, system, user):
+        if "GATE_2" in system:
+            self.gate2_calls += 1
+            if self.gate2_calls > self.fail_after:
+                raise RuntimeError("provider outage")
+        return self.inner.complete(system, user)
+
+
+def test_default_no_progress_path_writes_nothing(tmp_path):
+    # Without progress_path the audit is exactly as before: no hidden files.
+    result = audit_and_freeze(_numbered_pairs(3), AllPassJudge(),
+                              dev_n=2, heldout_n=0)
+    assert [p.pair_id for p in result.dev] == ["p000", "p001"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_load_progress_tolerates_torn_and_duplicate_lines(tmp_path):
+    path = progress_path_for(tmp_path)
+    result = audit_and_freeze(_numbered_pairs(2), AllPassJudge(),
+                              dev_n=2, heldout_n=0, progress_path=path)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    # Duplicate the first record and leave a torn final line; the replay must
+    # count the pair once and ignore the partial write.
+    torn = '{"kind": "frozen", "pair'
+    path.write_text("\n".join(lines + [lines[0], torn]), encoding="utf-8")
+    state = load_progress(path)
+    assert [p.pair_id for p in state.frozen] == ["p000", "p001"]
+    assert len(state.audit_log) == 2
+
+
+def test_resume_with_target_already_filled_audits_nothing(tmp_path):
+    # The crashed run had already frozen the target; resume must stop on its
+    # first chunk, spend no calls, and still report the replayed yield.
+    path = progress_path_for(tmp_path)
+    import pytest
+    with pytest.raises(RuntimeError):
+        audit_and_freeze(_numbered_pairs(6), CrashAfterJudge(fail_on_call=3),
+                         dev_n=5, heldout_n=0, progress_path=path)
+    state = load_progress(path)
+    class NoCalls(AllPassJudge):
+        calls = 0
+        def complete(self, system, user):
+            NoCalls.calls += 1
+            return super().complete(system, user)
+    result = audit_and_freeze(_numbered_pairs(6), NoCalls(), dev_n=3,
+                              heldout_n=0, progress_path=path,
+                              resume_state=state)
+    assert NoCalls.calls == 0
+    assert [p.pair_id for p in result.dev] == ["p000", "p001", "p002"]
+    assert result.fingerprint["yield"]["candidates"] == 3
+    assert result.fingerprint["stopped_early"] is True
+
+
+def test_resume_refuses_mismatched_inputs(tmp_path):
+    # Resuming with a different seed/candidate set would splice pairs from two
+    # different audits: the header check must refuse it.
+    path = progress_path_for(tmp_path)
+    import pytest
+    with pytest.raises(RuntimeError):
+        audit_and_freeze(_numbered_pairs(6), CrashAfterJudge(fail_on_call=3),
+                         dev_n=5, heldout_n=0, progress_path=path, seed=0)
+    state = load_progress(path)
+    assert state.header["seed"] == 0 and state.header["candidates"] == 6
+    with pytest.raises(ValueError, match="inputs differ"):
+        audit_and_freeze(_numbered_pairs(6), AllPassJudge(), dev_n=5,
+                         heldout_n=0, progress_path=path, resume_state=state,
+                         seed=1)
+    with pytest.raises(ValueError, match="inputs differ"):
+        audit_and_freeze(_numbered_pairs(5), AllPassJudge(), dev_n=5,
+                         heldout_n=0, progress_path=path, resume_state=state)
+
+
+def test_resume_state_preserves_rejections(tmp_path):
+    class FailGate2(JudgeClient):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "Norway is named after the north."})
+            if "GATE_2" in system:
+                return json.dumps({"derivable": True, "answer": "leak"})
+            return json.dumps({"tone_match": True, "reason": "ok"})
+    path = progress_path_for(tmp_path)
+    audit_and_freeze(_numbered_pairs(2), FailGate2(), dev_n=2, heldout_n=0,
+                     progress_path=path)
+    state = load_progress(path)
+    assert state.rejected == [("p000", "gate2_missing_unanswerable"),
+                              ("p001", "gate2_missing_unanswerable")]
+    # A resumed run skips both rejected pairs (never re-buys their verdicts)
+    # and carries them into the result.
+    class CountingJudge(FailGate2):
+        calls = 0
+        def complete(self, system, user):
+            CountingJudge.calls += 1
+            return super().complete(system, user)
+    result = audit_and_freeze(_numbered_pairs(2), CountingJudge(),
+                              dev_n=2, heldout_n=0, progress_path=path,
+                              resume_state=state)
+    assert CountingJudge.calls == 0
+    assert result.rejected == state.rejected
+    assert result.fingerprint["counts"]["rejected"] == 2

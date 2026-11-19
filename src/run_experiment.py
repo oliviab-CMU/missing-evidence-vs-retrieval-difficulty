@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
-from src.pairs.freeze import build_candidates, audit_and_freeze, pairs_digest, write_sets
+from src.pairs.freeze import (build_candidates, audit_and_freeze, pairs_digest,
+                              write_sets, load_progress, progress_path_for)
 from src.pairs.audit import JudgeClient
 from src.pairs.judge_cache import CachedJudge
 from src.agents.llm import (LLMConfig, LLMClient, LLMTruncationError,
@@ -663,6 +664,37 @@ def _new_audit_dir(root: str = "src/data",
     return path, ts
 
 
+def _resumable_audit_dir(root: str = "src/data") -> Path | None:
+    """Newest version dir with an incremental progress log, or None.
+
+    A crashed audit leaves ``audit_<ts>/audit_progress.jsonl`` (no canonical
+    files). Only the newest such directory is offered: one audit at a time is
+    the operating mode, so older partials are stale. A directory that already
+    has a fingerprint is complete (or superseded) and is never resumed.
+    """
+    base = Path(root)
+    if not base.is_dir():
+        return None
+    partials = [d for d in base.glob("audit_*")
+                if d.is_dir() and progress_path_for(d).exists()
+                and not (d / "pairs_fingerprint.json").exists()]
+    return max(partials, key=lambda d: d.name) if partials else None
+
+
+def _has_no_finished_candidates(progress_file: Path) -> bool:
+    """True if a progress log holds nothing but its header (or is unreadable)."""
+    try:
+        for line in progress_file.read_text(encoding="utf-8").splitlines():
+            try:
+                if line.strip() and json.loads(line).get("kind") != "header":
+                    return False
+            except ValueError:
+                return False
+    except OSError:
+        pass
+    return True
+
+
 def main_parsed(argv: list[str], env: dict) -> int:
     # Test seam: `env` supplies defaults for keys not already in the process
     # environment (real environment always wins, matching load_dotenv).
@@ -706,6 +738,15 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--judge-cache", type=str, default="src/data/judge_cache.jsonl",
                     help="Append-only judge-response cache; a re-run never re-buys a verdict.")
+    # Crash resume: OFF by default so a plain --audit behaves exactly as before
+    # (fresh directory). With the flag, the newest crashed audit's partial
+    # progress is replayed, already-finished pairs are skipped, and the run
+    # completes into that same directory. --fresh is explicit opt-out.
+    resume = ap.add_mutually_exclusive_group()
+    resume.add_argument("--resume-audit", action="store_true",
+                        help="Resume the newest crashed audit (skips finished pairs).")
+    resume.add_argument("--fresh", action="store_true",
+                        help="Force a fresh audit dir even if a crashed one exists (default).")
     # Escape hatch for the audit judge guard: records judge_shared=true in the
     # frozen fingerprint so a shared-model gate is visible in the artifacts.
     ap.add_argument("--allow-shared-judge", action="store_true")
@@ -795,13 +836,48 @@ def main_parsed(argv: list[str], env: dict) -> int:
         judge = CachedJudge(LLMJudge(judge_client), args.judge_cache, judge_cfg.model)
         examples = filter_2hop(load_examples())
         cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
+        out_root = Path("src/data")
+        # Resume: the crashed run's directory already exists, so it cannot be
+        # created fresh. Replay its progress log and keep appending to it; on
+        # completion write_sets canonicalizes it and the progress log is
+        # removed. --resume-audit with no crashed audit is a stop, not a silent
+        # fresh run (the caller asked for a resume and would be surprised).
+        if args.resume_audit:
+            audit_path = _resumable_audit_dir("src/data")
+            if audit_path is None:
+                raise SystemExit(
+                    "--resume-audit: no crashed audit found under src/data "
+                    "(no audit_*/audit_progress.jsonl without a fingerprint)")
+            version = audit_path.name[len(audit_dir_name("")):]
+            resume_state = load_progress(progress_path_for(audit_path))
+            print(f"resuming audit {version}: {len(resume_state.done_ids)} "
+                  f"pair(s) already finished", file=sys.stderr)
+        else:
+            audit_path, version = _new_audit_dir("src/data")
+            resume_state = None
+        progress_file = progress_path_for(audit_path)
         # No judge_cost snapshot here: the judge spends during the audit, so
         # audit_and_freeze reads the ledger after the gates have run (the
-        # cached judge exposes the wrapped client's total_cost_usd).
-        result = audit_and_freeze(cands, judge, dev_n=100,
-                                  heldout_n=250, seed=args.seed,
-                                  hard_quota=args.hard_quota,
-                                  workers=args.workers)
+        # cached judge exposes the wrapped client's total_cost_usd). A resumed
+        # run's judge is a fresh client, so the ledger covers new calls only.
+        try:
+            result = audit_and_freeze(cands, judge, dev_n=100,
+                                      heldout_n=250, seed=args.seed,
+                                      hard_quota=args.hard_quota,
+                                      workers=args.workers,
+                                      resume_state=resume_state,
+                                      progress_path=progress_file)
+        except BaseException:
+            # A failure before any candidate finished leaves only the header:
+            # remove the empty directory so the next same-second audit is not
+            # blocked by debris. Once a candidate record exists, preserve it.
+            if resume_state is None and _has_no_finished_candidates(progress_file):
+                progress_file.unlink(missing_ok=True)
+                try:
+                    audit_path.rmdir()
+                except OSError:
+                    pass
+            raise
         result.fingerprint["judge_cache"] = {"path": args.judge_cache,
                                              "hits": judge.hits, "misses": judge.misses}
         # Provenance: a shared-model gate must be visible in the frozen set.
@@ -815,13 +891,16 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # Versioned write: fresh directory, then repoint CURRENT_AUDIT. The
         # pointer update is the last step so a crash mid-audit leaves the
         # previous version active and intact.
-        out_root = Path("src/data")
-        audit_path, version = _new_audit_dir("src/data")
         result.fingerprint["audit_version_id"] = version
+        result.fingerprint["resumed"] = resume_state is not None
         write_sets(result, str(audit_path))
         # Persist rejected pairs so gate failures are reported, not silently dropped.
         (audit_path / "rejected_pairs.json").write_text(
             json.dumps(result.rejected, indent=2), encoding="utf-8")
+        # Canonical outputs now supersede the incremental progress log; removing
+        # it also means a later --resume-audit cannot mistake this complete set
+        # for a crashed run.
+        progress_file.unlink(missing_ok=True)
         (out_root / "CURRENT_AUDIT").write_text(version, encoding="utf-8")
         print(json.dumps(result.fingerprint))
         return 0

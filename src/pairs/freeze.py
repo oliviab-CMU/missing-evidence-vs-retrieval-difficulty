@@ -1,6 +1,6 @@
 """Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
 from __future__ import annotations
-import hashlib, json, random
+import hashlib, json, os, random
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
@@ -10,7 +10,7 @@ from src.pairs.distractor import generate_candidates, DistractorCandidate
 from src.pairs.build_twins import build_pair
 from src.pairs.audit import (audit_pair, JudgeClient,
                              retrieval_diagnostics, is_hard)
-from src.pairs.schema import Pair, to_jsonl
+from src.pairs.schema import Pair, to_jsonl, from_jsonl
 
 @dataclass
 class FreezeResult:
@@ -67,6 +67,90 @@ def _judge_summary(judge: JudgeClient, gate_stats: dict) -> dict:
         "total_tokens": getattr(judge, "total_tokens", None),
         "by_gate": by_gate,
     }
+
+
+# --- incremental progress (crash-resume) ------------------------------------
+# The audit is a multi-hour spend. Results are appended here as each candidate
+# finishes so a crash loses at most the in-flight chunk, not every pair frozen
+# so far. The canonical write_sets outputs supersede this file: the runner
+# deletes it once they are written.
+_PROGRESS_FILENAME = "audit_progress.jsonl"
+
+
+def progress_path_for(audit_dir: str | Path) -> Path:
+    """Location of the incremental progress log for an audit directory."""
+    return Path(audit_dir) / _PROGRESS_FILENAME
+
+
+@dataclass
+class _ResumeState:
+    """Finished candidates replayed from a partial progress log."""
+    frozen: list[Pair]
+    rejected: list[tuple[str, str]]
+    audit_log: list[dict]
+    # First-line metadata (seed, candidate count, judge model) written when the
+    # log was created. Callers use it to refuse a resume whose inputs differ.
+    header: dict | None = None
+
+    @property
+    def done_ids(self) -> set[str]:
+        return ({p.pair_id for p in self.frozen}
+                | {pid for pid, _ in self.rejected})
+
+
+def load_progress(path: str | Path | None) -> _ResumeState:
+    """Replay an incremental progress log; tolerates a torn final line.
+
+    Each line is one finished candidate: either a frozen pair (the full record
+    plus its verdict log) or a rejection (pair id and the gate that failed). A
+    duplicated pair id is ignored after its first occurrence, so a crash that
+    tore an append cannot double-count a pair on resume. A missing file is an
+    empty state, not an error.
+    """
+    frozen, rejected, audit_log = [], [], []
+    seen: set[str] = set()
+    header = None
+    if not path:
+        return _ResumeState(frozen, rejected, audit_log)
+    p = Path(path)
+    if not p.exists():
+        return _ResumeState(frozen, rejected, audit_log)
+    for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue  # torn line from a crash mid-write; that pair is re-audited
+        if rec.get("kind") == "header":
+            header = rec
+            continue
+        pid = rec.get("pair_id")
+        if not pid or pid in seen:
+            continue
+        try:
+            if rec.get("kind") == "frozen" and rec.get("pair"):
+                pair = from_jsonl(json.dumps(rec["pair"], ensure_ascii=False))
+                frozen.append(pair)
+            elif rec.get("kind") == "rejected" and rec.get("gate"):
+                rejected.append((pid, rec["gate"]))
+            else:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue  # malformed record: re-audit the pair rather than crash
+        seen.add(pid)
+        audit_log.extend(rec.get("log") or [])
+    return _ResumeState(frozen, rejected, audit_log, header)
+
+
+def _progress_header(items, seed: int) -> dict:
+    """Inputs that must match for a progress log to be resumable.
+
+    The candidate order is a function of the corpus and seed, so the same seed
+    and candidate count re-yields the same pair ids; a different judge would
+    make the replayed verdicts incomparable. Recorded once at log creation.
+    """
+    return {"kind": "header", "seed": seed, "candidates": len(items),
+            "first_pair": items[0][0].pair_id if items else None,
+            "last_pair": items[-1][0].pair_id if items else None}
 
 
 # Full-corpus index cache, keyed by the exact example objects supplied. Building
@@ -164,7 +248,9 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      dev_n: int = 100, heldout_n: int = 250,
                      seed: int = 0, judge_cost: float | None = None,
                      hard_quota: int = 0,
-                     workers: int = 1) -> FreezeResult:
+                     workers: int = 1,
+                     resume_state: _ResumeState | None = None,
+                     progress_path: str | Path | None = None) -> FreezeResult:
     """Audit candidates in order until dev_n + heldout_n pairs are frozen.
 
     `hard_quota` guarantees that many hard pairs (any grounded support rank
@@ -181,6 +267,16 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     after the chunk that fills the target, so no judge spend goes to pairs
     that could never be used. Results are consumed in candidate order, so the
     frozen set does not depend on thread scheduling.
+
+    Crash resilience: when ``progress_path`` is given, each finished candidate
+    is appended to it (a one-line JSON record) as soon as its chunk is
+    consumed, and fsynced. ``resume_state`` (see ``load_progress``) supplies
+    candidates already finished by an earlier invocation; those are skipped
+    (by pair id) and their frozen pairs/rejections/log are carried into this
+    result, so the resumed run yields the same frozen set as an uninterrupted
+    one. ``judge_summary`` counts only calls made by THIS invocation (`judge`
+    is a fresh client), so a resumed run's `audit_cost_usd`/tokens reflect
+    only new spend; the judge cache makes replayed calls free.
     """
     if workers < 1:
         raise ValueError("workers must be positive")
@@ -190,9 +286,62 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     # that gate; gate 3 (offline BM25) has usage None and is not counted.
     gate_stats: dict[str, dict] = {}
     items = list(pairs_with_cands)
+    resumed = resume_state or _ResumeState([], [], [])
+    done_ids = resumed.done_ids
+    if done_ids:
+        frozen.extend(resumed.frozen)
+        rejected.extend(resumed.rejected)
+        audit_log.extend(resumed.audit_log)
+        for p in resumed.frozen:
+            hard_flags[p.pair_id] = bool(getattr(p, "hard", False))
+    progress = None
+    if progress_path is not None:
+        pp = Path(progress_path)
+        pp.parent.mkdir(parents=True, exist_ok=True)
+        header = _progress_header(items, seed)
+        if pp.exists() and pp.stat().st_size:
+            # Existing log: the header must agree with this invocation's
+            # inputs, or the replayed pairs are from a different audit.
+            prior = resumed.header
+            if prior:
+                mismatch = [k for k in ("seed", "candidates", "first_pair",
+                                        "last_pair")
+                            if prior.get(k) != header[k]]
+                if mismatch:
+                    raise ValueError(
+                        "cannot resume audit progress: inputs differ in "
+                        f"{', '.join(mismatch)} (log {prior} vs now "
+                        f"{ {k: header[k] for k in mismatch} })")
+            progress = pp.open("a", encoding="utf-8")
+        else:
+            progress = pp.open("w", encoding="utf-8")
+            progress.write(json.dumps(header, ensure_ascii=False) + "\n")
+
+    def _flush(outcomes) -> None:
+        """Append each finished candidate and fsync the batch once."""
+        if progress is None:
+            return
+        for accepted, log, failed_gate in outcomes:
+            pid = log[-1]["pair_id"] if log else None
+            if accepted is not None:
+                rec = {"kind": "frozen", "pair_id": accepted.pair_id,
+                       "pair": asdict(accepted), "log": log}
+            elif pid is not None:
+                rec = {"kind": "rejected", "pair_id": pid,
+                       "gate": failed_gate, "log": log}
+            else:
+                continue
+            progress.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        progress.flush()
+        os.fsync(progress.fileno())
+
     target = dev_n + heldout_n
     wanted_hard = max(0, min(hard_quota, target))
     audited = 0
+    # Candidates this result accounts for from the prior invocation. Counted
+    # over the whole list, not just the chunks reached: a resumed run can stop
+    # on its first chunk with the target already filled by replayed pairs.
+    skipped = sum(1 for p, _ in items if p.pair_id in done_ids)
     executor = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
     try:
         for start in range(0, len(items), workers):
@@ -203,10 +352,16 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
             if len(frozen) >= target and sum(hard_flags.values()) >= wanted_hard:
                 break
             chunk = items[start:start + workers]
+            # A candidate finished by the prior invocation is replayed from the
+            # progress log; auditing it again would only re-buy cached calls.
+            pending = [(p, c) for p, c in chunk if p.pair_id not in done_ids]
+            if not pending:
+                continue
             if executor is None:
-                outcomes = [_audit_candidate(p, c, judge) for p, c in chunk]
+                outcomes = [_audit_candidate(p, c, judge) for p, c in pending]
             else:
-                outcomes = list(executor.map(lambda item: _audit_candidate(*item, judge), chunk))
+                outcomes = list(executor.map(lambda item: _audit_candidate(*item, judge), pending))
+            _flush(outcomes)
             for accepted, log, failed_gate in outcomes:
                 audited += 1
                 audit_log.extend(log)
@@ -235,6 +390,8 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     finally:
         if executor is not None:
             executor.shutdown(wait=True)
+        if progress is not None:
+            progress.close()
     dev, heldout = [], []
     # Stratified selection: hard pairs get reserved slots up to `hard_quota`
     # before easy pairs fill the rest. Hard pairs were the supply-skew victim
@@ -279,7 +436,10 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
     requested = dev_n + heldout_n
     obtained = len(dev) + len(heldout)
-    candidates = audited
+    # Candidates this result accounts for: audited now plus those replayed
+    # from a prior invocation. Passing `passed` includes resumed frozen pairs,
+    # so the yield rate stays comparable across a crash/resume.
+    candidates = audited + skipped
     passed = len(frozen)
     if judge_cost is None:
         # Callers need not thread the ledger: a judge that tracks cost exposes
@@ -312,7 +472,7 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                  "shortfall": max(0, quota - len(hard_frozen)),
                  "dev": dev_hard, "heldout": heldout_hard},
         "candidates_built": len(items),
-        "stopped_early": audited < len(items),
+        "stopped_early": audited + skipped < len(items),
         "audit_cost_usd": judge_cost,
     }
     if fingerprint["undersized"]:
