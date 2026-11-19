@@ -495,3 +495,27 @@ def test_plain_text_turn_gets_a_reminder_for_every_policy():
         second_call = llm.calls[1]["messages"]
         assert any(m.get("role") == "user" and m.get("content") == TEXT_TURN_REMINDER
                    for m in second_call)
+
+
+def test_task_prompt_has_question_but_no_title_list():
+    # Run-readiness decision (2026-11-19): the initial task turn carries the
+    # question only. Listing every pool title let an agent infer which twin was
+    # missing from a title cue without searching (33% of candidates).
+    from src.agents.prompts import render_task
+    task = render_task(twin())
+    assert task.startswith("Question: What is the country")
+    # The question may name the hop-1 entity; the title LIST must be gone.
+    assert "Filler" not in task and "Pool titles" not in task
+    assert "[0]" not in task and "[1]" not in task and "[2]" not in task
+
+
+def test_search_results_still_show_titles():
+    # The removal applies to the initial prompt only; the agent still sees
+    # titles (and idx) when it searches.
+    llm = FakeLLM([tool_msg("search", {"query": "Nissedal"}),
+                   tool_msg("answer", {"text": "north"})])
+    r = Harness(llm, policy="standard").run_episode(twin())
+    hits = r["trace"][0]["tool_events"][0]["result"]
+    # search returns (idx, title, snippet) tuples for the ranked hits.
+    assert any("Nissedal" in str(hit) for hit in hits)
+

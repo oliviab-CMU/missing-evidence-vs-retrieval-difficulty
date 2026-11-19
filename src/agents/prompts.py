@@ -32,6 +32,14 @@ TEXT_TURN_REMINDER = ("Reminder: act only through tool calls. Use search and rea
 
 
 def render_task(twin) -> str:
-    titles = "\n".join(f"[{p.idx}] {p.title}" for p in twin.paragraphs)
-    return (f"Question: {twin.question}\n\nPool titles:\n{titles}\n\n"
-            "Search and read to answer, or abstain if the evidence is missing.")
+    """The task turn: the question only.
+
+    Paragraph titles are deliberately NOT listed here (spec decision
+    2026-11-19, run-readiness option 1): showing every title before any search
+    let the agent infer "missing" from a title cue in 33% of candidates and
+    bypass retrieval. Titles still appear in search results, so finding a
+    paragraph requires search.
+    """
+    return (f"Question: {twin.question}\n\n"
+            "Use search and read to find evidence and answer, or abstain if "
+            "the evidence is missing.")

@@ -106,6 +106,18 @@ Options. This is a methodology change, so decide before the audit and record it 
 
 This amendment does not choose; the current code still shows titles (option 2).
 
+### Resolution (2026-11-19): option 1 chosen
+
+The team chose **option 1**. `render_task` now sends the question and the
+search/answer/abstain instruction only; it lists no pool titles. Search
+results still return `idx, title, snippet`, so titles remain discoverable
+through retrieval, and nothing else in the prompt changed. The change is
+confined to `src/agents/prompts.py` plus tests in `tests/agents/test_harness.py`
+(the task turn has no title list; search results still show titles).
+`render_trace` renders the question, not the task prompt, so it needed no
+change. Pilot/held-out episodes run before this change are not comparable on
+this axis (`code_sha256` differs); the audit itself is unaffected.
+
 ## Unchanged
 Policies, stopping rules, grid values, the selection objective, the 100/250 split
 targets, judge/agent separation, the tracking guard, and the paired statistics are
