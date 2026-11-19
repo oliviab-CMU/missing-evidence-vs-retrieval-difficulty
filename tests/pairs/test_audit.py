@@ -238,10 +238,15 @@ def _run_gate1(judge_says, gold="north", bridge_text=None, quote=None):
     return [v for v in verdicts if v.gate == "gate1_available_answerable"][0]
 
 
-def _run_gate2(judge_says, gold="north"):
+def _run_gate2(judge_says, gold="north", distractor_text=None):
     pair = make_pair()
     pair.missing.answer = gold
     pair.missing.answer_aliases = []
+    if distractor_text is not None:
+        # Rewrite the replacement paragraph so a gold-bearing quote exists in
+        # the missing pool (e.g. paraphrased numeric golds).
+        pair.missing.paragraphs[1] = Paragraph(
+            idx=1, title="Norway", text=distractor_text, is_supporting=False)
 
     class Gate2Judge(FakeJudge):
         def complete(self, system, user):
@@ -257,6 +262,26 @@ def test_gate1_judge_answer_mismatch_fails():
     # derivable=True but the judge's stated answer is not gold -> fail
     v = _run_gate1(judge_says={"derivable": True, "answer": "wrong"}, gold="north")
     assert v.passed is False and "judge_answer_mismatch" in v.reason
+
+
+def test_gate1_verbose_paraphrase_containing_gold_passes():
+    # Lenient containment: "Covington, Georgia" describes gold "Covington".
+    # The quote is a genuine pool span containing the judge's answer, so the
+    # pair is still evidence-gated.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Covington, Georgia"},
+        gold="Covington",
+        bridge_text="Covington, Georgia is a city in Newton County.",
+        quote="Covington, Georgia is a city in Newton County.")
+    assert v.passed is True
+
+
+def test_gate1_unrelated_answer_does_not_match_gold():
+    # Lenient matching is containment, not fuzzy similarity: "Atlanta" neither
+    # contains nor is contained in "Covington", so the gate still fails.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Atlanta"}, gold="Covington")
+    assert v.passed is False and "judge_answer_mismatch=Atlanta" in v.reason
 
 
 def test_gate1_judge_answer_alias_matches_passes():
@@ -276,6 +301,19 @@ def test_gate2_judge_answer_matches_gold_fails():
     assert v.passed is False and "judge_answer_leak" in v.reason
 
 
+def test_gate2_paraphrased_answer_containing_gold_is_leak():
+    # Lenient matching makes leak detection MORE sensitive: "About 30,000
+    # troops" contains gold "30000", so strict equality would have let this
+    # leak slip through. Fail-closed direction.
+    quote = "About 30,000 troops were stationed at the base."
+    v = _run_gate2(
+        judge_says={"derivable": True, "answer": "About 30,000 troops",
+                    "evidence_quote": quote},
+        gold="30000",
+        distractor_text=quote)
+    assert v.passed is False and "judge_answer_leak" in v.reason
+
+
 def test_gate2_answer_leak_fails_even_when_not_derivable_flag_is_true():
     v = _run_gate2(judge_says={"derivable": True, "answer": "north"}, gold="north")
     assert v.passed is False and "judge_answer_leak" in v.reason
@@ -287,8 +325,9 @@ def test_gate2_non_matching_answer_with_derivable_false_passes():
 
 
 def test_gate1_numeric_judge_answer_mismatch_fails_not_crashes():
-    # Judges realistically emit numbers ({"answer": 1960}); answers_match must
-    # receive a string, and a non-gold number fails the gate rather than the run.
+    # Judges realistically emit numbers ({"answer": 1960}); answer matching
+    # must receive a string, and a non-gold number fails the gate rather than
+    # the run.
     v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="north")
     assert v.passed is False
     assert "judge_answer_mismatch=1960" in v.reason
