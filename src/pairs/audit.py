@@ -123,6 +123,27 @@ def retrieval_diagnostics(pair: Pair) -> dict:
             "pool_size": len(pool), "rank_base": 0}
 
 
+# A pair is "hard" when any grounded sub-question support rank falls outside
+# the BM25 top-5. Ranks are 0-based, so rank >= 5 is below top-5. Such pairs
+# pass gates on merit but freeze less often (supply skew), so the freeze step
+# oversamples them rather than relaxing a gate.
+HARD_RANK_THRESHOLD = 5
+
+
+def is_hard(pair: Pair, diagnostics: dict | None = None) -> bool:
+    """True when `retrieval_diagnostics` puts a support outside the top-5.
+
+    A missing rank (support idx absent from the pool) counts as hard: an
+    unrankable support is not retrievable.
+    """
+    diagnostics = diagnostics if diagnostics is not None else retrieval_diagnostics(pair)
+    for support in diagnostics.get("supports", []):
+        rank = support.get("grounded_subquestion_rank")
+        if rank is None or rank >= HARD_RANK_THRESHOLD:
+            return True
+    return False
+
+
 def _find_rank_by_identity(order: list[int], pool: list, target) -> int | None:
     """Rank of `target` in a score-sorted position list, matched by paragraph
     identity (title+text). paragraph idx is NOT its list position."""

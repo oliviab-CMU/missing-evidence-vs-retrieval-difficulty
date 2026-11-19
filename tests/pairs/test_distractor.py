@@ -28,6 +28,49 @@ def test_entity_matched_preferred():
     assert cands and cands[0].source == "entity_matched"
     assert cands[0].paragraph.title == "Oslo"
 
+
+def test_source_tier_prefers_entity_matched_on_equal_rank():
+    # Given equal gate-3 rank keys (both leak-free, same bridge-query rank),
+    # the construction tier must put the entity-matched candidate first. The
+    # two paragraphs are identical except title so rank and length tie.
+    from src.pairs.distractor import DistractorCandidate, _gate3_sort_key
+    ex = _ex_with_bridge_query()
+    text = "Norway and the british empire negotiated the union treaty."
+    entity_cand = DistractorCandidate(Paragraph(0, "Z entity", text, False),
+                                      "entity_matched", "e")
+    external_cand = DistractorCandidate(Paragraph(0, "A external", text, False),
+                                        "external_fallback", "x")
+    entity_key = _gate3_sort_key(None, ex, entity_cand)
+    external_key = _gate3_sort_key(None, ex, external_cand)
+    assert entity_key[:2] == external_key[:2]  # same gate-3 viability keys
+    assert entity_key < external_key
+
+
+def test_source_tier_never_promotes_leaking_or_unretrievable():
+    # Pre-doomed (gold leak / not in pool) candidates stay behind viable ones
+    # regardless of source: the tier is below the leak/rank keys.
+    from src.pairs.distractor import DistractorCandidate, _gate3_sort_key
+    ex = _ex_with_bridge_query()
+    leaky_entity = DistractorCandidate(
+        Paragraph(0, "Leak", "Norway left the british empire in 1905.", False),
+        "entity_matched", "e")
+    clean_external = DistractorCandidate(
+        Paragraph(0, "Clean", "The empire spanned many colonies.", False),
+        "external_fallback", "x")
+    leaking_key = _gate3_sort_key(None, ex, leaky_entity)
+    clean_key = _gate3_sort_key(None, ex, clean_external)
+    # Leak-free candidates sort first even when the leaking one is entity-matched.
+    assert clean_key[0] < leaking_key[0]
+    assert clean_key < leaking_key
+    # And a viable entity-matched still sorts ahead of a viable external.
+    viable_entity = DistractorCandidate(
+        Paragraph(0, "Union", "Norway and the british empire negotiated the union treaty.", False),
+        "entity_matched", "e")
+    viable_external = DistractorCandidate(
+        Paragraph(0, "Union2", "Norway and the british empire negotiated the union treaty.", False),
+        "external_fallback", "x")
+    assert _gate3_sort_key(None, ex, viable_entity) < _gate3_sort_key(None, ex, viable_external)
+
 def test_no_external_source_returns_no_candidate():
     assert generate_candidates(base_ex(), EntityIndex()) == []
 
