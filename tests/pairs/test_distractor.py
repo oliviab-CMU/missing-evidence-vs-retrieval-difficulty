@@ -270,3 +270,67 @@ def test_gold_leaking_candidate_ranks_last():
                         "Norway and the british empire negotiated the union treaty.", False)))
     cands = generate_candidates(ex, ix)
     assert cands[-1].paragraph.title == "Independence"
+
+
+def test_capped_scan_returns_exactly_max_for_large_input():
+    # Regression: `items[:end - len(items)]` with a negative end kept almost the
+    # whole list from the front, so a 64k pool returned 66k items and was fully
+    # scanned/sorted per pair (~2.9 min/pair, ~1.5 GB RSS).
+    from src.pairs.distractor import _capped_scan, MAX_MATCH_SCAN
+    items = list(range(64_242))
+    for seed in ("e1", "pair-0", "pair-1", "pair-42", "x" * 64):
+        assert len(_capped_scan(items, seed)) == MAX_MATCH_SCAN
+
+
+def test_capped_scan_returns_input_when_at_or_below_cap():
+    from src.pairs.distractor import _capped_scan, MAX_MATCH_SCAN
+    items = list(range(MAX_MATCH_SCAN))
+    assert _capped_scan(items, "seed") is items
+    small = items[:10]
+    assert _capped_scan(small, "seed") is small
+
+
+def test_capped_scan_is_deterministic_and_offset_rotated():
+    from src.pairs.distractor import _capped_scan, MAX_MATCH_SCAN
+    items = list(range(64_242))
+    first = _capped_scan(items, "pair-7")
+    assert first == _capped_scan(items, "pair-7")
+    # Distinct seeds must be able to land on different windows (per-example
+    # rotation, not a fixed head truncation).
+    assert first != _capped_scan(items, "pair-8")
+    # The window is a contiguous rotation of exactly MAX entries, with no
+    # repeats, and preserves list order modulo the rotation point — for both
+    # the plain and the wraparound case.
+    assert len(set(first)) == MAX_MATCH_SCAN
+    doubled = items + items
+    start = first[0]
+    assert first == doubled[start:start + MAX_MATCH_SCAN]
+    for seed in ("pair-1", "pair-2", "pair-3"):
+        window = _capped_scan(items, seed)
+        assert window == doubled[window[0]:window[0] + MAX_MATCH_SCAN]
+
+
+def test_generate_candidates_caps_large_pool_scans(monkeypatch):
+    # Integration: a pool whose entity hits and external list both exceed the
+    # cap must feed at most MAX_MATCH_SCAN items from each source into the sort.
+    # The sort key is stubbed: gate-3 viability is covered elsewhere and would
+    # otherwise run BM25 over thousands of candidates.
+    import src.pairs.distractor as distractor
+    from src.pairs.distractor import MAX_MATCH_SCAN
+    n = 6_000
+    ix = EntityIndex()
+    for i in range(n):
+        ix.add_example(_example_with_paragraph(
+            f"o{i}", Paragraph(0, f"T{i}", "Norway is mentioned here.", False)))
+    monkeypatch.setattr(distractor, "_gate3_sort_key",
+                        lambda pair, ex, cand: (0, 0, 0, 0))
+
+    cands = generate_candidates(base_ex(), ix, max_candidates=3)
+    assert len(cands) == 3
+    # Without the fix entity-matched alone would contribute all 6,000
+    # candidates (plus the full external list) to the sort.
+    hits = distractor._find_entity_paragraphs("Norway", ix, exclude_example_ids={"e1"})
+    assert len(hits) == n
+    assert len(distractor._capped_scan(hits, "e1")) == MAX_MATCH_SCAN
+    assert len(distractor._capped_scan(ix.external_paragraphs({"e1"}), "e1")) == MAX_MATCH_SCAN
+

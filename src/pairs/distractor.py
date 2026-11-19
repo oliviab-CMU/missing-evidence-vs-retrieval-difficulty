@@ -78,6 +78,10 @@ def _capped_scan(items: list, seed_key: str) -> list:
     digest = hashlib.sha256(seed_key.encode("utf-8")).digest()
     offset = int.from_bytes(digest[:8], "big") % len(items)
     end = offset + MAX_MATCH_SCAN
+    if end <= len(items):
+        return items[offset:end]
+    # Wrapped window: `end - len(items)` is positive here (offset > len - MAX),
+    # so the prefix completes the rotation up to exactly MAX_MATCH_SCAN items.
     return items[offset:] + items[:end - len(items)]
 
 def _gate3_sort_key(pair, ex, cand: DistractorCandidate) -> tuple:
