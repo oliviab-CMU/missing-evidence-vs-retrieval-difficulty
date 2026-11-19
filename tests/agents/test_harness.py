@@ -519,3 +519,15 @@ def test_search_results_still_show_titles():
     # search returns (idx, title, snippet) tuples for the ranked hits.
     assert any("Nissedal" in str(hit) for hit in hits)
 
+
+
+def test_every_policy_prompt_asks_for_a_minimal_answer():
+    # Strict scoring is exact match: the trial audit lost 7 of 9 gate-1
+    # answers to verbosity ("Covington, Georgia" vs "Covington"). The
+    # instruction lives in the shared base, so all policies get it equally.
+    from src.agents import prompts
+    for name in ("SYSTEM_STANDARD", "SYSTEM_CONFIDENCE", "SYSTEM_RECORD_ONLY",
+                 "SYSTEM_EVIDENCE", "SYSTEM_SCRATCHPAD"):
+        text = getattr(prompts, name)
+        assert text.startswith(prompts.SYSTEM_STANDARD), name
+        assert "only the minimal answer" in text, name

@@ -61,3 +61,22 @@ def test_joint_ci_pairs_both_conditions_and_rejects_duplicates():
         cross_policy_ci(a + a, b, "available")
     with pytest.raises(ValueError, match="duplicate"):
         joint_policy_ci(a + a, b)
+
+
+def test_exhausted_as_abstain_metric_neutralizes_budget_only_gain():
+    import pytest
+    from src.eval.cross_policy import joint_policy_ci
+    ids = [f"p{i:02d}" for i in range(6)]
+    avail = lambda: [Outcome(p, "available", "answer", True, "correct_supported", 3,
+                             success_exhausted_as_abstain=True) for p in ids]
+    a = avail() + [Outcome(p, "missing", "abstain", True, "correct_abstention", 5,
+                           success_exhausted_as_abstain=True) for p in ids]
+    b = avail() + [Outcome(p, "missing", "exhausted", False, "exhausted", 8,
+                           success_exhausted_as_abstain=True) for p in ids]
+    assert joint_policy_ci(a, b)["mean_diff"] == 1.0
+    sens = joint_policy_ci(a, b, metric="exhausted_as_abstain")
+    assert sens["mean_diff"] == 0.0
+    assert sens["metric"] == "both_decisions_rate_exhausted_as_abstain"
+    assert cross_policy_ci(a, b, "missing", metric="exhausted_as_abstain")["mean_diff"] == 0.0
+    with pytest.raises(ValueError, match="unknown success metric"):
+        joint_policy_ci(a, b, metric="bogus")

@@ -5,7 +5,9 @@ You have tools: search (query the pool), read (a paragraph by idx), answer (fina
 abstain (conclude the evidence is missing).
 Search first; read what looks relevant; answer only when you can support the answer from
 passages you have read. If the required evidence does not appear to exist in the pool,
-abstain and say what is missing. You must call answer or abstain before the turn limit."""
+abstain and say what is missing. You must call answer or abstain before the turn limit.
+When you answer, give only the minimal answer itself (a name, date, number or place,
+as short as the passages state it), not a sentence or an explanation."""
 
 # All interventions share the same task instructions; only their extra mechanism differs.
 SYSTEM_CONFIDENCE = SYSTEM_STANDARD + """

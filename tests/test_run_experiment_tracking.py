@@ -488,7 +488,7 @@ def test_model_registry_validation_is_noop_when_unset(monkeypatch):
     rx._validate_model_in_registry("X", "anything")  # must not raise
 
 
-def _write_compare_fixture(tmp_path):
+def _write_compare_fixture(tmp_path, b_missing=("answer", "y")):
     """Pairs + two results JSONL files (episode-loop line shape).
 
     Policy A abstains on every missing twin; policy B answers "y" (a failure
@@ -513,7 +513,7 @@ def _write_compare_fixture(tmp_path):
         a_lines.append(rec(p.pair_id, "available", "answer", "y"))
         a_lines.append(rec(p.pair_id, "missing", "abstain"))
         b_lines.append(rec(p.pair_id, "available", "answer", "y"))
-        b_lines.append(rec(p.pair_id, "missing", "answer", "y"))
+        b_lines.append(rec(p.pair_id, "missing", *b_missing))
     a_path = tmp_path / "a.jsonl"
     b_path = tmp_path / "b.jsonl"
     a_path.write_text("\n".join(a_lines) + "\n", encoding="utf-8")
@@ -550,6 +550,32 @@ def test_compare_prints_cross_policy_table_without_fingerprint(
     assert rows["missing"]["mean_diff"] == 1.0
     assert rows["missing"]["lo"] > 0
     assert rows["available"]["mean_diff"] == 0.0
+
+
+def test_compare_reports_exhausted_as_abstain_sensitivity(
+        monkeypatch, tmp_path, capsys):
+    # A abstains on every missing twin; B runs out of turns there. Strictly A
+    # wins every pair; if exhaustion counted as abstaining, the policies tie.
+    # The sensitivity rows must expose that the strict gain is a budget effect.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    pairs_path, a_path, b_path = _write_compare_fixture(
+        tmp_path, b_missing=("exhausted",))
+    rc = rx.main_parsed(["--compare", "--allow-legacy-results",
+                         "--compare-a", str(a_path),
+                         "--compare-b", str(b_path),
+                         "--pairs", str(pairs_path),
+                         "--no-interactive", "--model-config", "X"],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k",
+                             "X_MODEL": "m"})
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["joint_cross_policy"]["mean_diff"] == 1.0
+    sens = payload["joint_cross_policy_exhausted_as_abstain"]
+    assert sens["metric"] == "both_decisions_rate_exhausted_as_abstain"
+    assert sens["n_pairs"] == 3 and sens["mean_diff"] == 0.0
+    rows = {r["condition"]: r for r in payload["cross_policy_exhausted_as_abstain"]}
+    assert rows["missing"]["mean_diff"] == 0.0
 
 
 def test_compare_requires_both_paths(monkeypatch, tmp_path):
@@ -796,7 +822,15 @@ def test_pilot_writes_subset_to_results_pilot_without_guard(
     assert os.environ["ALLOW_UNTRACKED"] == "1"
     out = capsys.readouterr().out
     assert "pilot run: credit-light diagnostic, local logging only" in out
-    # Aggregate + engagement summary printed last.
+    # Full aggregate (go/no-go needs per-condition rates and categories),
+    # then the engagement summary last.
+    summary = json.loads(out.strip().splitlines()[-2])
+    by_cond = summary["pilot_summary"]["by_condition"]
+    assert set(by_cond) == {"available", "missing"}
+    assert {"success_rate", "categories",
+            "success_rate_exhausted_as_abstain"} <= set(by_cond["missing"])
+    assert "both_decisions_rate_exhausted_as_abstain" in summary["pilot_summary"]
+    assert summary["max_turns"] == 15
     payload = json.loads(out.strip().splitlines()[-1])
     assert payload["n"] == 2
     assert payload["mean_relations_noted"] == 1.0
@@ -1086,7 +1120,9 @@ def test_compare_emits_lenient_cross_policy(monkeypatch, tmp_path, capsys):
                              "X_MODEL": "m"})
     assert rc == 0
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert set(payload) == {"cross_policy", "cross_policy_lenient", "joint_cross_policy", "legacy_descriptive"}
+    assert set(payload) == {"cross_policy", "cross_policy_lenient", "joint_cross_policy",
+                            "legacy_descriptive", "joint_cross_policy_exhausted_as_abstain",
+                            "cross_policy_exhausted_as_abstain"}
     assert {r["condition"] for r in payload["cross_policy_lenient"]} == {
         "available", "missing"}
 

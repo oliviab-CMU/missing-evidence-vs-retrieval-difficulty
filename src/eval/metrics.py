@@ -18,9 +18,22 @@ class Outcome:
     # present in its pool? None when the result carries no retrieval record.
     # A matching answer alone is not evidence the agent grounded it.
     support_read: bool | None = None
+    # Sensitivity (descriptive): success if running out of turns counted as
+    # abstaining. Forced-stop policies (evidence, confidence) convert stalls
+    # into abstentions; this asks whether they beat a policy that merely
+    # abstains when its budget runs out. Differs from `success` only on
+    # exhausted missing twins.
+    success_exhausted_as_abstain: bool = False
 
 
 def classify_episode(pair: Pair, condition: str, result: dict) -> Outcome:
+    outcome = _classify(pair, condition, result)
+    outcome.success_exhausted_as_abstain = outcome.success or (
+        condition == "missing" and outcome.category == "exhausted")
+    return outcome
+
+
+def _classify(pair: Pair, condition: str, result: dict) -> Outcome:
     action = result["action"]
     turns = result.get("turns", 0)
     # A crashed episode (runner-level exception) has no success meaning.

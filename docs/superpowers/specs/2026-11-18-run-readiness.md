@@ -136,3 +136,57 @@ this axis (`code_sha256` differs); the audit itself is unaffected.
 Policies, stopping rules, grid values, the selection objective, the 100/250 split
 targets, judge/agent separation, the tracking guard, and the paired statistics are
 all unchanged.
+
+## Amendment 2026-11-19: pilot readiness
+
+Branch `fix/pilot-readiness-2026-11-19`. Rationale and evidence:
+[pilot-readiness-review-2026-11-19](../../pilot_results/pilot-readiness-review-2026-11-19.md).
+No agent episodes had run under the current prompt, so nothing needs re-running.
+
+### 1. Minimal-answer instruction (all policies)
+`SYSTEM_STANDARD`, which every policy prompt extends, now ends with: give only the
+minimal answer (a name, date, number or place, as short as the passages state it),
+not a sentence. Reason: strict scoring is exact match after normalization, and in
+the 2026-11-18 trial audit 7 of 9 gate-1 mismatches were correct but wordy answers.
+The audit fixed this for the judge with the same kind of instruction; agents lacked
+it. This changes `code_sha256`, so pre-change episodes are not comparable.
+
+### 2. Exhausted-as-abstain sensitivity (descriptive, secondary)
+`Outcome.success_exhausted_as_abstain` differs from `success` only on a missing
+twin that ran out of turns, which it counts as a correct abstention. `aggregate`
+reports `success_rate_exhausted_as_abstain` per condition and
+`both_decisions_rate_exhausted_as_abstain`; `--compare` reports
+`joint_cross_policy_exhausted_as_abstain` and `cross_policy_exhausted_as_abstain`.
+
+Reason: evidence and confidence policies have forced stops that turn a stall into an
+abstention, while standard runs to the cap and scores as a failure. Part of a strict
+gain on missing twins can therefore come from the budget, not from recognizing missing
+evidence. Interpretation rule: the primary endpoint stays the strict joint contrast.
+If a strict gain disappears under this sensitivity, report it as a budget effect, not
+as evidence recognition.
+
+### 3. Turn cap
+The pilot uses `--max-turns 8` (decision 2026-11-17, `model-fit-review`). Standard
+is also piloted at 15 so the exhausted rate can be compared across caps. Since then
+two changes have made the task harder: search returns at most 5 hits, and the task
+prompt lists no titles.
+**Pending (team):** after the pilot, freeze one cap for calibration and held-out runs
+and record it here. `--compare` already refuses runs whose `max_turns` differ.
+
+### 4. Engagement thresholds — proposed, pending team sign-off
+Fixed before pilot outcomes are seen. A policy × model cell counts as engaged when
+the pilot shows:
+- evidence / evidence_record: `relation_engaged_rate` ≥ 0.5 (share of episodes with
+  at least one successfully recorded relation);
+- confidence: `report_turn_rate` ≥ 0.8 (share of turns carrying a confidence report);
+- scratchpad: no metric yet; check by reading traces (`render_trace`).
+
+A cell below threshold does not go to held-out as-is, per the "no inert interventions"
+rule. Either fix the prompt (then re-run the pilot) or document the cell as a
+model-scope limitation. `engagement_summary` now reports both rates.
+
+### 5. Scoring rule — unchanged, pending team confirmation
+Strict stays primary and lenient descriptive. The pilot reports the gap between
+strict and lenient available-twin accuracy. If the gap stays large even with the
+minimal-answer instruction, the team decides before held-out whether to change the
+primary metric. It is not changed after outcomes are seen.
