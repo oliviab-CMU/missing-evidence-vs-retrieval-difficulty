@@ -536,10 +536,12 @@ and no adjusted-significance machinery is implemented. Commit the following
 - **CIs, not p-values.** Report point estimates and 95% bootstrap CIs for every
   contrast. Secondary comparisons are labelled descriptive; do not claim
   statistical significance for them.
-- **Dev-subset experiments (n=100) have MDE ≈ 12.5pp** for a two-proportion
-  difference at 80% power (α=0.05, conservative p≈0.5). Interaction claims
+- **Dev-subset experiments (100 dev pairs, n=100/arm) have MDE ≈ 20pp** for an
+  unpaired two-proportion difference at 80% power (α=0.05, conservative
+  p≈0.5); pairing on question can lower this, but 12.5pp corresponds to
+  n=250/arm (the heldout size), not the dev split. Interaction claims
   (E2.x, E3.x on a subset) are therefore **descriptive**, not tests; they cannot
-  detect effects smaller than ~12.5pp.
+  detect effects smaller than roughly 20pp on the dev split.
 - **Multiplicity acknowledgment:** with ~26 experiments, report a one-line
   family-wise-error caveat and treat only the pre-registered primary endpoint
   as confirmatory.
