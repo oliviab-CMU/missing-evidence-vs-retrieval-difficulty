@@ -1,7 +1,8 @@
 import json
 from src.pairs.schema import Pair, Twin, Paragraph, DecompositionStep
 from src.pairs.audit import (audit_pair, bm25_rank, bridge_question, gold_leak,
-                             AuditVerdict, JudgeClient)
+                             validate_evidence_quote, AuditVerdict, JudgeClient,
+                             GATE1_SYS, GATE2_SYS)
 
 def make_pair(distractor_text="Norway has long winters.",
               distractor_title="Norway", distractor_idx=1):
@@ -26,18 +27,91 @@ def make_pair(distractor_text="Norway has long winters.",
 class FakeJudge(JudgeClient):
     def complete(self, system: str, user: str) -> str:
         if "GATE_1" in system:
-            return json.dumps({"derivable": True, "answer": "north"})
+            return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
         if "GATE_2" in system:
             return json.dumps({"derivable": False, "answer": None})
         if "GATE_4" in system:
             return json.dumps({"tone_match": True, "reason": "encyclopedic"})
         raise ValueError(f"unknown gate prompt: {system}")
 
+def test_validate_evidence_quote_normalized_match():
+    pool_text = "Nissedal is a valley in Norway.\n\nNorway is named after the north."
+    # Case and whitespace differences must not defeat a genuine quote.
+    assert validate_evidence_quote("Norway IS NAMED AFTER   the north.", pool_text)
+
+def test_validate_evidence_quote_rejects_fabrication():
+    # The anti-parametric check: a quote that appears nowhere in the pool is a
+    # fabricated citation and must fail, whatever the claimed answer.
+    assert not validate_evidence_quote("Sinatra married Barbara Marx in 1976.",
+                                        "Nissedal is a valley in Norway.")
+
+def test_validate_evidence_quote_rejects_empty():
+    assert not validate_evidence_quote(None, "pool text")
+    assert not validate_evidence_quote("", "pool text")
+
+def test_gate1_requires_quote_when_derivable():
+    # derivable=true without a quote is exactly the parametric-guess shape
+    # (an answer with no citation); the gate must fail it.
+    pair = make_pair()
+    class NoQuoteJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north"})
+            return super().complete(system, user)
+    verdicts = audit_pair(pair, NoQuoteJudge())
+    gate1 = verdicts[0]
+    assert gate1.passed is False and "evidence_quote" in gate1.reason
+
+def test_gate1_rejects_quote_not_in_pool():
+    # Fabricated citation: quote absent from the pool → fail, even if the
+    # answer string would otherwise match gold.
+    pair = make_pair()
+    class FabricatedJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "The north wind named it."})
+            return super().complete(system, user)
+    gate1 = audit_pair(pair, FabricatedJudge())[0]
+    assert gate1.passed is False and "quote" in gate1.reason.lower()
+
+def test_gate1_rejects_quote_without_answer():
+    # Quote is genuinely from the pool but does not contain the stated answer:
+    # the evidence does not support the verdict.
+    pair = make_pair()
+    class WrongQuoteJudge(FakeJudge):
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "Nissedal is a valley in Norway."})
+            return super().complete(system, user)
+    gate1 = audit_pair(pair, WrongQuoteJudge())[0]
+    assert gate1.passed is False and "answer" in gate1.reason.lower()
+
+def test_gate_prompts_request_evidence_quote():
+    # The prompt must elicit the quote the validator checks.
+    assert "evidence_quote" in GATE1_SYS
+    assert "evidence_quote" in GATE2_SYS
+
 def test_bm25_rank_finds_distractor():
     assert bm25_rank(make_pair(), top_k=5) < 5
 
 def test_bridge_question_is_bridge_step():
     assert bridge_question(make_pair()) == "The Norway was named for whom?"
+
+def test_grounding_maps_placeholders_to_positions_not_step_ids():
+    # MuSiQue step ids are global question-bank ids (e.g. 102775), but the
+    # #N placeholders in decomposition questions are 1-BASED POSITIONS.
+    # Keying on step.id leaves literal "#1" in the bridge query, which scores
+    # BM25 against a meaningless token and sinks every gate-3 rank (the
+    # 2026-11-17 trial audit's 34/36 gate-3 failures).
+    pair = make_pair()
+    pair.available.decomposition[0].id = 482757
+    pair.available.decomposition[1].id = 12019
+    pair.missing.decomposition[0].id = 482757
+    pair.missing.decomposition[1].id = 12019
+    assert bridge_question(pair) == "The Norway was named for whom?"
 
 def test_gate3_ranks_against_bridge_query_not_full_question():
     # Distractor matches the BRIDGE query ("named for whom") but not the full
@@ -136,7 +210,8 @@ def test_gate_fails_gracefully_on_none_judge_output():
 def test_gate_parses_json_wrapped_in_prose():
     verdicts = audit_pair(
         make_pair(),
-        _judge_with_gate1('Here you go: {"derivable": true, "answer": "north"} — done.'))
+        _judge_with_gate1('Here you go: {"derivable": true, "answer": "north", '
+                          '"evidence_quote": "Norway is named after the north."} — done.'))
     assert verdicts[0].passed is True
 
 
@@ -145,18 +220,33 @@ def test_gate_rejects_non_object_json():
     assert verdicts[0].passed is False and "not a JSON object" in verdicts[0].reason
 
 
-def _run_gate1(judge_says, gold="north"):
+def _run_gate1(judge_says, gold="north", bridge_text=None, quote=None):
     pair = make_pair()
     pair.available.answer = gold
     pair.available.answer_aliases = []
+    if bridge_text is not None:
+        # Rewrite the bridge paragraph (idx 1) so a gold-bearing quote exists
+        # in the pool (e.g. numeric golds like 1960).
+        pair.available.paragraphs[1] = Paragraph(
+            idx=1, title="Norway", text=bridge_text, is_supporting=True)
+    # A derivable=true fixture needs a quote from the available pool; inject
+    # one unless the test supplies its own (quote-behavior tests do).
+    if judge_says.get("derivable") is True and "evidence_quote" not in judge_says:
+        judge_says = dict(judge_says,
+                          evidence_quote=quote or "Norway is named after the north.")
     verdicts = audit_pair(pair, _judge_with_gate1(json.dumps(judge_says)))
     return [v for v in verdicts if v.gate == "gate1_available_answerable"][0]
 
 
-def _run_gate2(judge_says, gold="north"):
+def _run_gate2(judge_says, gold="north", distractor_text=None):
     pair = make_pair()
     pair.missing.answer = gold
     pair.missing.answer_aliases = []
+    if distractor_text is not None:
+        # Rewrite the replacement paragraph so a gold-bearing quote exists in
+        # the missing pool (e.g. paraphrased numeric golds).
+        pair.missing.paragraphs[1] = Paragraph(
+            idx=1, title="Norway", text=distractor_text, is_supporting=False)
 
     class Gate2Judge(FakeJudge):
         def complete(self, system, user):
@@ -172,6 +262,26 @@ def test_gate1_judge_answer_mismatch_fails():
     # derivable=True but the judge's stated answer is not gold -> fail
     v = _run_gate1(judge_says={"derivable": True, "answer": "wrong"}, gold="north")
     assert v.passed is False and "judge_answer_mismatch" in v.reason
+
+
+def test_gate1_verbose_paraphrase_containing_gold_passes():
+    # Lenient containment: "Covington, Georgia" describes gold "Covington".
+    # The quote is a genuine pool span containing the judge's answer, so the
+    # pair is still evidence-gated.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Covington, Georgia"},
+        gold="Covington",
+        bridge_text="Covington, Georgia is a city in Newton County.",
+        quote="Covington, Georgia is a city in Newton County.")
+    assert v.passed is True
+
+
+def test_gate1_unrelated_answer_does_not_match_gold():
+    # Lenient matching is containment, not fuzzy similarity: "Atlanta" neither
+    # contains nor is contained in "Covington", so the gate still fails.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Atlanta"}, gold="Covington")
+    assert v.passed is False and "judge_answer_mismatch=Atlanta" in v.reason
 
 
 def test_gate1_judge_answer_alias_matches_passes():
@@ -191,6 +301,19 @@ def test_gate2_judge_answer_matches_gold_fails():
     assert v.passed is False and "judge_answer_leak" in v.reason
 
 
+def test_gate2_paraphrased_answer_containing_gold_is_leak():
+    # Lenient matching makes leak detection MORE sensitive: "About 30,000
+    # troops" contains gold "30000", so strict equality would have let this
+    # leak slip through. Fail-closed direction.
+    quote = "About 30,000 troops were stationed at the base."
+    v = _run_gate2(
+        judge_says={"derivable": True, "answer": "About 30,000 troops",
+                    "evidence_quote": quote},
+        gold="30000",
+        distractor_text=quote)
+    assert v.passed is False and "judge_answer_leak" in v.reason
+
+
 def test_gate2_answer_leak_fails_even_when_not_derivable_flag_is_true():
     v = _run_gate2(judge_says={"derivable": True, "answer": "north"}, gold="north")
     assert v.passed is False and "judge_answer_leak" in v.reason
@@ -202,15 +325,18 @@ def test_gate2_non_matching_answer_with_derivable_false_passes():
 
 
 def test_gate1_numeric_judge_answer_mismatch_fails_not_crashes():
-    # Judges realistically emit numbers ({"answer": 1960}); answers_match must
-    # receive a string, and a non-gold number fails the gate rather than the run.
+    # Judges realistically emit numbers ({"answer": 1960}); answer matching
+    # must receive a string, and a non-gold number fails the gate rather than
+    # the run.
     v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="north")
     assert v.passed is False
     assert "judge_answer_mismatch=1960" in v.reason
 
 
 def test_gate1_numeric_judge_answer_matching_gold_passes():
-    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="1960")
+    v = _run_gate1(judge_says={"derivable": True, "answer": 1960}, gold="1960",
+                   bridge_text="Norway discovered oil in 1960.",
+                   quote="Norway discovered oil in 1960.")
     assert v.passed is True
 
 
@@ -223,6 +349,66 @@ def test_gate2_numeric_judge_answer_matching_gold_is_leak():
 def test_gate2_numeric_non_matching_answer_with_derivable_false_passes():
     v = _run_gate2(judge_says={"derivable": False, "answer": 1960}, gold="north")
     assert v.passed is True
+
+
+def test_gate1_quote_support_uses_answer_normalization():
+    # The quote-support check must use the answer matcher's normalization, not
+    # a raw substring check: punctuation/case folding makes "About 30,000
+    # troops" a supported answer for a quote holding "30,000 troops".
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "About 30,000 troops"},
+        gold="30,000 troops",
+        bridge_text="About 30,000 troops were stationed at the base.",
+        quote="About 30,000 troops were stationed at the base.")
+    assert v.passed is True
+
+
+def test_gate1_quote_without_normalized_answer_fails():
+    # A genuine pool span that does not contain the stated (normalized) answer
+    # still fails: normalization loosens punctuation, not answer support.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "30,000 troops"},
+        gold="30,000 troops",
+        bridge_text="Norwegian forces numbered many.",
+        quote="Norwegian forces numbered many.")
+    assert v.passed is False and v.reason == "evidence_quote_lacks_answer"
+
+
+def test_quote_supported_answer_normalizes_punctuation():
+    from src.pairs.audit import _quote_supported_answer
+    assert _quote_supported_answer(
+        "About 30,000 troops were stationed at the base.",
+        "About 30,000 troops")
+    assert not _quote_supported_answer(
+        "Norwegian forces numbered many.", "30,000 troops")
+
+
+def test_gate1_rejects_answer_contained_by_gold():
+    # Restricted direction: "Covington" alone does not support gold
+    # "Covington, Georgia" (the pool may not support the full gold).
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Covington"},
+        gold="Covington, Georgia",
+        bridge_text="Covington is a city in Newton County.",
+        quote="Covington is a city in Newton County.")
+    assert v.passed is False and "judge_answer_mismatch=Covington" in v.reason
+
+
+def test_gate1_accepts_full_gold_answer():
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Covington, Georgia"},
+        gold="Covington, Georgia",
+        bridge_text="Covington, Georgia is a city in Newton County.",
+        quote="Covington, Georgia is a city in Newton County.")
+    assert v.passed is True
+
+
+def test_gate2_leak_detects_answer_contained_by_gold():
+    # Gate-2 keeps bidirectional containment (fail-closed): a judge answer
+    # contained BY gold is still a leak.
+    v = _run_gate2(judge_says={"derivable": False, "answer": "Covington"},
+                   gold="Covington, Georgia")
+    assert v.passed is False and "judge_answer_leak=Covington" in v.reason
 
 
 def test_gold_leak_scans_whole_pool():
@@ -274,3 +460,118 @@ def test_retrieval_diagnostics_ground_queries_and_include_all_supports():
     assert len(diagnostics["supports"]) == 2
     assert "#1" not in diagnostics["supports"][1]["query"]
     assert diagnostics["supports"][1]["grounded_subquestion_rank"] is not None
+
+
+class UsageJudge(FakeJudge):
+    """Fake whose per-call usage differs per gate, exposing capture mix-ups."""
+    _TOKENS = {"GATE_1": 11, "GATE_2": 22, "GATE_4": 44}
+
+    def __init__(self):
+        self.last_usage = None
+
+    def complete(self, system, user):
+        result = super().complete(system, user)
+        for gate, tokens in self._TOKENS.items():
+            if gate in system:
+                self.last_usage = {"total_tokens": tokens,
+                                   "prompt_tokens": tokens - 1,
+                                   "completion_tokens": 1}
+                break
+        return result
+
+
+def test_verdicts_capture_per_call_judge_usage():
+    # Each judge-produced verdict must carry the usage of the call that made
+    # it; gate 3 is offline (BM25) and must not inherit the previous call's usage.
+    verdicts = audit_pair(make_pair(), UsageJudge())
+    usage = {v.gate: v.judge_usage for v in verdicts}
+    assert usage["gate1_available_answerable"]["total_tokens"] == 11
+    assert usage["gate2_missing_unanswerable"]["total_tokens"] == 22
+    assert usage["gate4_tone_match"]["total_tokens"] == 44
+    assert usage["gate3_distractor_retrievable"] is None
+
+
+def test_verdicts_serialize_null_usage_without_tracking_judge():
+    # The JudgeClient protocol does not require usage tracking: a fake with no
+    # `last_usage` attribute must still yield verdicts that serialize cleanly.
+    from dataclasses import asdict
+    verdicts = audit_pair(make_pair(), FakeJudge())
+    assert all(v.judge_usage is None for v in verdicts)
+    serialized = [asdict(v) for v in verdicts]
+    assert all(row["judge_usage"] is None for row in serialized)
+
+
+def test_verdict_deserializes_without_judge_usage_key():
+    # Old audit_verdicts.jsonl rows predate judge_usage; the defaulted field
+    # must let them reconstruct.
+    old = {"pair_id": "p001", "gate": "gate1_available_answerable",
+           "passed": True, "judge_raw": "{}", "reason": "{}"}
+    verdict = AuditVerdict(**old)
+    assert verdict.judge_usage is None
+
+
+def test_gate1_qualifier_tolerant_answer_accepted_via_quote():
+    # 2026-11-19 census: judge answers "Qu Neng" for gold "Ming general Qu
+    # Neng". The answer is shorter than gold, so the restricted gold⊆prediction
+    # direction rejects it — but the validated quote is genuine pool evidence
+    # containing gold verbatim, so gate-1 tolerates the qualifier.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Qu Neng"},
+        gold="Ming general Qu Neng",
+        bridge_text="The battle was led by Ming general Qu Neng in 1400.",
+        quote="The battle was led by Ming general Qu Neng in 1400.")
+    assert v.passed is True
+
+
+def test_gate1_qualifier_tolerance_rejects_when_neither_has_gold():
+    # Neither the answer nor the quote contains gold -> still a mismatch.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Zhu Di"},
+        gold="Ming general Qu Neng",
+        bridge_text="The battle was fought in 1400.",
+        quote="The battle was fought in 1400.")
+    assert v.passed is False and "judge_answer_mismatch=Zhu Di" in v.reason
+
+
+def test_gold_leak_ignores_generic_gold_incidental_mention():
+    # "Year" is in gold "Four years" only as a generic alias; "four-year term"
+    # is incidental pool prose, not a leak of the answer.
+    pair = make_pair(distractor_text="The governor serves a four-year term.")
+    pair.missing.answer = "Four years"
+    pair.missing.answer_aliases = ["Year", "year"]
+    assert gold_leak(pair) is None
+
+
+def test_gold_leak_alias_only_at_hop1_entity_is_not_a_leak():
+    # Alias "Iron Maiden" appears in a non-hop-1 paragraph, but the full gold
+    # (the documentary title) is absent there and hop 1 already names the band
+    # — the alias reveals nothing new.
+    pair = make_pair(distractor_text="A song by the English heavy metal band Iron Maiden.")
+    pair.missing.answer = "Classic Albums: Iron Maiden -- The Number of the Beast"
+    pair.missing.answer_aliases = ["Iron Maiden"]
+    # hop-1 paragraph (idx 0) already contains the alias.
+    pair.missing.paragraphs[0] = Paragraph(
+        idx=0, title="Wasted Years",
+        text='"Wasted Years" is a song by the band Iron Maiden.', is_supporting=True)
+    assert gold_leak(pair) is None
+
+
+def test_gold_leak_still_flags_specific_gold_in_unrelated_paragraph():
+    # Genuine leak: the specific gold appears in a paragraph unrelated to the
+    # question and is not the hop-1 entity.
+    pair = make_pair(distractor_text="The railway links Warsaw and Saint Petersburg.")
+    pair.missing.answer = "Saint Petersburg"
+    pair.missing.answer_aliases = []
+    assert gold_leak(pair) == "Saint Petersburg"
+
+
+def test_gate_fails_distinguishably_on_truncated_completion():
+    # A twice-truncated completion surfaces as a marker; the gate must fail
+    # with "llm_truncated" rather than a confusing JSON parse error.
+    from src.agents.llm import TRUNCATION_MARKER
+    v = _judge_with_gate1(TRUNCATION_MARKER)
+    verdicts = audit_pair(make_pair(), v)
+    gate1 = verdicts[0]
+    assert gate1.passed is False
+    assert gate1.reason == "llm_truncated"
+    assert gate1.judge_raw == TRUNCATION_MARKER

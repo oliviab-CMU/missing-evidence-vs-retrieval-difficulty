@@ -54,6 +54,77 @@ def test_from_env(monkeypatch):
     assert cfg == LLMConfig("https://x/v1", "k", "qwen3.5-9b")
 
 
+def test_service_tier_from_env(monkeypatch):
+    """Flex-only hosted models (e.g. Sail Qwen3.6-35B-A3B) reject requests
+    without service_tier; unset means the key is omitted entirely."""
+    import os
+    monkeypatch.setenv("SAIL_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("SAIL_API_KEY", "k")
+    monkeypatch.setenv("SAIL_MODEL", "m")
+    for raw, expected in (("flex", "flex"), ("", None), (None, None)):
+        if raw is None:
+            monkeypatch.delenv("SAIL_SERVICE_TIER", raising=False)
+        else:
+            monkeypatch.setenv("SAIL_SERVICE_TIER", raw)
+        assert LLMConfig.from_env("SAIL").service_tier == expected
+    assert LLMConfig("http://x", "k", "m").service_tier is None
+
+
+def test_reasoning_effort_from_env(monkeypatch):
+    """Reasoning models (audit judge Kimi) can exhaust max_tokens on thinking
+    and return empty content; REASONING_EFFORT bounds that. Unset -> omitted."""
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("JUDGE_API_KEY", "k")
+    monkeypatch.setenv("JUDGE_MODEL", "m")
+    for raw, expected in (("low", "low"), ("", None), (None, None)):
+        if raw is None:
+            monkeypatch.delenv("JUDGE_REASONING_EFFORT", raising=False)
+        else:
+            monkeypatch.setenv("JUDGE_REASONING_EFFORT", raw)
+        assert LLMConfig.from_env("JUDGE").reasoning_effort == expected
+    assert LLMConfig("http://x", "k", "m").reasoning_effort is None
+
+
+def test_reasoning_effort_sent_only_when_set():
+    """reasoning_effort is a request kwarg only when configured."""
+    import types
+    seen = {}
+    def fake_create(**kw):
+        seen.update(kw)
+        return _chat_completion()
+    fake_openai = types.SimpleNamespace(
+        chat=types.SimpleNamespace(
+            completions=types.SimpleNamespace(create=fake_create)))
+    for effort, expected in (("low", "low"), (None, None)):
+        seen.clear()
+        client = LLMClient(LLMConfig("http://x", "k", "m", reasoning_effort=effort))
+        client.client = fake_openai
+        client.chat([{"role": "user", "content": "q"}])
+        assert seen.get("reasoning_effort") is expected
+        assert ("reasoning_effort" in seen) is (effort is not None)
+
+
+def test_service_tier_sent_only_when_set():
+    """service_tier is a request kwarg only when configured (unset providers
+    would reject an unknown field). Stub the OpenAI client — _raw_chat builds
+    the kwarg dict, so stubbing _raw_chat itself would bypass the injection."""
+    import types
+    seen = {}
+    def fake_create(**kw):
+        seen.update(kw)
+        return _chat_completion()
+    fake_openai = types.SimpleNamespace(
+        chat=types.SimpleNamespace(
+            completions=types.SimpleNamespace(create=fake_create)))
+    for tier, expected in (("flex", "flex"), (None, None)):
+        seen.clear()
+        client = LLMClient(LLMConfig("http://x", "k", "m", service_tier=tier))
+        client.client = fake_openai
+        client.chat([{"role": "user", "content": "q"}])
+        assert seen.get("service_tier") is expected
+        assert ("service_tier" in seen) is (tier is not None)
+
+
 def test_fake_llm_scripts_and_records():
     fake = FakeLLM([{"role": "assistant", "content": "hi"},
                     {"role": "assistant", "content": "there"}])
@@ -195,7 +266,86 @@ def test_judge_config_from_env_separate(monkeypatch):
     agent = LLMConfig("https://a.example/v1", "a", "agent-m")
     cfg, separate = judge_config_from_env(agent)
     assert separate is True
-    assert cfg == LLMConfig("https://j.example/v1", "k", "judge-m", 0.5, 2.0)
+    # Judge temperature defaults to OMITTED (None): Kimi K3.1-Pro fixes
+    # temperature at 1.0 and its docs say not to pass it explicitly.
+    assert cfg == LLMConfig("https://j.example/v1", "k", "judge-m", 0.5, 2.0,
+                            temperature=None)
+
+
+def test_judge_temperature_unset_omits_explicit_none_keeps_value(monkeypatch):
+    """Kimi K3.1-Pro fixes temperature at 1.0 and rejects an explicit value;
+    JUDGE_TEMPERATURE unset/empty must omit the parameter, a set value wins."""
+    from src.agents.llm import LLMConfig, judge_config_from_env
+    for k in ("JUDGE_BASE_URL", "JUDGE_API_KEY", "JUDGE_MODEL"):
+        monkeypatch.setenv(k, {"JUDGE_BASE_URL": "https://j.example/v1",
+                               "JUDGE_API_KEY": "k", "JUDGE_MODEL": "m"}[k])
+    agent = LLMConfig("https://a.example/v1", "a", "agent-m")
+    monkeypatch.delenv("JUDGE_TEMPERATURE", raising=False)
+    cfg, _ = judge_config_from_env(agent)
+    assert cfg.temperature is None
+    monkeypatch.setenv("JUDGE_TEMPERATURE", "")
+    cfg, _ = judge_config_from_env(agent)
+    assert cfg.temperature is None
+    monkeypatch.setenv("JUDGE_TEMPERATURE", "0.3")
+    cfg, _ = judge_config_from_env(agent)
+    assert cfg.temperature == 0.3
+
+
+def test_temperature_omitted_when_none():
+    """temperature=None sends no temperature key; a float sends it."""
+    import types
+    def make_client(temp):
+        seen = {}
+        def fake_create(**kw):
+            seen.update(kw)
+            return _chat_completion()
+        client = LLMClient(LLMConfig("http://x", "k", "m", temperature=temp))
+        client.client = types.SimpleNamespace(
+            chat=types.SimpleNamespace(
+                completions=types.SimpleNamespace(create=fake_create)))
+        client.chat([{"role": "user", "content": "q"}])
+        return seen
+    assert "temperature" not in make_client(None)
+    assert make_client(0.5)["temperature"] == 0.5
+
+
+def test_use_max_completion_tokens_from_env(monkeypatch):
+    """Sail's reference deprecates `max_tokens`; USE_MAX_COMPLETION_TOKENS=1
+    sends `max_completion_tokens` instead (opt-in, off for other providers)."""
+    monkeypatch.setenv("X_BASE_URL", "u")
+    monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    for raw, expected in (("1", True), ("true", True), ("0", False),
+                         ("", False), (None, False)):
+        if raw is None:
+            monkeypatch.delenv("X_USE_MAX_COMPLETION_TOKENS", raising=False)
+        else:
+            monkeypatch.setenv("X_USE_MAX_COMPLETION_TOKENS", raw)
+        assert LLMConfig.from_env("X").use_max_completion_tokens is expected
+
+
+def test_max_completion_tokens_swaps_request_param():
+    """The completion budget rides `max_completion_tokens` when opted in,
+    `max_tokens` otherwise — never both."""
+    import types
+
+    def make_client(flag):
+        seen = {}
+
+        def fake_create(**kw):
+            seen.update(kw)
+            return _chat_completion()
+        client = LLMClient(LLMConfig("http://x", "k", "m", max_tokens=64,
+                                      use_max_completion_tokens=flag))
+        client.client = types.SimpleNamespace(
+            chat=types.SimpleNamespace(
+                completions=types.SimpleNamespace(create=fake_create)))
+        client.chat([{"role": "user", "content": "q"}])
+        return seen
+    modern = make_client(True)
+    assert modern["max_completion_tokens"] == 64 and "max_tokens" not in modern
+    legacy = make_client(False)
+    assert legacy["max_tokens"] == 64 and "max_completion_tokens" not in legacy
 
 
 def test_judge_config_from_env_fallback(monkeypatch):
@@ -387,3 +537,53 @@ def test_raw_chat_omits_none_seed(monkeypatch):
     client.chat([{"role": "user", "content": "q"}])
     assert "seed" not in captured
 
+
+
+def _chat_completion_with_reason(content="ok", finish_reason="stop",
+                                 total_tokens=10):
+    completion = _chat_completion(content, total_tokens=total_tokens)
+    completion.choices[0].finish_reason = finish_reason
+    return completion
+
+
+def test_truncation_retries_once_then_succeeds():
+    """finish_reason='length' means the model ran out of budget mid-output
+    (p0023's judge JSON was cut at 2048 tokens). One retry, then a normal stop."""
+    calls = []
+
+    def fake_raw(**kw):
+        calls.append(kw)
+        if len(calls) == 1:
+            return _chat_completion_with_reason('{"derivable": tr', "length")
+        return _chat_completion_with_reason('{"derivable": true}', "stop")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client._raw_chat = fake_raw
+    msg = client.chat([{"role": "user", "content": "q"}])
+    assert msg["content"] == '{"derivable": true}'
+    assert len(calls) == 2  # exactly one retry
+
+
+def test_truncation_twice_raises_distinguishable_error(sleeps):
+    from src.agents.llm import LLMTruncationError
+
+    calls = []
+
+    def fake_raw(**kw):
+        calls.append(kw)
+        return _chat_completion_with_reason('{"derivable": tr', "length")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client._raw_chat = fake_raw
+    with pytest.raises(LLMTruncationError) as e:
+        client.chat([{"role": "user", "content": "q"}])
+    assert len(calls) == 2  # one attempt + one retry, no more
+    assert "length" in str(e.value)
+    assert e.value.partial_content == '{"derivable": tr'
+    # Truncation retries must not sleep like transient backoff.
+    assert sleeps == []
+
+
+def test_truncation_error_is_an_llm_error():
+    from src.agents.llm import LLMError, LLMTruncationError
+    assert issubclass(LLMTruncationError, LLMError)

@@ -44,9 +44,14 @@ class LLMConfig:
     model: str
     price_in: float | None = None   # $/1M prompt tokens
     price_out: float | None = None  # $/1M completion tokens
-    temperature: float = 0.0
+    # None = omit the parameter entirely (some reasoning models fix temperature
+    # server-side and reject an explicit value; Kimi K3.1-Pro is one).
+    temperature: float | None = 0.0
     max_tokens: int = 1024
     api_seed: int | None = None
+    service_tier: str | None = None  # provider-specific (e.g. Sail flex-only models)
+    reasoning_effort: str | None = None  # e.g. 'high' to bound reasoning-model thinking
+    use_max_completion_tokens: bool = False  # providers deprecating `max_tokens`
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
@@ -60,7 +65,12 @@ class LLMConfig:
             price_out=_env_float(prefix, "PRICE_OUT", None),
             temperature=_env_float(prefix, "TEMPERATURE", 0.0),
             max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
-            api_seed=_env_int(prefix, "SEED", None))
+            api_seed=_env_int(prefix, "SEED", None),
+            service_tier=(os.environ.get(f"{prefix}_SERVICE_TIER") or None),
+            reasoning_effort=(os.environ.get(f"{prefix}_REASONING_EFFORT") or None),
+            use_max_completion_tokens=(
+                (os.environ.get(f"{prefix}_USE_MAX_COMPLETION_TOKENS") or "")
+                .strip().lower() in ("1", "true", "yes")))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -74,25 +84,56 @@ def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
     different price sheet.
 
     Reads the real environment only: `load_dotenv` already ran in `main()`.
+
+    The judge's temperature defaults to OMITTED (None): reasoning judges
+    like Kimi K3.1-Pro fix temperature server-side and their docs say not to
+    pass it explicitly. Setting `JUDGE_TEMPERATURE` opts back in.
     """
     names = ("BASE_URL", "API_KEY", "MODEL")
     values = {n: os.environ.get(f"JUDGE_{n}") for n in names}
     if not all(values.values()):
         return agent_cfg, False
+    raw_temp = (os.environ.get("JUDGE_TEMPERATURE") or "").strip()
     return LLMConfig(
         base_url=values["BASE_URL"],
         api_key=values["API_KEY"],
         model=values["MODEL"],
         price_in=_env_float("JUDGE", "PRICE_IN", None),
         price_out=_env_float("JUDGE", "PRICE_OUT", None),
-        temperature=_env_float("JUDGE", "TEMPERATURE", 0.0),
+        temperature=float(raw_temp) if raw_temp else None,
         max_tokens=_env_int("JUDGE", "MAX_TOKENS", 1024),
         api_seed=_env_int("JUDGE", "SEED", None),
+        service_tier=(os.environ.get("JUDGE_SERVICE_TIER") or None),
+        reasoning_effort=(os.environ.get("JUDGE_REASONING_EFFORT") or None),
+        use_max_completion_tokens=(
+            (os.environ.get("JUDGE_USE_MAX_COMPLETION_TOKENS") or "")
+            .strip().lower() in ("1", "true", "yes")),
     ), True
 
 
 class LLMError(Exception):
     pass
+
+
+class LLMTruncationError(LLMError):
+    """Completion hit the token budget (`finish_reason == "length"`) twice.
+
+    Subclass of LLMError so callers that already catch LLMError keep working;
+    the distinct type lets the judge surface a truncated completion as a
+    failed gate with a distinguishable reason instead of a bare JSON parse
+    failure. `partial_content` keeps whatever text was emitted before the cut,
+    for diagnostics.
+    """
+    def __init__(self, message: str, partial_content: str | None = None):
+        super().__init__(message)
+        self.partial_content = partial_content
+
+
+# Sentinel a caller may return in place of a truncated completion so
+# downstream parsers can report truncation distinctly from malformed output.
+# Kept as a plain marker (not partial JSON) so incomplete output can never be
+# accepted by accident.
+TRUNCATION_MARKER = "[llm_truncated: finish_reason=length]"
 
 
 class LLMClient:
@@ -110,58 +151,106 @@ class LLMClient:
         self.last_tokens_out = 0
 
     def _raw_chat(self, messages, tools=None, response_format=None):
-        kw = {"model": self.cfg.model, "messages": messages,
-              "temperature": self.cfg.temperature,
-              "max_tokens": self.cfg.max_tokens}
+        kw = {"model": self.cfg.model, "messages": messages}
+        # Some reasoning models fix temperature server-side and reject an
+        # explicit value (Kimi K3.1-Pro), so None must omit the key entirely.
+        if self.cfg.temperature is not None:
+            kw["temperature"] = self.cfg.temperature
+        # Providers deprecating `max_tokens` (Sail's reference) want
+        # `max_completion_tokens`; send exactly one of the two.
+        budget_key = ("max_completion_tokens" if self.cfg.use_max_completion_tokens
+                      else "max_tokens")
+        kw[budget_key] = self.cfg.max_tokens
         if self.cfg.api_seed is not None:
             kw["seed"] = self.cfg.api_seed
+        if self.cfg.service_tier:
+            kw["service_tier"] = self.cfg.service_tier
+        if self.cfg.reasoning_effort:
+            # Reasoning models (e.g. Kimi as audit judge) can burn the whole
+            # max_tokens budget on thinking and emit no content at all; an
+            # explicit effort setting bounds that. Ignored by non-reasoning
+            # endpoints only if the provider tolerates the field — set it
+            # per-prefix only where it is supported.
+            kw["reasoning_effort"] = self.cfg.reasoning_effort
         if tools:
             kw["tools"] = tools
         if response_format:
             kw["response_format"] = response_format
         return self.client.chat.completions.create(**kw)
 
-    def chat(self, messages, tools=None, max_retries: int = 3, response_format=None) -> dict:
+    def _record_usage(self, resp) -> None:
+        usage = getattr(resp, "usage", None)
+        if usage is not None:
+            tin = getattr(usage, "prompt_tokens", 0) or 0
+            tout = getattr(usage, "completion_tokens", 0) or 0
+            self.last_usage = {"total_tokens": usage.total_tokens,
+                               "prompt_tokens": tin,
+                               "completion_tokens": tout}
+            self.total_tokens += usage.total_tokens
+            self.last_tokens_in = tin
+            self.last_tokens_out = tout
+            self.total_tokens_in += tin
+            self.total_tokens_out += tout
+            cost = 0.0
+            if self.cfg.price_in is not None:
+                cost += tin / 1e6 * self.cfg.price_in
+            if self.cfg.price_out is not None:
+                cost += tout / 1e6 * self.cfg.price_out
+            self.last_cost_usd = cost
+            self.total_cost_usd += cost
+        else:
+            # Per-call stats describe only the last response: do not let a
+            # usage-less response leave stale values from a previous call.
+            self.last_usage = None
+            self.last_tokens_in = 0
+            self.last_tokens_out = 0
+            self.last_cost_usd = 0.0
+
+    def _request_with_retries(self, messages, tools, max_retries,
+                              response_format):
+        """One request, retrying only transient failures.
+
+        Permanent 4xx (400 bad request, 401 auth, 404 model) cannot succeed on
+        retry and must surface immediately.
+        """
         import openai
-        # Retry only transient failures. Permanent 4xx (400 bad request, 401 auth,
-        # 404 model) cannot succeed on retry and must surface immediately.
         transient = (openai.APIConnectionError, openai.RateLimitError,
                      openai.InternalServerError)
         for attempt in range(max_retries + 1):
             try:
-                resp = self._raw_chat(messages=messages, tools=tools,
+                return self._raw_chat(messages=messages, tools=tools,
                                       response_format=response_format)
-                usage = getattr(resp, "usage", None)
-                if usage is not None:
-                    tin = getattr(usage, "prompt_tokens", 0) or 0
-                    tout = getattr(usage, "completion_tokens", 0) or 0
-                    self.last_usage = {"total_tokens": usage.total_tokens,
-                                       "prompt_tokens": tin,
-                                       "completion_tokens": tout}
-                    self.total_tokens += usage.total_tokens
-                    self.last_tokens_in = tin
-                    self.last_tokens_out = tout
-                    self.total_tokens_in += tin
-                    self.total_tokens_out += tout
-                    cost = 0.0
-                    if self.cfg.price_in is not None:
-                        cost += tin / 1e6 * self.cfg.price_in
-                    if self.cfg.price_out is not None:
-                        cost += tout / 1e6 * self.cfg.price_out
-                    self.last_cost_usd = cost
-                    self.total_cost_usd += cost
-                else:
-                    # Per-call stats describe only the last response: do not let a
-                    # usage-less response leave stale values from a previous call.
-                    self.last_usage = None
-                    self.last_tokens_in = 0
-                    self.last_tokens_out = 0
-                    self.last_cost_usd = 0.0
-                return _message_dict(resp.choices[0].message)
             except transient as e:
                 if attempt >= max_retries:
                     raise LLMError(f"LLM failed after {max_retries + 1} attempts: {e}") from e
                 time.sleep((2 ** attempt) + random.random())
+
+    def chat(self, messages, tools=None, max_retries: int = 3,
+             response_format=None, truncation_retries: int = 1) -> dict:
+        # Truncation is a distinct failure from transient errors: `finish_reason`
+        # "length" means the model ran out of budget mid-output (e.g. a judge
+        # cut off mid-JSON). Retry once with the same request — transient retry
+        # machinery handles network/5xx, this outer loop only decides whether a
+        # length-truncated completion gets another shot. If it truncates again,
+        # raise a distinguishable error rather than silently returning a
+        # partial response that callers would fail as an opaque parse error.
+        truncations = 0
+        while True:
+            resp = self._request_with_retries(messages, tools, max_retries,
+                                              response_format)
+            # Account every response, truncated or not: the tokens were spent.
+            self._record_usage(resp)
+            finish_reason = getattr(resp.choices[0], "finish_reason", None)
+            if finish_reason == "length":
+                if truncations < truncation_retries:
+                    truncations += 1
+                    continue
+                raise LLMTruncationError(
+                    f"completion truncated (finish_reason='length') on "
+                    f"{truncations + 1} attempts; retry with a larger token "
+                    f"budget or shorter input",
+                    partial_content=_message_dict(resp.choices[0].message).get("content"))
+            return _message_dict(resp.choices[0].message)
 
 
 def _message_dict(message) -> dict:

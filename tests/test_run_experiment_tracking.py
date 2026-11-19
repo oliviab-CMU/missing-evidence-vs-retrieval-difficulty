@@ -679,6 +679,33 @@ def _freeze_result():
     return FreezeResult(dev=[], heldout=[], rejected=[], fingerprint={"seed": 0})
 
 
+def test_audit_passes_default_and_overridden_hard_quota(monkeypatch, tmp_path):
+    # The hard-pair quota is ON by default at 25% of dev+heldout (350 -> 87),
+    # and --hard-quota overrides it (0 disables).
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    seen = {}
+
+    def fake_audit(cands, judge, **kw):
+        seen.update(kw)
+        raise _AuditStop
+    captured = _patch_audit_seams(monkeypatch)
+    monkeypatch.setattr(rx, "audit_and_freeze", fake_audit)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert seen["hard_quota"] == 350 * 25 // 100
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X", "--hard-quota", "0"], env={})
+    assert seen["hard_quota"] == 0
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X", "--hard-quota", "11"], env={})
+    assert seen["hard_quota"] == 11
+
+
 def test_audit_uses_separate_judge_client(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.chdir(tmp_path)
@@ -933,8 +960,10 @@ def test_audit_records_judge_shared_fingerprint(monkeypatch, tmp_path):
                          "--allow-shared-judge"], env={})
     assert rc == 0
     assert captured["written"].fingerprint["judge_shared"] is True
-    # rejected_pairs.json is written next to the frozen sets.
-    assert (tmp_path / "src" / "data" / "rejected_pairs.json").exists()
+    # rejected_pairs.json lands in the fresh version dir (never the bare root).
+    rejected = list((tmp_path / "src" / "data").glob("audit_*/rejected_pairs.json"))
+    assert rejected, "rejected_pairs.json missing from the versioned audit dir"
+    assert captured["written"].fingerprint["audit_version_id"]
 
 
 def test_audit_separate_judge_records_not_shared(monkeypatch, tmp_path):
@@ -1377,3 +1406,64 @@ def test_end_to_end_frozen_pairs_real_harness_and_comparison(monkeypatch, tmp_pa
     compared = rx._compare("results/evidence_record.jsonl", "results/standard.jsonl", frozen.dev)
     assert compared["joint_cross_policy"]["mean_diff"] == 0
     assert not compared["legacy_descriptive"]
+
+
+# --- versioned audit outputs -------------------------------------------------
+
+def test_audit_writes_fresh_version_dir_and_pointer(monkeypatch, tmp_path):
+    """--audit never overwrites: each run creates audit_<ts>/ and repoints
+    CURRENT_AUDIT. Two audits with different timestamps leave both sets."""
+    from pathlib import Path
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k in ("JUDGE_BASE_URL", "JUDGE_API_KEY", "JUDGE_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("X_BASE_URL", "u")
+    monkeypatch.setenv("X_API_KEY", "k")
+    monkeypatch.setenv("X_MODEL", "m")
+    # Deterministic version names: fake the clock inside _new_audit_dir.
+    names = iter(["t1", "t2"])
+    real_new = rx._new_audit_dir
+    def fake_new(root="src/data", timestamp=None):
+        return real_new(root, timestamp=next(names))
+    monkeypatch.setattr(rx, "_new_audit_dir", fake_new)
+    _patch_audit_seams(monkeypatch, audit_result=_freeze_result())
+    # Spy AFTER _patch_audit_seams (it patches write_sets too); record only
+    # the output paths it was called with.
+    written = []
+    monkeypatch.setattr(rx, "write_sets",
+                        lambda result, out: written.append(out))
+    assert rx.main_parsed(["--audit", "--model-config", "X",
+                           "--allow-shared-judge"], env={}) == 0
+    assert rx.main_parsed(["--audit", "--model-config", "X",
+                           "--allow-shared-judge"], env={}) == 0
+    assert Path("src/data/audit_t1").is_dir()
+    assert Path("src/data/audit_t2").is_dir()
+    assert Path("src/data/CURRENT_AUDIT").read_text().strip() == "t2"
+    # write_sets received the versioned paths, never the bare root.
+    assert [Path(w).name for w in written] == ["audit_t1", "audit_t2"]
+
+
+def test_data_dir_resolves_pointer_and_legacy(monkeypatch, tmp_path):
+    from pathlib import Path
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    # No pointer: legacy layout wins (relative path, resolved against cwd).
+    assert rx.data_dir() == Path("src/data")
+    # Pointer to a missing dir is ignored (a stale pointer cannot break runs).
+    Path("src/data").mkdir(parents=True)
+    Path("src/data/CURRENT_AUDIT").write_text("gone")
+    assert rx.data_dir() == Path("src/data")
+    # Pointer to an existing version dir resolves into it.
+    Path("src/data/audit_v1").mkdir()
+    Path("src/data/CURRENT_AUDIT").write_text("v1")
+    assert rx.data_dir() == Path("src/data/audit_v1")
+
+
+def test_new_audit_dir_refuses_existing(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    import pytest as _pytest
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "src/data/audit_dup").mkdir(parents=True)
+    with _pytest.raises(SystemExit):
+        rx._new_audit_dir("src/data", timestamp="dup")

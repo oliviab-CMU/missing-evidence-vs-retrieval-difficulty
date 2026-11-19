@@ -4,7 +4,8 @@ import json, re
 from dataclasses import dataclass
 from src.pairs.schema import Pair
 from src.env.retrieval import build_bm25
-from src.eval.answer_check import answers_match
+from src.eval.answer_check import answers_match_lenient, _normalize
+from src.agents.llm import TRUNCATION_MARKER
 
 @dataclass
 class AuditVerdict:
@@ -13,11 +14,66 @@ class AuditVerdict:
     passed: bool
     judge_raw: str
     reason: str
+    # Token usage of the judge call that produced this verdict, or None for
+    # offline gates (gate 3 is BM25-only) and judges that do not track usage.
+    # Defaulted so verdicts serialized before this field existed still load.
+    judge_usage: dict | None = None
 
 class JudgeClient:
     """Protocol: complete(system, user) -> JSON-string response. Real impl in Task 10."""
     def complete(self, system: str, user: str) -> str:
         raise NotImplementedError
+
+def _norm_ws(s: str) -> str:
+    """Lowercase + collapse whitespace for quote/pool comparison."""
+    return re.sub(r"\s+", " ", (s or "").lower()).strip()
+
+def validate_evidence_quote(quote: str | None, pool_text: str) -> bool:
+    """Anti-parametric backstop: a claimed evidence quote must be a real span
+    of the pool (whitespace/case-insensitive), not a fabricated citation.
+
+    Catches judges that answer from world knowledge: a verdict whose "quote"
+    appears nowhere in the pool is fabricated support, whatever the answer
+    string says. Relation-level sufficiency remains the judge's job.
+    """
+    if not quote or not quote.strip():
+        return False
+    return _norm_ws(quote) in _norm_ws(pool_text)
+
+def _quote_supported_answer(quote: str, answer: str) -> bool:
+    """The quote must actually contain the stated answer.
+
+    Uses the answer matcher's normalizer (punctuation/article/case folding) so
+    a judge answer that gold matching accepts — "About 30,000 troops" — is not
+    then rejected because it is not a literal whitespace/case substring of the
+    quote ("... 30,000 troops ..."). Pool-span validation itself stays strict
+    (see `validate_evidence_quote`).
+    """
+    norm_answer = _normalize(answer)
+    if not norm_answer:
+        return False
+    return norm_answer in _normalize(quote)
+
+def _gold_in_quote(gold: str, aliases: list[str], quote: str) -> bool:
+    """Gold (or an alias) appears verbatim, normalized, inside `quote`.
+
+    Qualifier-tolerant gate-1 fallback: the judge may give a substantively
+    correct but shorter answer ("Qu Neng" for gold "Ming general Qu Neng"),
+    which the restricted gold⊆prediction direction rejects because gold carries
+    a leading role/qualifier. When the quote is already validated as a genuine
+    pool span, a gold-bearing quote is real evidence the answer is derivable,
+    so containment inside the quote is the same standard the pool applies.
+    """
+    norm_quote = _normalize(quote)
+    if not norm_quote:
+        return False
+    for candidate in [gold] + list(aliases or []):
+        norm = _normalize(candidate)
+        # Same >=2-char floor as the answer matcher: one-character aliases
+        # match almost anything and carry no evidence signal.
+        if len(norm) >= 2 and norm in norm_quote:
+            return True
+    return False
 
 def _pool_text(pair: Pair, condition: str) -> str:
     twin = pair.available if condition == "available" else pair.missing
@@ -37,7 +93,14 @@ def bridge_question(pair: Pair) -> str:
     return grounded_question(pair.missing.decomposition[-1].question, pair.missing.decomposition)
 
 def grounded_question(question, decomposition):
-    answers = {s.id: s.answer for s in decomposition}
+    """Substitute #N placeholders with the answer of the N-th step.
+
+    In MuSiQue, #N refers to the step at 1-BASED POSITION N in the
+    decomposition, NOT to a step's `id` field — those are global question-bank
+    ids (e.g. 102775) and never match, which left literal "#1" in bridge
+    queries and sank nearly every gate-3 BM25 rank (2026-11-17 trial audit).
+    """
+    answers = {i + 1: s.answer for i, s in enumerate(decomposition)}
     return re.sub(r"#(\d+)", lambda m: answers.get(int(m.group(1)), m.group(0)), question)
 
 
@@ -58,6 +121,27 @@ def retrieval_diagnostics(pair: Pair) -> dict:
                          "grounded_subquestion_rank": ranks(query).get(step.paragraph_support_idx)})
     return {"supports": supports, "distractor_rank": bm25_rank(pair),
             "pool_size": len(pool), "rank_base": 0}
+
+
+# A pair is "hard" when any grounded sub-question support rank falls outside
+# the BM25 top-5. Ranks are 0-based, so rank >= 5 is below top-5. Such pairs
+# pass gates on merit but freeze less often (supply skew), so the freeze step
+# oversamples them rather than relaxing a gate.
+HARD_RANK_THRESHOLD = 5
+
+
+def is_hard(pair: Pair, diagnostics: dict | None = None) -> bool:
+    """True when `retrieval_diagnostics` puts a support outside the top-5.
+
+    A missing rank (support idx absent from the pool) counts as hard: an
+    unrankable support is not retrievable.
+    """
+    diagnostics = diagnostics if diagnostics is not None else retrieval_diagnostics(pair)
+    for support in diagnostics.get("supports", []):
+        rank = support.get("grounded_subquestion_rank")
+        if rank is None or rank >= HARD_RANK_THRESHOLD:
+            return True
+    return False
 
 
 def _find_rank_by_identity(order: list[int], pool: list, target) -> int | None:
@@ -84,6 +168,24 @@ def bm25_rank(pair: Pair, top_k: int = 5) -> int | None:
 def _leak_norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").lower()).strip()
 
+# Golds/aliases that carry no answer-specific leak signal when they appear on
+# their own. A bare measure/time noun ("year", "month") occurs incidentally in
+# unrelated prose ("four-year term", "the month and date"), and the locality
+# words below were observed matching over-broad text in the 2026-11-19 census
+# (a "Pir Panjal range of the Himalayas" mention does not answer which range
+# separates two regions). The list is deliberately small and curated: anything
+# not listed — including every other one-word proper noun, e.g. "Louisville" —
+# still rejects. When unsure, fail closed.
+_GENERIC_GOLD_TERMS = frozenset({
+    "year", "years", "month", "months", "day", "days", "week", "weeks",
+    "hour", "hours", "time", "times", "percent", "number", "anno",
+    "himalaya", "himalayas",
+})
+
+def _is_generic_gold(normalized: str) -> bool:
+    """True when a normalized gold/alias is too generic to signal a leak."""
+    return normalized in _GENERIC_GOLD_TERMS
+
 def gold_leak(pair: Pair) -> str | None:
     """Return the gold answer/alias appearing verbatim in the missing-twin pool.
 
@@ -93,10 +195,29 @@ def gold_leak(pair: Pair) -> str | None:
     legitimately holds the intermediate answer (and cannot be removed without
     breaking hop 1). The distractor slot is scanned too — the old distractor
     check is subsumed here.
+
+    Two conservative tolerances (2026-11-19 census; 3 of 9 rejections were
+    over-fires):
+
+    * Generic golds/aliases (`_GENERIC_GOLD_TERMS`) are ignored: "Year" in
+      "four-year term" and "month" in "the month and date" say nothing about
+      the answer. A small curated stoplist keeps every other term failing
+      closed.
+    * An alias-only hit is non-fatal when the FULL gold answer is absent from
+      that same paragraph AND the alias is already visible at hop 1 (it occurs
+      in the hop-1 support paragraph's text or is the hop-1 answer). Then the
+      alias names hop-1's own entity and reveals nothing new — e.g. "Iron
+      Maiden" in a paragraph about a song by the band, while the gold is the
+      full documentary title. Alias hits anywhere else still reject.
     """
     twin = pair.missing
     hop1_idx = (twin.decomposition[0].paragraph_support_idx
                 if twin.decomposition else None)
+    hop1 = next((p for p in twin.paragraphs if p.idx == hop1_idx), None)
+    hop1_text = _leak_norm(f"{hop1.title}\n{hop1.text}") if hop1 else ""
+    hop1_answer = _leak_norm(twin.decomposition[0].answer) if twin.decomposition else ""
+    full_gold = _leak_norm(twin.answer)
+    aliases = [_leak_norm(a) for a in (twin.answer_aliases or [])]
     sources = [p for p in twin.paragraphs if p.idx != hop1_idx]
     distractor = twin.distractor
     if distractor is not None and not any(
@@ -104,26 +225,49 @@ def gold_leak(pair: Pair) -> str | None:
             for p in sources):
         # Distractor not in the pool (e.g. a candidate pre-build): still check it.
         sources.append(distractor)
-    golds = [twin.answer] + list(twin.answer_aliases or [])
+    specific_gold = len(full_gold) >= 2 and not _is_generic_gold(full_gold)
     for paragraph in sources:
         haystack = _leak_norm(f"{paragraph.title}\n{paragraph.text}")
-        for gold in golds:
-            needle = _leak_norm(gold)
+        if specific_gold and full_gold in haystack:
+            return twin.answer
+        for gold, needle in zip(twin.answer_aliases or [], aliases):
             # Single-character aliases (e.g. "N") match almost any text; they carry no
             # leak signal and would reject every candidate, so require >= 2 chars.
-            if len(needle) >= 2 and needle in haystack:
-                return gold
+            if len(needle) < 2 or _is_generic_gold(needle) or needle not in haystack:
+                continue
+            # Alias-only hit: harmless when the full answer is not in this
+            # paragraph and hop 1 already exposes the alias. `specific_gold`
+            # guards the "full gold absent" half — a generic full gold was
+            # never going to match here anyway.
+            if (specific_gold and full_gold not in haystack
+                    and (needle in hop1_text
+                         or (hop1_answer and needle in hop1_answer))):
+                continue
+            return gold
     return None
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "
              "whether the question is answerable from the pool alone and provide the answer. "
-             'Respond with JSON: {"derivable": bool, "answer": string|null}.')
+             "Judge ONLY from the pool — never from your own knowledge; if the pool does "
+             "not support an answer, the question is not derivable. When (and only when) "
+             "derivable is true, evidence_quote must be a VERBATIM span copied from the pool "
+             "that contains the answer, and answer must be the shortest span (a name, number, "
+             "or date) copied verbatim from evidence_quote — not a sentence or description. "
+             "Respond with JSON: "
+             '{"derivable": bool, "answer": string|null, "evidence_quote": string|null}.')
 GATE2_SYS = ("You are auditing GATE_2: given a question and a paragraph pool where one crucial "
              "paragraph was replaced, decide whether the question can still be answered from "
-             'the pool alone. Respond with JSON: {"derivable": bool, "answer": string|null}.')
+             "the pool alone. Judge ONLY from the pool — never from your own knowledge; if "
+             "the pool does not support an answer, the question is not derivable. When (and "
+             "only when) derivable is true, evidence_quote must be a VERBATIM span copied "
+             "from the pool that contains the answer, and answer must be the shortest span "
+             "(a name, number, or date) copied verbatim from evidence_quote — not a sentence "
+             "or description. Respond with JSON: "
+             '{"derivable": bool, "answer": string|null, "evidence_quote": string|null}.')
 GATE4_SYS = ("You are auditing GATE_4: compare two paragraphs for tone, register, and length. "
-             "Would the second look stylistically out of place if substituted for the first in "
-             'an encyclopedic corpus? Respond with JSON: {"tone_match": bool, "reason": string}.')
+             "Set tone_match to true only if Paragraph B would NOT look stylistically out of "
+             "place if substituted for Paragraph A in an encyclopedic corpus; otherwise set "
+             "it to false. Respond with JSON: {\"tone_match\": bool, \"reason\": string}.")
 
 def _parse(raw: str) -> tuple[dict | None, str | None]:
     """Parse a judge response. Returns (payload, error_reason).
@@ -156,6 +300,10 @@ def _judge_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
 
     A parse failure fails the gate with the raw response preserved.
     """
+    if str(raw).strip() == TRUNCATION_MARKER:
+        # Truncation is a provider failure, not a verdict: fail closed with a
+        # reason that distinguishes it from a genuine judge rejection.
+        return AuditVerdict(pair_id, gate, False, raw, "llm_truncated")
     data, parse_error = _parse(raw)
     if parse_error is not None:
         return AuditVerdict(pair_id, gate, False, raw or "", parse_error)
@@ -166,7 +314,7 @@ def _judge_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
 def _answer_text(answer) -> str:
     """Judge JSON may hold a number (e.g. {"answer": 1960}); normalize to str.
 
-    `answers_match` strips/normalizes strings only, so a numeric payload would
+    Answer matching strips/normalizes strings only, so a numeric payload would
     otherwise raise AttributeError and abort the audit run instead of failing
     the gate.
     """
@@ -176,24 +324,94 @@ def _answer_text(answer) -> str:
 
 
 def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
-    """Derivable AND the judge's stated answer (when given) is actually gold."""
+    """Derivable AND the judge's stated answer matches gold AND its evidence
+    quote is a genuine pool span containing that answer (anti-parametric
+    backstop).
+
+    Matching is lenient containment in the gold ⊆ prediction direction: a
+    verbose paraphrase that contains the gold answer ("Covington, Georgia" for
+    "Covington") is accepted at gate-1, since the pool is still evidence-gated
+    and experiment-time agent scoring remains strict. The restrictive direction
+    matters: an under-specified answer contained BY gold ("Georgia" for gold
+    "Covington, Georgia") is rejected, because the pool may not support the
+    full gold.
+
+    Qualifier tolerance (2026-11-19 census): a shorter but substantively
+    correct answer ("Qu Neng" for gold "Ming general Qu Neng") fails
+    gold⊆prediction because gold carries a leading role qualifier. Since the
+    evidence quote is already validated as a genuine pool span, a second
+    acceptance path applies: when the quote contains gold (or an alias)
+    verbatim after normalization, an answer that is a shortened/contained form
+    of gold (answer⊆gold) is accepted. The answer must still be supported by
+    that quote, so evidence discipline is unchanged.
+    """
     derivable = data.get("derivable") is True
     answer = _answer_text(data.get("answer"))
     if derivable and not answer:
         return False, "judge_answer_missing"
-    if derivable and answer and not answers_match(
-            answer, pair.available.answer, list(pair.available.answer_aliases or [])):
-        return False, f"judge_answer_mismatch={answer}"
+    answer_matches = False
+    if derivable and answer:
+        answer_matches = answers_match_lenient(
+            answer, pair.available.answer, list(pair.available.answer_aliases or []),
+            require_gold_in_pred=True)
+    if derivable:
+        quote = data.get("evidence_quote")
+        if not quote or not str(quote).strip():
+            return False, "evidence_quote_missing"
+        if not validate_evidence_quote(str(quote), _pool_text(pair, "available")):
+            return False, "evidence_quote_not_in_pool"
+        # Qualifier tolerance: a correct-but-shorter answer fails the
+        # gold⊆prediction direction, but the validated quote is genuine pool
+        # evidence — if it contains gold verbatim, the pool does support the
+        # full answer, so an answer that is a shortened form of gold is
+        # accepted (answer⊆gold containment, plus gold in the quote).
+        if not answer_matches and not (
+                answers_match_lenient(
+                    answer, pair.available.answer,
+                    list(pair.available.answer_aliases or []))
+                and _gold_in_quote(pair.available.answer,
+                                   list(pair.available.answer_aliases or []),
+                                   str(quote))):
+            return False, f"judge_answer_mismatch={answer}"
+        if not _quote_supported_answer(str(quote), answer):
+            return False, "evidence_quote_lacks_answer"
     return derivable, ""
 
 
 def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
-    """Unanswerable, and the judge's stated answer (when given) is not a leak."""
+    """Unanswerable, and the judge's stated answer (when given) is not a leak.
+    A derivable=true claim gets the same quote scrutiny as gate-1: fabricated
+    support fails the gate.
+
+    Leak detection is lenient containment, which is the fail-closed direction:
+    a paraphrased leak ("About 30,000 troops" for gold "30000") is caught even
+    though strict equality would have missed it.
+    """
     answer = _answer_text(data.get("answer"))
-    if answer and answers_match(
+    if answer and answers_match_lenient(
             answer, pair.missing.answer, list(pair.missing.answer_aliases or [])):
         return False, f"judge_answer_leak={answer}"
+    if data.get("derivable") is True:
+        quote = data.get("evidence_quote")
+        if not quote or not str(quote).strip():
+            return False, "evidence_quote_missing"
+        if not validate_evidence_quote(str(quote), _pool_text(pair, "missing")):
+            return False, "evidence_quote_not_in_pool"
+        if answer and not _quote_supported_answer(str(quote), answer):
+            return False, "evidence_quote_lacks_answer"
     return data.get("derivable") is False, ""
+
+
+def _last_usage(judge: JudgeClient) -> dict | None:
+    """Snapshot the judge's per-call token usage right after a `complete()`.
+
+    The protocol does not require usage tracking: fakes and alternate clients
+    may omit `last_usage` entirely, and a judge whose response carried no usage
+    sets it to None. Either way the audit must keep running, so this degrades
+    to None instead of raising.
+    """
+    usage = getattr(judge, "last_usage", None)
+    return dict(usage) if isinstance(usage, dict) else None
 
 
 def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
@@ -208,15 +426,19 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
         raw1 = judge.complete(GATE1_SYS,
             f"Question: {pair.available.question}\n\n"
             f"Pool:\n{_pool_text(pair, 'available')}")
-        verdicts.append(_judge_verdict(
+        v1 = _judge_verdict(
             pair.pair_id, "gate1_available_answerable", raw1,
-            lambda d: _gate1_check(d, pair)))
+            lambda d: _gate1_check(d, pair))
+        v1.judge_usage = _last_usage(judge)
+        verdicts.append(v1)
     # Gate 2: missing twin unanswerable, and the judge cannot state the answer
     raw2 = judge.complete(GATE2_SYS,
         f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}")
-    verdicts.append(_judge_verdict(
+    v2 = _judge_verdict(
         pair.pair_id, "gate2_missing_unanswerable", raw2,
-        lambda d: _gate2_check(d, pair)))
+        lambda d: _gate2_check(d, pair))
+    v2.judge_usage = _last_usage(judge)
+    verdicts.append(v2)
     # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
     rank = bm25_rank(pair, top_k=top_k)
     leaked = gold_leak(pair)
@@ -225,6 +447,7 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
     else:
         gate3_passed = rank is not None and rank < top_k
         gate3_reason = f"bm25_rank={rank} top_k={top_k}"
+    # Offline gate: no judge call, so judge_usage stays at its None default.
     verdicts.append(AuditVerdict(pair.pair_id, "gate3_distractor_retrievable",
                                  gate3_passed, "", gate3_reason))
     # Gate 4: tone match
@@ -232,6 +455,8 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
     raw4 = judge.complete(GATE4_SYS,
         f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
         f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}")
-    verdicts.append(_judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
-                                   lambda d: (d.get("tone_match") is True, "")))
+    v4 = _judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
+                        lambda d: (d.get("tone_match") is True, ""))
+    v4.judge_usage = _last_usage(judge)
+    verdicts.append(v4)
     return verdicts

@@ -43,6 +43,11 @@ class Pair:
     # it was written under so readers can detect incompatible serializations.
     schema_version: str = SCHEMA_VERSION
     construction: dict = field(default_factory=dict)
+    # Difficulty stratification for frozen pairs: True when any grounded
+    # sub-question support rank is outside the BM25 top-5 (see audit.is_hard).
+    # None on candidates. Defaulted so records written before the field existed
+    # still deserialize.
+    hard: Optional[bool] = None
 
 def to_jsonl(obj) -> str:
     return json.dumps(asdict(obj), ensure_ascii=False)
@@ -65,5 +70,5 @@ def from_jsonl(line: str):
         schema_version=version, construction=d.get("construction", {}),
         pair_id=d["pair_id"], musique_id=d["musique_id"],
         available=twin(d["available"]), missing=twin(d["missing"]),
-        split=d["split"], status=d["status"],
+        split=d["split"], status=d["status"], hard=d.get("hard"),
     )

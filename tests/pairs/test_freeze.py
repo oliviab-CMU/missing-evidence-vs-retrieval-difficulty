@@ -25,7 +25,8 @@ def toy_pair(pid, split="dev"):
 class AllPassJudge(JudgeClient):
     def complete(self, system, user):
         if "GATE_1" in system:
-            return json.dumps({"derivable": True, "answer": "north"})
+            return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
         if "GATE_2" in system:
             return json.dumps({"derivable": False, "answer": None})
         return json.dumps({"tone_match": True, "reason": "ok"})
@@ -68,7 +69,8 @@ def test_rejected_pairs_are_reported():
     class FailJudge(JudgeClient):
         def complete(self, system, user):
             if "GATE_1" in system:
-                return json.dumps({"derivable": True, "answer": "north"})
+                return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
             if "GATE_2" in system:
                 return json.dumps({"derivable": True, "answer": "leak"})  # gate 2 fails
             return json.dumps({"tone_match": True, "reason": "ok"})
@@ -120,6 +122,37 @@ def test_fingerprint_reads_cost_from_judge_ledger():
     assert result.fingerprint["audit_cost_usd"] > 0
 
 
+def test_gate1_failure_stops_distractor_retries():
+    # Gate-1 failures are guaranteed rejections (the available twin never
+    # changes), so retrying further distractors only burns gate-2/gate-4 judge
+    # calls. Exactly one candidate must be evaluated.
+    class Gate1FailJudge(JudgeClient):
+        def __init__(self):
+            self.calls = {"gate1": 0, "gate2": 0, "gate4": 0}
+        def complete(self, system, user):
+            if "GATE_1" in system:
+                self.calls["gate1"] += 1
+                return json.dumps({"derivable": False, "answer": None})
+            if "GATE_2" in system:
+                self.calls["gate2"] += 1
+                return json.dumps({"derivable": False, "answer": None})
+            self.calls["gate4"] += 1
+            return json.dumps({"tone_match": True, "reason": "ok"})
+    cands = [
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has long winters.", is_supporting=False),
+            "same_pool", "first"),
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has cold winters.", is_supporting=False),
+            "same_pool", "second"),
+    ]
+    judge = Gate1FailJudge()
+    result = audit_and_freeze([(toy_pair("p000"), cands)], judge, dev_n=1, heldout_n=1)
+    assert result.rejected == [("p000", "gate1_available_answerable")]
+    assert judge.calls == {"gate1": 1, "gate2": 1, "gate4": 1}
+    assert len(result.audit_log) == 1
+
+
 def toy_example(eid, name):
     paras = [
         Paragraph(idx=0, title=name, text=f"{name} is a place.", is_supporting=True),
@@ -145,7 +178,8 @@ def test_candidate_fallback_retries_next_distractor():
             self.gate2_calls = 0
         def complete(self, system, user):
             if "GATE_1" in system:
-                return json.dumps({"derivable": True, "answer": "north"})
+                return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
             if "GATE_2" in system:
                 self.gate2_calls += 1
                 # first attempt leaks; the rebuilt pair is unanswerable
@@ -179,7 +213,8 @@ def test_gate1_is_cached_across_distractor_retries():
         def complete(self, system, user):
             if "GATE_1" in system:
                 self.gate1_prompts.append(system)
-                return json.dumps({"derivable": True, "answer": "north"})
+                return json.dumps({"derivable": True, "answer": "north",
+                               "evidence_quote": "Norway is named after the north."})
             if "GATE_2" in system:
                 self.gate2_calls += 1
                 ok = self.gate2_calls > 1
@@ -228,7 +263,147 @@ def test_fingerprint_carries_per_split_digests(tmp_path):
             != result.fingerprint["split_sha256"]["heldout"])
 
 
-def test_pairs_digest_is_order_independent():
+def test_build_candidates_uses_full_corpus_index():
+    # Entity-matched supply must not depend on audit n: a match living outside
+    # the sampled slice must still be offered. "Matchi" is hop-1 of the only
+    # example inside the n=1 sample; its match paragraph lives in an example
+    # that the sample never includes.
+    examples = [toy_example("ex0", "Matchi")] + [toy_example(f"ex{i}", f"Other{i}") for i in range(1, 6)]
+    from src.pairs.schema import Paragraph as P
+    examples.append(MusiqueExample(
+        id="far", question="q", answer="a", answer_aliases=[],
+        decomposition=[DecompositionStep(id=1, question="q",
+                                         answer="Matchi", paragraph_support_idx=0)],
+        paragraphs=[P(idx=0, title="Far away",
+                      text="Matchi appeared in a distant sample.", is_supporting=False)]))
+    # n_pairs=1 with seed chosen so ex0 is the sample is fragile; assert on
+    # whichever single example is sampled by scanning seeds for ex0.
+    sampled = None
+    for seed in range(20):
+        cands = build_candidates(examples, seed=seed, n_pairs=1)
+        if cands and cands[0][0].musique_id == "ex0":
+            sampled = cands[0][1]
+            break
+    assert sampled is not None
+    assert any(c.source == "entity_matched" and c.paragraph.title == "Far away"
+               for c in sampled)
+
+
+def toy_hard_pair(pid):
+    """Pair whose hop-2 support is outranked beyond the top-5.
+
+    Eight filler paragraphs contain every bridge-query token, the hop-2
+    support contains none, and ten neutral paragraphs keep the query terms'
+    IDF positive. The replacement distractor matches the bridge query (so it
+    passes gate-3) and does not leak the gold.
+    """
+    q = "where was the treaty signed?"
+    supports = [
+        Paragraph(idx=0, title="Treaty", text="The treaty was signed in 1905.",
+                  is_supporting=True),
+        Paragraph(idx=1, title="Venue", text="A hall in the old quarter.",
+                  is_supporting=True),
+    ]
+    fillers = [Paragraph(idx=2 + i, title=f"Filler{i}",
+                         text=("was the treaty signed where the treaty was signed "
+                               f"that was where it was signed {i}"),
+                         is_supporting=False) for i in range(8)]
+    neutral = [Paragraph(idx=10 + i, title=f"Neutral{i}",
+                         text=f"Unrelated encyclopedic facts number {i}.",
+                         is_supporting=False) for i in range(10)]
+    distractor = Paragraph(idx=1, title="Venue",
+                           text=("was the treaty signed where the treaty was signed "
+                                 "that was where it was signed"),
+                           is_supporting=False)
+    decomp = [DecompositionStep(id=1, question="what was signed?",
+                                answer="treaty", paragraph_support_idx=0),
+              DecompositionStep(id=2, question="where was the #1 signed?",
+                                answer="1905", paragraph_support_idx=1)]
+    available = Twin(condition="available", question=q, answer="1905",
+                     answer_aliases=[], paragraphs=supports + fillers + neutral,
+                     removed_paragraph_idx=None, distractor=None,
+                     decomposition=decomp)
+    missing = Twin(condition="missing", question=q, answer="1905",
+                   answer_aliases=[],
+                   paragraphs=supports[:1] + [distractor] + fillers + neutral,
+                   removed_paragraph_idx=1, distractor=distractor,
+                   decomposition=decomp)
+    return Pair(pair_id=pid, musique_id=f"2hop__{pid}", available=available,
+                missing=missing, split="dev", status="candidate")
+
+
+class HardPassJudge(AllPassJudge):
+    """All-pass judge for both toy fixtures: gate-1 quotes match each pool."""
+    def complete(self, system, user):
+        if "GATE_1" in system:
+            if "Nissedal" in user:
+                return json.dumps({"derivable": True, "answer": "north",
+                                   "evidence_quote": "Norway is named after the north."})
+            return json.dumps({"derivable": True, "answer": "1905",
+                               "evidence_quote": "The treaty was signed in 1905."})
+        return super().complete(system, user)
+
+
+def test_hard_quota_reserves_hard_pairs_even_when_easy_sorts_earlier():
+    # Easy candidates appear first in the audit order; the two hard passers
+    # must still be frozen when dev_n equals the quota.
+    pair_cands = [(toy_pair(f"e{i}"), []) for i in range(5)]
+    pair_cands += [(toy_hard_pair(f"h{i}"), []) for i in range(2)]
+    result = audit_and_freeze(pair_cands, HardPassJudge(), dev_n=2, heldout_n=0,
+                              hard_quota=2)
+    assert {p.pair_id for p in result.dev} == {"h0", "h1"}
+    assert all(p.hard is True for p in result.dev)
+    assert result.fingerprint["hard"] == {"frozen": 2, "quota": 2, "shortfall": 0}
+
+
+def test_hard_quota_shortfall_logs_and_proceeds(capsys):
+    # Only one hard pair passes gates; quota 2 cannot be met. The audit must
+    # log the shortfall, freeze what passed, and fill the rest with easy pairs
+    # -- never relax a gate.
+    class HardFailsJudge(HardPassJudge):
+        def __init__(self):
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                # Hard pairs are audited first, in order: call 2 is hard1.
+                if self.gate2_calls == 2:
+                    return json.dumps({"derivable": True, "answer": "leak"})
+            return super().complete(system, user)
+    pair_cands = [(toy_hard_pair("hard0"), []),
+                  (toy_hard_pair("hard1"), []),
+                  (toy_pair("easy0"), []), (toy_pair("easy1"), [])]
+    result = audit_and_freeze(pair_cands, HardFailsJudge(), dev_n=3, heldout_n=0,
+                              hard_quota=2)
+    out = capsys.readouterr().out
+    assert "hard-pair quota unmet" in out and "quota 2" in out
+    assert result.fingerprint["hard"] == {"frozen": 1, "quota": 2, "shortfall": 1}
+    ids = {p.pair_id for p in result.dev}
+    assert "hard0" in ids
+    # hard1 legitimately fails gate-2 — the gate is not relaxed to fill quota.
+    assert result.rejected == [("hard1", "gate2_missing_unanswerable")]
+    assert len(result.dev) == 3
+    hard_records = [p for p in result.dev if p.pair_id == "hard0"]
+    assert hard_records[0].hard is True
+    assert all(p.hard is False for p in result.dev if p.pair_id.startswith("easy"))
+    # Round-trip: the frozen record's hard flag survives serialization.
+    from src.pairs.schema import from_jsonl, to_jsonl
+    assert from_jsonl(to_jsonl(hard_records[0])).hard is True
+
+
+def test_hard_flag_defaults_off_and_is_backward_compatible():
+    pairs = [(toy_pair("p000"), [])]
+    result = audit_and_freeze(pairs, AllPassJudge(), dev_n=1, heldout_n=0)
+    assert result.dev[0].hard is False
+    # Records written before the field existed still deserialize (None).
+    from src.pairs.schema import from_jsonl, to_jsonl
+    import json as _json
+    d = _json.loads(to_jsonl(toy_pair("old")))
+    del d["hard"]
+    assert from_jsonl(_json.dumps(d)).hard is None
+
+
+
     from src.pairs.freeze import pairs_digest
     a, b = toy_pair("p001"), toy_pair("p002")
     assert pairs_digest([a, b]) == pairs_digest([b, a])
@@ -242,3 +417,96 @@ def test_audit_preserves_raw_verdicts_and_retrieval_metadata(tmp_path):
     assert entries[0]["verdicts"][0]["judge_raw"]
     assert entries[0]["passed"]
     assert "retrieval" in result.dev[0].construction
+
+
+class UsageJudge(AllPassJudge):
+    """All-pass judge with a config and per-call usage, like the real client."""
+    def __init__(self, tokens_per_call=10):
+        from types import SimpleNamespace
+        self.cfg = SimpleNamespace(model="judge-m", temperature=0.0,
+                                   max_tokens=1024, api_seed=None,
+                                   reasoning_effort="high",
+                                   use_max_completion_tokens=False,
+                                   api_key="secret")
+        self._tokens = tokens_per_call
+        self.last_usage = None
+        self.total_tokens = 0
+
+    def complete(self, system, user):
+        self.last_usage = {"total_tokens": self._tokens,
+                           "prompt_tokens": self._tokens - 2,
+                           "completion_tokens": 2}
+        self.total_tokens += self._tokens
+        return super().complete(system, user)
+
+
+def test_judge_summary_counts_calls_and_tokens_per_gate(tmp_path):
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(3)]
+    judge = UsageJudge(tokens_per_call=10)
+    result = audit_and_freeze(pairs, judge, dev_n=3, heldout_n=0)
+    summary = result.judge_summary
+    # 3 pairs x (gate1 + gate2 + gate4) judge calls; gate3 is offline.
+    assert set(summary["by_gate"]) == {
+        "gate1_available_answerable", "gate2_missing_unanswerable", "gate4_tone_match"}
+    assert summary["judge_calls"] == 9
+    for gate in summary["by_gate"].values():
+        assert gate == {"calls": 3, "total_tokens": 30}
+    assert summary["total_tokens"] == judge.total_tokens == 90
+    assert summary["model"] == "judge-m"
+    # The summary mirrors the reproducible judge config; the api_key never leaks.
+    assert summary["config"]["reasoning_effort"] == "high"
+    assert summary["config"]["use_max_completion_tokens"] is False
+    assert summary["config"]["model"] == "judge-m"
+    assert "api_key" not in summary["config"]
+    write_sets(result, str(tmp_path))
+    on_disk = json.loads((tmp_path / "judge_summary.json").read_text())
+    assert on_disk == summary
+
+
+def test_judge_summary_tolerates_judge_without_accounting(tmp_path):
+    # The base AllPassJudge has no cfg/last_usage/total_tokens: the audit must
+    # still finish and record what it can rather than crash over logging.
+    result = audit_and_freeze([(toy_pair("p"), [])], AllPassJudge(),
+                              dev_n=1, heldout_n=0)
+    summary = result.judge_summary
+    assert summary["model"] is None
+    assert summary["config"] == {}
+    assert summary["total_tokens"] is None
+    assert summary["judge_calls"] == 3  # gate1 + gate2 + gate4
+    assert summary["by_gate"]["gate2_missing_unanswerable"] == {
+        "calls": 1, "total_tokens": 0}
+    write_sets(result, str(tmp_path))
+    assert (tmp_path / "judge_summary.json").exists()
+
+
+def test_cached_gate1_calls_counted_once_in_summary():
+    # A cached gate-1 verdict is reused across retries; its call was counted on
+    # the attempt that made it and must not inflate the per-gate call count.
+    class FlipJudge(UsageJudge):
+        def __init__(self):
+            super().__init__()
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                ok = self.gate2_calls > 1
+                self.last_usage = {"total_tokens": 5, "prompt_tokens": 4,
+                                   "completion_tokens": 1}
+                return json.dumps({"derivable": False if ok else True,
+                                   "answer": None if ok else "leak"})
+            return super().complete(system, user)
+    # `ex_cands = cands[1:]` is the retry list: the second candidate drives the
+    # retry, so two candidates are needed for gate 2 to run twice.
+    cands = [
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has long winters.",
+                      is_supporting=False), "same_pool", "first"),
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has cold winters.",
+                      is_supporting=False), "same_pool", "second"),
+    ]
+    result = audit_and_freeze([(toy_pair("p000"), cands)], FlipJudge(),
+                              dev_n=1, heldout_n=0)
+    by_gate = result.judge_summary["by_gate"]
+    assert by_gate["gate1_available_answerable"]["calls"] == 1
+    assert by_gate["gate2_missing_unanswerable"]["calls"] == 2

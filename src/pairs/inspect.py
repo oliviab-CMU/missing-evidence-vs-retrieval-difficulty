@@ -1,7 +1,12 @@
 """Offline construction inspection and reproducible accepted/rejected review sample.
 
-python -m src.pairs.inspect --pairs src/data/dev_pairs.jsonl src/data/heldout_pairs.jsonl \
-    --audit-log src/data/audit_verdicts.jsonl --out results/construction_review.json
+python -m src.pairs.inspect --pairs src/data/audit_<version>/dev_pairs.jsonl \
+    src/data/audit_<version>/heldout_pairs.jsonl \
+    --audit-log src/data/audit_<version>/audit_verdicts.jsonl --out results/construction_review.json
+
+`audit_<version>` is the active version named by src/data/CURRENT_AUDIT (run
+`src.run_experiment --audit` to create one; the versioned layout keeps every
+audit, so pass an older directory to inspect a previous set).
 """
 import argparse
 import json

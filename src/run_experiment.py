@@ -2,13 +2,14 @@
 from __future__ import annotations
 import argparse, contextlib, json, os, sys, uuid, copy, math
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import build_candidates, audit_and_freeze, pairs_digest, write_sets
 from src.pairs.audit import JudgeClient
-from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
+from src.agents.llm import (LLMConfig, LLMClient, LLMTruncationError,
+                            TRUNCATION_MARKER, judge_config_from_env)
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
@@ -38,19 +39,62 @@ def load_pairs(path: str):
     return [from_jsonl(l) for l in lines if l]
 
 class LLMJudge(JudgeClient):
+    # Strict schemas pin each gate's verdict fields. Gates 1-2 share the
+    # verdict schema (derivable/answer/evidence_quote — the quote is what the
+    # offline anti-parametric validator checks); gate 4 judges tone, so its
+    # schema must pin tone_match/reason instead. Forcing one schema on all
+    # gates made gate-4 verdicts unemittable (2026-11-18 trial audit failed
+    # 108/108 gate-4 calls). json_object is the fallback when a provider
+    # rejects json_schema for a given model.
+    GATE_SCHEMA = {"type": "json_schema", "json_schema": {
+        "name": "gate_verdict", "strict": True, "schema": {
+            "type": "object",
+            "properties": {
+                "derivable": {"type": "boolean"},
+                "answer": {"type": ["string", "null"]},
+                "evidence_quote": {"type": ["string", "null"]}},
+            "required": ["derivable", "answer", "evidence_quote"],
+            "additionalProperties": False}}}
+    TONE_SCHEMA = {"type": "json_schema", "json_schema": {
+        "name": "tone_verdict", "strict": True, "schema": {
+            "type": "object",
+            "properties": {
+                "tone_match": {"type": "boolean"},
+                "reason": {"type": "string"}},
+            "required": ["tone_match", "reason"],
+            "additionalProperties": False}}}
     def __init__(self, client: LLMClient):
         self.client = client
     @property
     def total_cost_usd(self):
         """Audit cost ledger lives on the wrapped client; expose it to callers."""
         return self.client.total_cost_usd
+    # Audit logging reads these off the judge; they live on the wrapped client
+    # (same ledger as cost). Forward so verdicts and judge_summary record the
+    # real per-call and run-level usage rather than seeing a bare protocol.
+    @property
+    def cfg(self):
+        return self.client.cfg
+    @property
+    def last_usage(self):
+        return self.client.last_usage
+    @property
+    def total_tokens(self):
+        return self.client.total_tokens
     def complete(self, system: str, user: str) -> str:
         # Route through LLMClient.chat so judge calls get retries + token
         # accounting on the judge's own client (separate from episode budget).
-        msg = self.client.chat(
-            [{"role": "system", "content": system},
-             {"role": "user", "content": user}],
-            response_format={"type": "json_object"})
+        schema = (self.TONE_SCHEMA if "GATE_4" in system else self.GATE_SCHEMA)
+        # A completion truncated twice comes back as a marker, not an exception:
+        # keeping the audit running fails the gate with a distinguishable
+        # reason ("llm_truncated") instead of aborting the whole run.
+        try:
+            msg = self.client.chat(
+                [{"role": "system", "content": system},
+                 {"role": "user", "content": user}],
+                response_format=schema)
+        except LLMTruncationError:
+            return TRUNCATION_MARKER
         return msg.get("content") or ""
 
 # Category renamed at the logging boundary (code term -> proposal term); the
@@ -166,15 +210,20 @@ def _validate_model_in_registry(prefix: str, model: str) -> None:
         raise SystemExit(str(e))
 
 
-def _fingerprint_seed(path: str = "src/data/pairs_fingerprint.json") -> int | None:
+def _fingerprint_path() -> str:
+    return str(data_dir() / "pairs_fingerprint.json")
+
+
+def _fingerprint_seed(path: str | None = None) -> int | None:
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8")).get("seed")
+        return json.loads(Path(path or _fingerprint_path()).read_text(
+            encoding="utf-8")).get("seed")
     except (OSError, ValueError):
         return None
 
 
 def _verify_frozen_pairs(pairs, split: str,
-                         fingerprint_path: str = "src/data/pairs_fingerprint.json") -> None:
+                         fingerprint_path: str | None = None) -> None:
     """Refuse a run whose pair set is not the set the audit froze.
 
     Two independent checks, because `--pairs` and `--split` are separate flags:
@@ -186,7 +235,11 @@ def _verify_frozen_pairs(pairs, split: str,
     2. The loaded set's digest must match the frozen fingerprint. That catches
        a hand-edited or regenerated pair file, and any `--pairs` pointing
        somewhere else.
+
+    `fingerprint_path` defaults to the ACTIVE audit version's fingerprint
+    (see `data_dir`), so switching CURRENT_AUDIT re-points verification too.
     """
+    fingerprint_path = fingerprint_path or _fingerprint_path()
     if not pairs:
         raise SystemExit("frozen pair set is empty")
     if len({p.pair_id for p in pairs}) != len(pairs):
@@ -196,7 +249,7 @@ def _verify_frozen_pairs(pairs, split: str,
         raise SystemExit(
             f"{len(mismatched)} pair(s) in --pairs are not part of the "
             f"{split!r} split (e.g. {mismatched[:3]}). Pass "
-            f"--pairs src/data/{split}_pairs.jsonl, or the matching --split.")
+            f"--pairs {data_dir() / (split + '_pairs.jsonl')}, or the matching --split.")
     try:
         fp = json.loads(Path(fingerprint_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -519,6 +572,59 @@ def _same_model(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+# --- versioned audit outputs -------------------------------------------------
+# Every --audit writes a fresh directory under src/data/ and repoints a
+# CURRENT_AUDIT pointer; nothing overwrites a previous audit. The run side
+# resolves defaults through the pointer, so pilots/episodes/comparisons read
+# the active version. Legacy layouts (files directly in src/data/, no
+# pointer) keep working until the next audit creates one.
+
+def audit_dir_name(version: str) -> str:
+    return f"audit_{version}"
+
+
+def _current_audit_version(root: str = "src/data") -> str | None:
+    """Name recorded in CURRENT_AUDIT, or None (legacy layout / no audit yet).
+
+    A pointer naming a missing directory is treated as unset: stale pointers
+    must never make data_dir() resolve to a nonexistent path.
+    """
+    try:
+        name = (Path(root) / "CURRENT_AUDIT").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not name or not (Path(root) / audit_dir_name(name)).is_dir():
+        return None
+    return name
+
+
+def data_dir(root: str = "src/data") -> Path:
+    """Active frozen-data directory: the pointed-to audit version, else the
+    legacy root. All run-side default paths resolve through this."""
+    version = _current_audit_version(root)
+    return Path(root) / audit_dir_name(version) if version else Path(root)
+
+
+def _new_audit_dir(root: str = "src/data",
+                   timestamp: str | None = None) -> tuple[Path, str]:
+    """A fresh, never-used audit directory plus its version name.
+
+    Version name: UTC ``yyyymmdd-hhmmss``. One audit at a time is the only
+    sane operating mode, so a same-second collision is a stop, not an
+    overwrite; pass ``timestamp`` to make that deterministic in tests.
+    """
+    base = Path(root)
+    base.mkdir(parents=True, exist_ok=True)
+    ts = timestamp or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    path = base / audit_dir_name(ts)
+    if path.exists():
+        raise SystemExit(
+            f"audit directory {path} already exists — refusing to overwrite; "
+            "wait a second and re-run")
+    path.mkdir(parents=True)
+    return path, ts
+
+
 def main_parsed(argv: list[str], env: dict) -> int:
     # Test seam: `env` supplies defaults for keys not already in the process
     # environment (real environment always wins, matching load_dotenv).
@@ -529,7 +635,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
     # None sentinel: --pilot/--calibrate default --n to 20, everything else 1400.
     ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--pairs", type=str, default="src/data/dev_pairs.jsonl")
+    ap.add_argument("--pairs", type=str, default=None,
+                    help="pairs file; default: dev_pairs.jsonl in the active audit dir")
     ap.add_argument("--policy", type=str, default="evidence",
                     choices=["standard", "confidence", "evidence", "evidence_record", "scratchpad"])
     ap.add_argument("--model-config", type=str, default="SAIL")
@@ -554,6 +661,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     # Escape hatch for the audit judge guard: records judge_shared=true in the
     # frozen fingerprint so a shared-model gate is visible in the artifacts.
     ap.add_argument("--allow-shared-judge", action="store_true")
+    # Hard-pair quota: reserved slots for pairs whose grounded support rank
+    # falls outside the top-5 (supply-skew fix, on by default). 25% of the
+    # frozen target; --hard-quota 0 disables.
+    ap.add_argument("--hard-quota", default=None,
+                    help="hard pairs reserved before easy fill (default: 25%% of "
+                         "dev+heldout; 0 disables)")
     ap.add_argument("--interactive", dest="interactive",
                     action="store_true", default=None)
     ap.add_argument("--no-interactive", dest="interactive",
@@ -561,6 +674,18 @@ def main_parsed(argv: list[str], env: dict) -> int:
     args = ap.parse_args(argv)
     if args.n is not None and args.n < 1:
         ap.error("--n must be positive")
+    if args.hard_quota is None:
+        # ON by default: 25% of the frozen target (dev 100 + heldout 250).
+        # Resolved here rather than in argparse so the dev/heldout target is
+        # one source of truth.
+        args.hard_quota = (100 + 250) * 25 // 100
+    else:
+        try:
+            args.hard_quota = int(args.hard_quota)
+        except (TypeError, ValueError):
+            ap.error("--hard-quota must be a non-negative integer")
+        if args.hard_quota < 0:
+            ap.error("--hard-quota must be a non-negative integer")
     if min(args.max_turns, args.conf_patience, args.evidence_patience) < 1:
         ap.error("turn and patience budgets must be positive")
     if not 0 <= args.confidence_threshold <= 1:
@@ -574,6 +699,11 @@ def main_parsed(argv: list[str], env: dict) -> int:
             args.n = 1400
         elif args.pilot or args.calibrate:
             args.n = 20
+    # Default --pairs resolves through the active audit version (see data_dir)
+    # before ANY mode reads it: --compare (offline) and pilot/calibrate all
+    # share the default, and each verifies it against the active fingerprint.
+    if args.pairs is None:
+        args.pairs = str(data_dir() / f"{args.split}_pairs.jsonl")
     if args.allow_untracked:
         os.environ["ALLOW_UNTRACKED"] = "1"
     # Checked before the client is built so the intended message wins even in
@@ -618,17 +748,25 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # audit_and_freeze reads the ledger after the gates have run (LLMJudge
         # exposes the wrapped client's total_cost_usd for that read).
         result = audit_and_freeze(cands, judge, dev_n=100,
-                                  heldout_n=250, seed=args.seed)
+                                  heldout_n=250, seed=args.seed,
+                                  hard_quota=args.hard_quota)
         # Provenance: a shared-model gate must be visible in the frozen set.
         result.fingerprint["judge_shared"] = judge_shared
         result.fingerprint["audit_version"] = "2"
         result.fingerprint["judge"] = {"model": judge_cfg.model, "base_url": judge_cfg.base_url,
             "temperature": judge_cfg.temperature, "max_tokens": judge_cfg.max_tokens,
             "api_seed": judge_cfg.api_seed}
-        write_sets(result, "src/data")
+        # Versioned write: fresh directory, then repoint CURRENT_AUDIT. The
+        # pointer update is the last step so a crash mid-audit leaves the
+        # previous version active and intact.
+        out_root = Path("src/data")
+        audit_path, version = _new_audit_dir("src/data")
+        result.fingerprint["audit_version_id"] = version
+        write_sets(result, str(audit_path))
         # Persist rejected pairs so gate failures are reported, not silently dropped.
-        Path("src/data/rejected_pairs.json").write_text(
+        (audit_path / "rejected_pairs.json").write_text(
             json.dumps(result.rejected, indent=2), encoding="utf-8")
+        (out_root / "CURRENT_AUDIT").write_text(version, encoding="utf-8")
         print(json.dumps(result.fingerprint))
         return 0
 
@@ -640,7 +778,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
     if args.calibrate:
         return _calibrate(args, cfg, client)
 
-    if not Path("src/data/pairs_fingerprint.json").exists():
+    if not Path(_fingerprint_path()).exists():
         raise SystemExit("pairs_fingerprint.json missing — run --audit first (spec: no episodes before audit)")
     pairs = load_pairs(args.pairs)
     # Verify before slicing: --n is a view of the frozen set, not a new set.

@@ -28,6 +28,49 @@ def test_entity_matched_preferred():
     assert cands and cands[0].source == "entity_matched"
     assert cands[0].paragraph.title == "Oslo"
 
+
+def test_source_tier_prefers_entity_matched_on_equal_rank():
+    # Given equal gate-3 rank keys (both leak-free, same bridge-query rank),
+    # the construction tier must put the entity-matched candidate first. The
+    # two paragraphs are identical except title so rank and length tie.
+    from src.pairs.distractor import DistractorCandidate, _gate3_sort_key
+    ex = _ex_with_bridge_query()
+    text = "Norway and the british empire negotiated the union treaty."
+    entity_cand = DistractorCandidate(Paragraph(0, "Z entity", text, False),
+                                      "entity_matched", "e")
+    external_cand = DistractorCandidate(Paragraph(0, "A external", text, False),
+                                        "external_fallback", "x")
+    entity_key = _gate3_sort_key(None, ex, entity_cand)
+    external_key = _gate3_sort_key(None, ex, external_cand)
+    assert entity_key[:2] == external_key[:2]  # same gate-3 viability keys
+    assert entity_key < external_key
+
+
+def test_source_tier_never_promotes_leaking_or_unretrievable():
+    # Pre-doomed (gold leak / not in pool) candidates stay behind viable ones
+    # regardless of source: the tier is below the leak/rank keys.
+    from src.pairs.distractor import DistractorCandidate, _gate3_sort_key
+    ex = _ex_with_bridge_query()
+    leaky_entity = DistractorCandidate(
+        Paragraph(0, "Leak", "Norway left the british empire in 1905.", False),
+        "entity_matched", "e")
+    clean_external = DistractorCandidate(
+        Paragraph(0, "Clean", "The empire spanned many colonies.", False),
+        "external_fallback", "x")
+    leaking_key = _gate3_sort_key(None, ex, leaky_entity)
+    clean_key = _gate3_sort_key(None, ex, clean_external)
+    # Leak-free candidates sort first even when the leaking one is entity-matched.
+    assert clean_key[0] < leaking_key[0]
+    assert clean_key < leaking_key
+    # And a viable entity-matched still sorts ahead of a viable external.
+    viable_entity = DistractorCandidate(
+        Paragraph(0, "Union", "Norway and the british empire negotiated the union treaty.", False),
+        "entity_matched", "e")
+    viable_external = DistractorCandidate(
+        Paragraph(0, "Union2", "Norway and the british empire negotiated the union treaty.", False),
+        "external_fallback", "x")
+    assert _gate3_sort_key(None, ex, viable_entity) < _gate3_sort_key(None, ex, viable_external)
+
 def test_no_external_source_returns_no_candidate():
     assert generate_candidates(base_ex(), EntityIndex()) == []
 
@@ -159,3 +202,71 @@ def test_external_fallback_is_distinct_from_target_and_other_candidates():
     candidates = generate_candidates(ex, ix)
     assert len(candidates) == 1 and candidates[0].source == "external_fallback"
     assert candidates[0].paragraph.title == "External"
+
+
+def _ex_with_bridge_query():
+    """2-hop example whose bridge step grounds to a query with real tokens:
+    'when did Norway leave the british empire'. Fillers share query terms so
+    BM25 ranks actually discriminate; without distractor text matching the
+    query, a candidate cannot outrank them."""
+    ex = base_ex()
+    ex.answer = "1905"
+    ex.decomposition = [
+        DecompositionStep(id=1, question="What country is Nissedal in?",
+                          answer="Norway", paragraph_support_idx=0),
+        DecompositionStep(id=73321, question="when did #1 leave the british empire?",
+                          answer="1905", paragraph_support_idx=1),
+    ]
+    filler_texts = [
+        "The british empire spanned many colonies in the nineteenth century.",
+        "Norway traded fish with the british empire for decades.",
+        "Ships left the harbour carrying timber and fish to distant ports.",
+        "The empire established trade routes across several continents.",
+        "Historians debate when various territories formally seceded.",
+        "Norway is a Nordic country located in northern Europe.",
+        "The british empire dissolved gradually over the twentieth century.",
+    ]
+    for i, txt in enumerate(filler_texts):
+        ex.paragraphs.append(Paragraph(idx=3 + i, title=f"Filler {i}", text=txt,
+                                       is_supporting=False))
+    return ex
+
+
+def _example_with_paragraph(eid, para):
+    return MusiqueExample(
+        id=eid, question="q", answer="a", answer_aliases=[],
+        decomposition=[DecompositionStep(id=1, question="q", answer="a",
+                                         paragraph_support_idx=0)],
+        paragraphs=[para])
+
+
+def test_retrievability_beats_length_similarity():
+    # Gate-3 measures bridge-query BM25 retrievability, so candidate order must
+    # optimize for that — not the old length-similarity proxy. The
+    # query-matching paragraph ("Union history", ~63 chars, far from the
+    # bridge's ~62-char × 2 length) outranks the length-matched one ("Fjords")
+    # under the 2026-11-17 fix; under the old length sort it was the reverse.
+    ex = _ex_with_bridge_query()
+    ix = EntityIndex()
+    ix.add_example(_example_with_paragraph(
+        "e2", Paragraph(0, "Fjords", "Norway has many fjords and tall mountains.", False)))
+    ix.add_example(_example_with_paragraph(
+        "e3", Paragraph(0, "Union history",
+                        "Norway and the british empire negotiated the union treaty.", False)))
+    cands = generate_candidates(ex, ix)
+    assert cands[0].paragraph.title == "Union history"
+    assert any(c.paragraph.title == "Fjords" for c in cands)
+
+
+def test_gold_leaking_candidate_ranks_last():
+    # The distractor itself leaking the gold answer fails gate-3; such
+    # candidates must be tried last so judge-spend retries aren't wasted.
+    ex = _ex_with_bridge_query()
+    ix = EntityIndex()
+    ix.add_example(_example_with_paragraph(
+        "e2", Paragraph(0, "Independence", "Norway left the british empire in 1905.", False)))
+    ix.add_example(_example_with_paragraph(
+        "e3", Paragraph(0, "Union history",
+                        "Norway and the british empire negotiated the union treaty.", False)))
+    cands = generate_candidates(ex, ix)
+    assert cands[-1].paragraph.title == "Independence"

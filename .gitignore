@@ -11,6 +11,11 @@ runs/
 logs/
 *.log
 
+# Generated pair data (frozen pair sets, audit verdicts — produced by
+# --audit, regenerated per run; keep only the .gitkeep placeholder)
+src/data/*
+!src/data/.gitkeep
+
 # OS / editor
 .DS_Store
 Thumbs.db
