@@ -73,6 +73,15 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                 current.construction["retrieval"] = retrieval_diagnostics(current)
                 frozen.append(current)
                 break
+            # Gate 1 tests the available twin, which a distractor swap never
+            # touches: a gate-1 failure is guaranteed rejection for every
+            # candidate, so stop here instead of spending fresh gate-2/gate-4
+            # judge calls on distractors that cannot rescue the pair.
+            gate1 = next((v for v in verdicts
+                          if v.gate == "gate1_available_answerable"), None)
+            if gate1 is not None and not gate1.passed:
+                rejected.append((current.pair_id, gate1.gate))
+                break
             if not ex_cands:
                 rejected.append((current.pair_id, failed[0].gate))
                 break

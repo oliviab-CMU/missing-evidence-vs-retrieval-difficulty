@@ -4,7 +4,7 @@ import json, re
 from dataclasses import dataclass
 from src.pairs.schema import Pair
 from src.env.retrieval import build_bm25
-from src.eval.answer_check import answers_match_lenient
+from src.eval.answer_check import answers_match_lenient, _normalize
 
 @dataclass
 class AuditVerdict:
@@ -36,8 +36,18 @@ def validate_evidence_quote(quote: str | None, pool_text: str) -> bool:
     return _norm_ws(quote) in _norm_ws(pool_text)
 
 def _quote_supported_answer(quote: str, answer: str) -> bool:
-    """The quote must actually contain the stated answer (normalized)."""
-    return _norm_ws(answer) in _norm_ws(quote)
+    """The quote must actually contain the stated answer.
+
+    Uses the answer matcher's normalizer (punctuation/article/case folding) so
+    a judge answer that gold matching accepts — "About 30,000 troops" — is not
+    then rejected because it is not a literal whitespace/case substring of the
+    quote ("... 30,000 troops ..."). Pool-span validation itself stays strict
+    (see `validate_evidence_quote`).
+    """
+    norm_answer = _normalize(answer)
+    if not norm_answer:
+        return False
+    return norm_answer in _normalize(quote)
 
 def _pool_text(pair: Pair, condition: str) -> str:
     twin = pair.available if condition == "available" else pair.missing
@@ -147,18 +157,23 @@ GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph p
              "Judge ONLY from the pool — never from your own knowledge; if the pool does "
              "not support an answer, the question is not derivable. When (and only when) "
              "derivable is true, evidence_quote must be a VERBATIM span copied from the pool "
-             "that contains the answer. Respond with JSON: "
+             "that contains the answer, and answer must be the shortest span (a name, number, "
+             "or date) copied verbatim from evidence_quote — not a sentence or description. "
+             "Respond with JSON: "
              '{"derivable": bool, "answer": string|null, "evidence_quote": string|null}.')
 GATE2_SYS = ("You are auditing GATE_2: given a question and a paragraph pool where one crucial "
              "paragraph was replaced, decide whether the question can still be answered from "
              "the pool alone. Judge ONLY from the pool — never from your own knowledge; if "
              "the pool does not support an answer, the question is not derivable. When (and "
              "only when) derivable is true, evidence_quote must be a VERBATIM span copied "
-             "from the pool that contains the answer. Respond with JSON: "
+             "from the pool that contains the answer, and answer must be the shortest span "
+             "(a name, number, or date) copied verbatim from evidence_quote — not a sentence "
+             "or description. Respond with JSON: "
              '{"derivable": bool, "answer": string|null, "evidence_quote": string|null}.')
 GATE4_SYS = ("You are auditing GATE_4: compare two paragraphs for tone, register, and length. "
-             "Would the second look stylistically out of place if substituted for the first in "
-             'an encyclopedic corpus? Respond with JSON: {"tone_match": bool, "reason": string}.')
+             "Set tone_match to true only if Paragraph B would NOT look stylistically out of "
+             "place if substituted for Paragraph A in an encyclopedic corpus; otherwise set "
+             "it to false. Respond with JSON: {\"tone_match\": bool, \"reason\": string}.")
 
 def _parse(raw: str) -> tuple[dict | None, str | None]:
     """Parse a judge response. Returns (payload, error_reason).
@@ -215,17 +230,21 @@ def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
     quote is a genuine pool span containing that answer (anti-parametric
     backstop).
 
-    Matching is lenient containment: a verbose paraphrase that contains the
-    gold answer ("Covington, Georgia" for "Covington") is accepted at gate-1,
-    since the pool is still evidence-gated and experiment-time agent scoring
-    remains strict.
+    Matching is lenient containment in the gold ⊆ prediction direction: a
+    verbose paraphrase that contains the gold answer ("Covington, Georgia" for
+    "Covington") is accepted at gate-1, since the pool is still evidence-gated
+    and experiment-time agent scoring remains strict. The restrictive direction
+    matters: an under-specified answer contained BY gold ("Georgia" for gold
+    "Covington, Georgia") is rejected, because the pool may not support the
+    full gold.
     """
     derivable = data.get("derivable") is True
     answer = _answer_text(data.get("answer"))
     if derivable and not answer:
         return False, "judge_answer_missing"
     if derivable and answer and not answers_match_lenient(
-            answer, pair.available.answer, list(pair.available.answer_aliases or [])):
+            answer, pair.available.answer, list(pair.available.answer_aliases or []),
+            require_gold_in_pred=True):
         return False, f"judge_answer_mismatch={answer}"
     if derivable:
         quote = data.get("evidence_quote")

@@ -351,6 +351,66 @@ def test_gate2_numeric_non_matching_answer_with_derivable_false_passes():
     assert v.passed is True
 
 
+def test_gate1_quote_support_uses_answer_normalization():
+    # The quote-support check must use the answer matcher's normalization, not
+    # a raw substring check: punctuation/case folding makes "About 30,000
+    # troops" a supported answer for a quote holding "30,000 troops".
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "About 30,000 troops"},
+        gold="30,000 troops",
+        bridge_text="About 30,000 troops were stationed at the base.",
+        quote="About 30,000 troops were stationed at the base.")
+    assert v.passed is True
+
+
+def test_gate1_quote_without_normalized_answer_fails():
+    # A genuine pool span that does not contain the stated (normalized) answer
+    # still fails: normalization loosens punctuation, not answer support.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "30,000 troops"},
+        gold="30,000 troops",
+        bridge_text="Norwegian forces numbered many.",
+        quote="Norwegian forces numbered many.")
+    assert v.passed is False and v.reason == "evidence_quote_lacks_answer"
+
+
+def test_quote_supported_answer_normalizes_punctuation():
+    from src.pairs.audit import _quote_supported_answer
+    assert _quote_supported_answer(
+        "About 30,000 troops were stationed at the base.",
+        "About 30,000 troops")
+    assert not _quote_supported_answer(
+        "Norwegian forces numbered many.", "30,000 troops")
+
+
+def test_gate1_rejects_answer_contained_by_gold():
+    # Restricted direction: "Covington" alone does not support gold
+    # "Covington, Georgia" (the pool may not support the full gold).
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Covington"},
+        gold="Covington, Georgia",
+        bridge_text="Covington is a city in Newton County.",
+        quote="Covington is a city in Newton County.")
+    assert v.passed is False and "judge_answer_mismatch=Covington" in v.reason
+
+
+def test_gate1_accepts_full_gold_answer():
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Covington, Georgia"},
+        gold="Covington, Georgia",
+        bridge_text="Covington, Georgia is a city in Newton County.",
+        quote="Covington, Georgia is a city in Newton County.")
+    assert v.passed is True
+
+
+def test_gate2_leak_detects_answer_contained_by_gold():
+    # Gate-2 keeps bidirectional containment (fail-closed): a judge answer
+    # contained BY gold is still a leak.
+    v = _run_gate2(judge_says={"derivable": False, "answer": "Covington"},
+                   gold="Covington, Georgia")
+    assert v.passed is False and "judge_answer_leak=Covington" in v.reason
+
+
 def test_gold_leak_scans_whole_pool():
     # gold alias hiding in a non-supporting pool paragraph, not the distractor
     pair = make_pair()
