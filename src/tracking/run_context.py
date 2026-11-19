@@ -53,6 +53,27 @@ def artifact_stem(split: str, policy: str, model: str, tags: list[str]) -> str:
     return "_".join([policy, split, sanitize_model(model)] + list(tags))
 
 
+# Files whose content determines episode behavior. Comparisons require equal
+# digests of these, not equal git commits: a docs or analysis commit between two
+# policy runs must not block their comparison, but a prompt or harness edit must.
+EPISODE_CODE = ("src/agents/harness.py", "src/agents/prompts.py", "src/agents/llm.py",
+                "src/env/tools.py", "src/env/pool.py", "src/env/retrieval.py",
+                "src/env/evidence_record.py")
+
+
+def code_digest(root: Path | None = None) -> str:
+    """sha256 over the episode-behavior source files (path + content)."""
+    import hashlib
+    root = root or Path(__file__).resolve().parents[2]
+    h = hashlib.sha256()
+    for rel in EPISODE_CODE:
+        h.update(rel.encode())
+        h.update(b"\0")
+        h.update((root / rel).read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
 def _git_commit() -> str:
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"],

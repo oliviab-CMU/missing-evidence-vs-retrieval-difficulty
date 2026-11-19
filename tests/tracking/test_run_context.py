@@ -174,3 +174,15 @@ def test_identical_configuration_launches_have_distinct_run_ids(monkeypatch, tmp
     a, b = build_run_context(**kwargs), build_run_context(**kwargs)
     assert a.run_id != b.run_id
     assert a.artifact_stem == b.artifact_stem
+
+
+def test_code_digest_tracks_episode_code_only(tmp_path):
+    from src.tracking.run_context import EPISODE_CODE, code_digest
+    for rel in EPISODE_CODE:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x = 1\n")
+    before = code_digest(tmp_path)
+    (tmp_path / "README.md").write_text("docs change")
+    assert code_digest(tmp_path) == before
+    (tmp_path / "src/agents/prompts.py").write_text("x = 2\n")
+    assert code_digest(tmp_path) != before

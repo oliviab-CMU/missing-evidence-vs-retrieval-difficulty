@@ -121,3 +121,13 @@ def test_confidence_range_enforced(value):
     reg = ToolRegistry(Pool(twin()), confidence_mode=True)
     with pytest.raises(ToolArgError, match="between 0 and 1"):
         reg.call("report_confidence", {"confidence": value})
+
+
+def test_search_k_is_capped():
+    from src.env.tools import MAX_SEARCH_K
+    from src.pairs.schema import Paragraph, Twin
+    paras = [Paragraph(i, f"T{i}", f"text {i}", False) for i in range(20)]
+    reg = ToolRegistry(Pool(Twin("available", "q", "a", [], paras, None, None, [])), record=None)
+    assert len(reg.call("search", {"query": "text", "k": 20})) == MAX_SEARCH_K == 5
+    schema = next(d for d in reg.definitions() if d["function"]["name"] == "search")
+    assert schema["function"]["parameters"]["properties"]["k"]["maximum"] == MAX_SEARCH_K

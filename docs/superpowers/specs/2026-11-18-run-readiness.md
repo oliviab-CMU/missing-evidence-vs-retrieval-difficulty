@@ -1,0 +1,112 @@
+# Run readiness amendment — 2026-11-18
+
+Amends the [November 13 spec](2026-11-13-ablation-readiness.md); where they differ,
+this document wins. Branch: `fix/run-readiness-2026-11-18`. No frozen data existed
+when these changes were made, so the changes to construction cost nothing to adopt. **Audit
+version is now `3`.** Any set frozen under v2 must be re-audited, not relabeled.
+
+How the evidence was gathered: the repo's own construction code was run offline on
+MuSiQue train (2-hop pool: 14,376 questions), seed 0. There were no model calls.
+
+## What changed and why
+
+### 1. The audit pays only for verdicts that matter
+**Problem.** `audit_pair` called the judge for gates 1, 2 and 4 *before* the free
+gate 3 (leak scan + distractor BM25 rank), and the audit never stopped early.
+About 80% of attempts fail gate 3, so ~8,300 of ~9,500 judge calls at `--n 1400`
+bought verdicts that could not change the outcome. Worse, 1,400 candidates
+cannot yield 350 pairs. At most 272 passed the free gates (348 after fix 2),
+so the run would have ended undersized after spending the whole budget.
+
+**Change.**
+- Gates are evaluated cheapest-first (offline gate 3, then judge gates 1, 2, 4).
+  Evaluation stops at the first failure. Verdict lists keep canonical gate order,
+  and gates that never ran are absent from the audit log.
+- A gate-1 failure rejects the pair immediately. Gate 1 depends only on the
+  available twin, so trying another distractor cannot fix it.
+- Auditing stops once dev 100 + held-out 250 are frozen. The fingerprint records
+  `candidates_built`, `stopped_early`, and `yield.candidates` (= candidates
+  actually audited).
+- Default `--audit --n` is now **4000**. Simulated with an always-pass judge, the
+  audit stops after 1,544 candidates and 1,050 judge calls. A real judge rejects
+  some pairs, so expect ~2,000–2,500 calls.
+- **Judge cache** (`src/data/judge_cache.jsonl`, `--judge-cache`). It is an append-only
+  cache of raw judge replies, keyed by judge model + exact prompts. Construction is
+  seeded, so re-running after a crash or outage replays finished calls for free.
+  Hits and misses are recorded in the fingerprint. `audit_cost_usd` is the spend
+  of the latest invocation only.
+- `--workers N` audits N candidates in parallel. The frozen set is identical
+  to a sequential run (tested).
+
+### 2. One tokenizer for documents and queries
+**Problem.** BM25 used `.lower().split()`, so punctuation stayed on tokens. Every
+MuSiQue question ends in "?", and `"born?"` never matched `"born"`. The true
+paragraph's score halved in a minimal example. This affected agent search, the
+gate-3 rank, and the difficulty strata. The query-side tokenization was also
+copied in three places, despite the AGENTS.md rule of one shared tokenizer.
+
+**Change.** `src/env/retrieval.py` now owns `tokenize()` (`\w+`, lowercased) and
+`rank_positions()`. The environment's search, the audit's gate 3, and the difficulty
+diagnostics all call them. Ties keep pool order.
+
+### 3. Harness: no lost answers, no whole-pool search
+- **Plain-text turns.** A turn with no tool call now gets one fixed user message
+  (`TEXT_TURN_REMINDER`, identical for all policies): call answer or abstain.
+  Before this, a model that wrote "The answer is X" in prose was never graded
+  and ran to the cap as `exhausted`. Traces mark these turns with `reminded: true`.
+- **Search `k` capped at 5** (`MAX_SEARCH_K`, also stated in the tool schema).
+  With `k=20` the agent could pull the entire 20-passage pool in one call and
+  skip retrieval altogether.
+
+### 4. Parallel episodes
+`--workers N` runs episodes concurrently for main runs, `--pilot` and `--calibrate`.
+Episodes are independent, so this changes wall-clock time only. Rows are written
+in the same pair/condition order as a sequential run (tested). The 5-consecutive-error
+abort still applies in output order and cancels episodes that have not started.
+`LLMClient` is now thread-safe: totals are updated under a lock, and per-call
+`last_*` stats are thread-local. The harness was already reading those stats
+right after its own call. Default is `--workers 1`. Use 4–8, and lower it if
+the provider returns 429s.
+
+### 5. Analysis and provenance
+- `available.correct_with_support_read_rate` is a new **descriptive** metric. It counts
+  correct answers given after reading every support paragraph in the pool. A
+  matching answer alone is not evidence of grounding.
+- **Comparisons check `code_sha256`, not `git_commit`.** This is a hash of the files
+  that determine episode behavior (harness, prompts, LLM client, tools, pool,
+  retrieval, evidence record). A docs or analysis commit between two policy runs
+  no longer blocks `--compare`; a prompt or harness edit still does. Older runs
+  without the field fall back to `git_commit`.
+- **`--calibrate` now uses the whole dev split by default** (100 pairs). Picking
+  among four grid values on 20 pairs measures noise.
+- **Mode flags are mutually exclusive.** `--audit`, `--pilot`, `--calibrate`,
+  `--full-context` and `--compare` can no longer be combined, which used to
+  silently run whichever came first.
+
+### 6. New tools
+- `python -m src.smoke_test` makes a few cents of live calls before the audit. See the
+  [runbook](../../runbook-2026-11-18.md).
+- `python -m src.eval.render_trace` prints readable trajectories for manual
+  review. With `--pairs`, it adds evaluator-only annotations.
+
+## Open decision (team): the title list in the task prompt
+`render_task` shows all 20 paragraph titles before any search. In **33%** of
+candidates, the removed bridge paragraph's title names the hop-1 answer, and no
+title in the missing pool does. An agent can therefore infer "missing" from the
+title list alone, without retrieving anything. This weakens claims about
+*difficult retrieval* (the hard stratum is defined by BM25 rank, but the agent
+can bypass search by reading titles).
+
+Options. This is a methodology change, so decide before the audit and record it here:
+1. **Remove the title list.** The agent must search, and search results still show
+   titles. This fits the research question best. One-line change in `prompts.py`
+   plus a test.
+2. **Keep the list and stratify.** Report results separately for pairs with and
+   without the title cue, and state it as a limitation.
+
+This amendment does not choose; the current code still shows titles (option 2).
+
+## Unchanged
+Policies, stopping rules, grid values, the selection objective, the 100/250 split
+targets, judge/agent separation, the tracking guard, and the paired statistics are
+all unchanged.

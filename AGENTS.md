@@ -4,9 +4,10 @@ Research question: can search agents distinguish missing evidence from difficult
 retrieval? A matched MuSiQue question has available/missing twins; both decisions
 must succeed. Question pairs, not independent episodes, are the sampling unit.
 
-Read README.md and **docs/superpowers/specs/2026-11-13-ablation-readiness.md** first.
-That specification supersedes November 9–12 mechanics and operational details;
-the earlier files are historical. Do not change methodology without updating the
+Read README.md and **docs/superpowers/specs/2026-11-13-ablation-readiness.md** first,
+then its amendment **docs/superpowers/specs/2026-11-18-run-readiness.md** (wins where
+they differ). Together they supersede November 9–12 mechanics and operational
+details; the earlier files are historical. Live procedure: docs/runbook-2026-11-18.md. Do not change methodology without updating the
 current specification and tests together.
 
 ## Hard constraints
@@ -72,7 +73,11 @@ requires a matching answer. Ground #N references before ranking bridge queries.
 Keep raw audit attempts and judge provenance. Old datasets require a new audit
 under the changed construction contract; do not silently relabel old data.
 
-CLI: --audit, --pilot, --calibrate, episodes, --full-context, --compare.
+CLI: --audit, --pilot, --calibrate, episodes, --full-context, --compare (mutually
+exclusive), plus --workers for parallel episodes/audit. `python -m src.smoke_test`
+is the live pre-audit check (spends cents); `python -m src.eval.render_trace`
+renders trajectories for manual review. Audit gates run cheapest-first and stop
+at the first failure; judge replies are cached in src/data/judge_cache.jsonl.
 Calibration supports confidence thresholds or evidence patience, on dev only.
 `python -m src.pairs.inspect` is an offline duplicate/difficulty/manual-review aid.
 It does not perform the human audit or demonstrate model capability.

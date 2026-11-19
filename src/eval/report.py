@@ -23,6 +23,8 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
             "mean_turns_to_abstain": _mean_turns_to_abstain(sub),
             "categories": dict(cats),
         }
+    by_cond["available"]["correct_with_support_read_rate"] = _correct_with_support_read(
+        [o for o in outcomes if o.condition == "available"])
     for o in outcomes:
         per_pair[o.pair_id][o.condition] = o.success
     # Iterate sorted ids: set order varies with PYTHONHASHSEED, so an unsorted
@@ -38,6 +40,14 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
         "both_decisions_rate": len(both) / len(pair_ids) if pair_ids else 0.0,
         "within_condition_paired_ci": {"mean_diff": mean, "lo": lo, "hi": hi},
     }
+
+def _correct_with_support_read(outcomes: list[Outcome]) -> float | None:
+    """Share of available episodes answered correctly AFTER reading every
+    support paragraph. Descriptive; None when no episode carries telemetry."""
+    if not outcomes or all(getattr(o, "support_read", None) is None for o in outcomes):
+        return None
+    return sum(bool(o.success and o.support_read) for o in outcomes) / len(outcomes)
+
 
 def _turns(o: Outcome) -> int:
     return getattr(o, "turns", 0) or 0
