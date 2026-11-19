@@ -242,3 +242,67 @@ def test_audit_preserves_raw_verdicts_and_retrieval_metadata(tmp_path):
     assert entries[0]["verdicts"][0]["judge_raw"]
     assert entries[0]["passed"]
     assert "retrieval" in result.dev[0].construction
+
+
+def test_audit_stops_once_target_is_filled():
+    # Candidates past the target could never be used; auditing them is waste.
+    class CountingJudge(AllPassJudge):
+        calls = 0
+        def complete(self, system, user):
+            CountingJudge.calls += 1
+            return super().complete(system, user)
+    judge = CountingJudge()
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(10)]
+    result = audit_and_freeze(pairs, judge, dev_n=2, heldout_n=1)
+    assert [p.pair_id for p in result.dev + result.heldout] == ["p000", "p001", "p002"]
+    assert judge.calls == 3 * 3  # three pairs x gates 1, 2, 4
+    assert result.fingerprint["yield"]["candidates"] == 3
+    assert result.fingerprint["candidates_built"] == 10
+    assert result.fingerprint["stopped_early"] is True
+
+
+def test_gate1_failure_does_not_retry_other_distractors():
+    class Gate1FailJudge(AllPassJudge):
+        def __init__(self):
+            self.calls = 0
+        def complete(self, system, user):
+            self.calls += 1
+            return json.dumps({"derivable": False, "answer": None})
+    cands = [DistractorCandidate(Paragraph(idx=0, title="Norway", text=t, is_supporting=False),
+                                 "entity_matched", t)
+             for t in ("Norway has long winters.", "Norway has cold winters.", "Norway has dark winters.")]
+    judge = Gate1FailJudge()
+    result = audit_and_freeze([(toy_pair("p000"), cands)], judge, dev_n=1, heldout_n=0)
+    assert result.rejected == [("p000", "gate1_available_answerable")]
+    assert judge.calls == 1
+    assert len(result.audit_log) == 1
+
+
+def test_parallel_audit_freezes_the_same_set_as_sequential():
+    import threading
+    class ThreadSafeFlakyJudge(JudgeClient):
+        """Gate 2 leaks for every third pair; deterministic per prompt."""
+        def __init__(self):
+            self.lock = threading.Lock()
+        def complete(self, system, user):
+            if "GATE_2" in system and "p003" in user:
+                return json.dumps({"derivable": True, "answer": "leak"})
+            return AllPassJudge().complete(system, user)
+    def build():
+        out = []
+        for i in range(9):
+            pair = toy_pair(f"p{i:03d}")
+            pair.missing.question = pair.available.question = f"{pair.available.question} p{i:03d}"
+            out.append((pair, []))
+        return out
+    seq = audit_and_freeze(build(), ThreadSafeFlakyJudge(), dev_n=3, heldout_n=3)
+    par = audit_and_freeze(build(), ThreadSafeFlakyJudge(), dev_n=3, heldout_n=3, workers=4)
+    assert [p.pair_id for p in seq.dev + seq.heldout] == [p.pair_id for p in par.dev + par.heldout]
+    assert seq.fingerprint["sha256"] == par.fingerprint["sha256"]
+    assert ("p003", "gate2_missing_unanswerable") in par.rejected
+
+
+def test_workers_must_be_positive():
+    import pytest
+    with pytest.raises(ValueError):
+        audit_and_freeze([], AllPassJudge(), workers=0)

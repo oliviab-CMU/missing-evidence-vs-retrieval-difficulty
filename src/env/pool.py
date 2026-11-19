@@ -1,7 +1,7 @@
 """Paragraph pool for one episode."""
 from __future__ import annotations
 from src.pairs.schema import Twin, Paragraph
-from src.env.retrieval import build_bm25
+from src.env.retrieval import rank_positions
 
 
 class Pool:
@@ -13,7 +13,5 @@ class Pool:
 
     def search_results(self, query: str, k: int = 5) -> list[tuple[int, str, str]]:
         paras = list(self.paragraphs.values())
-        bm25 = build_bm25(paras)
-        scores = bm25.get_scores(query.lower().split())
-        order = sorted(range(len(paras)), key=lambda i: -scores[i])[:k]
+        order = rank_positions(paras, query)[:k]
         return [(paras[i].idx, paras[i].title, paras[i].text[:200]) for i in order]

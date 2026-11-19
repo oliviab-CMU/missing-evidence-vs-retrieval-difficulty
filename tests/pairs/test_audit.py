@@ -274,3 +274,51 @@ def test_retrieval_diagnostics_ground_queries_and_include_all_supports():
     assert len(diagnostics["supports"]) == 2
     assert "#1" not in diagnostics["supports"][1]["query"]
     assert diagnostics["supports"][1]["grounded_subquestion_rank"] is not None
+
+
+class _CountingJudge(FakeJudge):
+    def __init__(self, gate1=True, gate2=True):
+        self.calls = []
+        self.gate1, self.gate2 = gate1, gate2
+
+    def complete(self, system, user):
+        gate = system.split(":")[0].split()[-1]
+        self.calls.append(gate)
+        if "GATE_1" in system and not self.gate1:
+            return json.dumps({"derivable": False, "answer": None})
+        if "GATE_2" in system and not self.gate2:
+            return json.dumps({"derivable": True, "answer": "north"})
+        return super().complete(system, user)
+
+
+def test_offline_gate3_failure_spends_no_judge_calls():
+    # ~80% of real candidates fail the free gate 3; the judge must not be paid
+    # for attempts whose outcome is already decided.
+    judge = _CountingJudge()
+    pair = make_pair(distractor_text="Nothing about the NORTHERN regions.")
+    verdicts = audit_pair(pair, judge)
+    assert judge.calls == []
+    assert [v.gate for v in verdicts] == ["gate3_distractor_retrievable"]
+    assert verdicts[0].passed is False
+
+
+def test_gates_stop_at_first_judge_failure():
+    judge = _CountingJudge(gate1=False)
+    verdicts = audit_pair(make_pair(), judge)
+    assert judge.calls == ["GATE_1"]
+    assert [v.gate for v in verdicts] == ["gate1_available_answerable",
+                                          "gate3_distractor_retrievable"]
+    judge = _CountingJudge(gate2=False)
+    audit_pair(make_pair(), judge)
+    assert judge.calls == ["GATE_1", "GATE_2"]  # gate 4 never bought
+
+
+def test_audit_bm25_rank_ignores_question_punctuation():
+    # The bridge sub-question ends in "?". Under whitespace tokenization its
+    # last term ("whom?") could never match "whom", changing the gate-3 rank.
+    def rank(step_question):
+        pair = make_pair(distractor_text="Nobody knows for whom it was named")
+        for twin in (pair.available, pair.missing):
+            twin.decomposition[1].question = step_question
+        return bm25_rank(pair)
+    assert rank("The #1 was named for whom?") == rank("The #1 was named for whom") == 0

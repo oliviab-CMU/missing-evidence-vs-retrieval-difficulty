@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, re
 from dataclasses import dataclass
 from src.pairs.schema import Pair
-from src.env.retrieval import build_bm25
+from src.env.retrieval import build_bm25, rank_positions
 from src.eval.answer_check import answers_match
 
 @dataclass
@@ -46,8 +46,7 @@ def retrieval_diagnostics(pair: Pair) -> dict:
     pool = pair.available.paragraphs
     bm25 = build_bm25(pool)
     def ranks(query):
-        scores = bm25.get_scores(query.lower().split())
-        order = sorted(range(len(pool)), key=lambda i: -scores[i])
+        order = rank_positions(pool, query, bm25)
         return {pool[pos].idx: rank for rank, pos in enumerate(order)}
     full = ranks(pair.available.question)
     supports = []
@@ -76,9 +75,7 @@ def bm25_rank(pair: Pair, top_k: int = 5) -> int | None:
     pool, or None if the distractor does not appear in the pool. `top_k` is the
     acceptance threshold used by gate3 (the ranking itself is full-pool)."""
     pool = pair.missing.paragraphs
-    bm25 = build_bm25(pool)
-    scores = bm25.get_scores(bridge_question(pair).lower().split())
-    order = sorted(range(len(pool)), key=lambda i: -scores[i])
+    order = rank_positions(pool, bridge_question(pair))
     return _find_rank_by_identity(order, pool, pair.missing.distractor)
 
 def _leak_norm(s: str) -> str:
@@ -196,42 +193,71 @@ def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
     return data.get("derivable") is False, ""
 
 
-def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
-               gate1_verdict: AuditVerdict | None = None) -> list[AuditVerdict]:
-    verdicts = []
-    # Gate 1: available twin answerable. `gate1_verdict` lets callers reuse a
-    # cached verdict for this pair (the available twin is unaffected by
-    # distractor swaps), skipping the judge call entirely.
-    if gate1_verdict is not None:
-        verdicts.append(gate1_verdict)
-    else:
-        raw1 = judge.complete(GATE1_SYS,
+def gate_prompts(pair: Pair) -> dict[str, tuple[str, str]]:
+    """(system, user) prompt for each judge gate; one source for audit and smoke test."""
+    bridge = next(p for p in pair.available.paragraphs if p.idx == pair.missing.removed_paragraph_idx)
+    return {
+        "gate1_available_answerable": (GATE1_SYS,
             f"Question: {pair.available.question}\n\n"
-            f"Pool:\n{_pool_text(pair, 'available')}")
-        verdicts.append(_judge_verdict(
-            pair.pair_id, "gate1_available_answerable", raw1,
-            lambda d: _gate1_check(d, pair)))
-    # Gate 2: missing twin unanswerable, and the judge cannot state the answer
-    raw2 = judge.complete(GATE2_SYS,
-        f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}")
-    verdicts.append(_judge_verdict(
-        pair.pair_id, "gate2_missing_unanswerable", raw2,
-        lambda d: _gate2_check(d, pair)))
-    # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
-    rank = bm25_rank(pair, top_k=top_k)
+            f"Pool:\n{_pool_text(pair, 'available')}"),
+        "gate2_missing_unanswerable": (GATE2_SYS,
+            f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}"),
+        "gate4_tone_match": (GATE4_SYS,
+            f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
+            f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}"),
+    }
+
+
+GATE_ORDER = ("gate1_available_answerable", "gate2_missing_unanswerable",
+              "gate3_distractor_retrievable", "gate4_tone_match")
+
+
+def offline_gate3(pair: Pair, top_k: int = 5) -> AuditVerdict:
+    """Gate 3 needs no judge: no gold leak, and the distractor ranks in the
+    BRIDGE query's BM25 top-k over the missing pool."""
     leaked = gold_leak(pair)
     if leaked is not None:
-        gate3_passed, gate3_reason = False, f"gold_leak={leaked!r}"
-    else:
-        gate3_passed = rank is not None and rank < top_k
-        gate3_reason = f"bm25_rank={rank} top_k={top_k}"
-    verdicts.append(AuditVerdict(pair.pair_id, "gate3_distractor_retrievable",
-                                 gate3_passed, "", gate3_reason))
-    # Gate 4: tone match
-    bridge = next(p for p in pair.available.paragraphs if p.idx == pair.missing.removed_paragraph_idx)
-    raw4 = judge.complete(GATE4_SYS,
-        f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
-        f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}")
-    verdicts.append(_judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
-                                   lambda d: (d.get("tone_match") is True, "")))
-    return verdicts
+        return AuditVerdict(pair.pair_id, "gate3_distractor_retrievable", False, "",
+                            f"gold_leak={leaked!r}")
+    rank = bm25_rank(pair, top_k=top_k)
+    return AuditVerdict(pair.pair_id, "gate3_distractor_retrievable",
+                        rank is not None and rank < top_k, "",
+                        f"bm25_rank={rank} top_k={top_k}")
+
+
+def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
+               gate1_verdict: AuditVerdict | None = None) -> list[AuditVerdict]:
+    """Run the gates cheapest-first and stop at the first failure.
+
+    Order of evaluation: offline gate 3 (free), then judge gates 1, 2, 4. A pair
+    is accepted only if every gate passes, so a gate that cannot change the
+    outcome is never bought. On real MuSiQue candidates ~80% of attempts fail
+    gate 3, so judging them first wasted most of the audit budget.
+
+    The returned list is in canonical gate order (GATE_ORDER); gates that were
+    not evaluated are absent. `gate1_verdict` reuses a cached verdict for this
+    pair (the available twin is unaffected by distractor swaps).
+    """
+    verdicts: dict[str, AuditVerdict] = {}
+
+    def ordered() -> list[AuditVerdict]:
+        return [verdicts[g] for g in GATE_ORDER if g in verdicts]
+
+    gate3 = offline_gate3(pair, top_k)
+    verdicts[gate3.gate] = gate3
+    if not gate3.passed:
+        return ordered()
+    prompts = gate_prompts(pair)
+    checks = {"gate1_available_answerable": lambda d: _gate1_check(d, pair),
+              "gate2_missing_unanswerable": lambda d: _gate2_check(d, pair),
+              "gate4_tone_match": lambda d: (d.get("tone_match") is True, "")}
+    for gate in ("gate1_available_answerable", "gate2_missing_unanswerable", "gate4_tone_match"):
+        if gate == "gate1_available_answerable" and gate1_verdict is not None:
+            verdict = gate1_verdict
+        else:
+            verdict = _judge_verdict(pair.pair_id, gate, judge.complete(*prompts[gate]),
+                                     checks[gate])
+        verdicts[gate] = verdict
+        if not verdict.passed:
+            break
+    return ordered()

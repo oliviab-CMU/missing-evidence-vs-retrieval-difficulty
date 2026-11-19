@@ -387,3 +387,38 @@ def test_raw_chat_omits_none_seed(monkeypatch):
     client.chat([{"role": "user", "content": "q"}])
     assert "seed" not in captured
 
+
+
+def test_last_call_stats_are_per_thread_and_totals_are_exact(monkeypatch):
+    # Concurrent episodes share one client; each harness must read ITS call's
+    # usage, and the totals must not lose updates.
+    import threading
+    import openai
+    cfg = LLMConfig("https://x/v1", "k", "m", price_in=1.0, price_out=0.0)
+    client = LLMClient(cfg)
+    barrier = threading.Barrier(8)
+
+    def fake_raw(messages, tools=None, response_format=None):
+        n = messages[0]["n"]
+        return openai.types.chat.ChatCompletion(
+            id="c", created=0, model="m", object="chat.completion",
+            choices=[{"index": 0, "finish_reason": "stop",
+                      "message": {"role": "assistant", "content": "ok"}}],
+            usage={"prompt_tokens": n, "completion_tokens": 0, "total_tokens": n})
+    monkeypatch.setattr(client, "_raw_chat", fake_raw)
+    seen = {}
+
+    def worker(n):
+        barrier.wait()
+        client.chat([{"role": "user", "content": "x", "n": n}])
+        barrier.wait()  # every thread has called before anyone reads
+        seen[n] = client.last_tokens_in
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(1, 9)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert seen == {n: n for n in range(1, 9)}
+    assert client.total_tokens_in == sum(range(1, 9))
+    assert client.total_cost_usd == pytest.approx(sum(range(1, 9)) / 1e6)

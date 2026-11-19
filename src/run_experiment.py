@@ -1,6 +1,7 @@
 """CLI entry points: audit/freeze pipeline, episode runs, full-context control."""
 from __future__ import annotations
 import argparse, contextlib, json, os, sys, uuid, copy, math
+from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -8,6 +9,7 @@ from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import build_candidates, audit_and_freeze, pairs_digest, write_sets
 from src.pairs.audit import JudgeClient
+from src.pairs.judge_cache import CachedJudge
 from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
 from src.agents.harness import Harness
@@ -16,7 +18,7 @@ from src.eval.report import aggregate, engagement_summary
 from src.eval.cross_policy import cross_policy_ci, joint_policy_ci
 from src.eval.full_context import run_full_context, summarize_full_context
 from src.tracking.dotenv import load_dotenv
-from src.tracking.run_context import (build_run_context, confirm_untracked,
+from src.tracking.run_context import (build_run_context, code_digest, confirm_untracked,
                                       sanitize_model, write_meta,
                                       UntrackedRunError)
 from src.tracking.wandb_tracker import make_tracker, NullTracker, CATEGORY_RENAMES
@@ -30,7 +32,7 @@ def _run_config(args, cfg, pairs):
             "conf_patience": args.conf_patience, "evidence_patience": args.evidence_patience,
             "max_tool_result_chars": int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000")),
             "pairs_sha256": pairs_digest(pairs), "pair_ids": [p.pair_id for p in pairs],
-            "git_commit": _git_commit(), "n": len(pairs)}
+            "git_commit": _git_commit(), "code_sha256": code_digest(), "n": len(pairs)}
 
 
 def load_pairs(path: str):
@@ -213,6 +215,13 @@ def _verify_frozen_pairs(pairs, split: str,
             f"point --pairs at the frozen file.")
 
 
+# Default --audit candidate budget. Offline, ~19% of 2-hop MuSiQue candidates
+# pass the free gates (leak scan + distractor rank) with up to 3 distractors:
+# 4000 candidates -> ~780 survivors, enough for 350 pairs if the judge gates
+# accept about half. Auditing stops as soon as 350 pairs are frozen.
+AUDIT_CANDIDATES = 4000
+
+
 class EpisodeErrorStreak(RuntimeError):
     """Raised when consecutive episodes fail; the run is systemically broken."""
 
@@ -221,69 +230,90 @@ class EpisodeErrorStreak(RuntimeError):
 _MAX_CONSECUTIVE_ERRORS = 5
 
 
+def _run_one_episode(pair, condition: str, client, policy: str, model: str, seed: int,
+                     harness_kwargs: dict) -> dict:
+    """One isolated episode; a crash becomes an "error" result, never an abort."""
+    twin = pair.available if condition == "available" else pair.missing
+    episode_id = f"{pair.pair_id}_{condition}"
+    harness = Harness(client, policy=policy, model=model, seed=seed, **harness_kwargs)
+    harness.episode_id = episode_id
+    try:
+        result = harness.run_episode(twin)
+    except Exception as e:
+        # One episode's crash must not abort the whole run: record a terminal
+        # "error" outcome (classify_episode maps it to the "error" category).
+        result = {"action": "error", "answer": None,
+                  "reason": str(e) or type(e).__name__,
+                  "turns": 0, "trace": [], "engagement": None,
+                  "confidence_unreported_turns": 0,
+                  "episode_id": episode_id,
+                  "model": model, "seed": seed, "search_steps": 0}
+    result["retrieval"] = observed_support(twin, result)
+    return result
+
+
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  out_path: Path | None, tracker, run_id: str,
                  confidence_threshold: float = 0.3,
                  evidence_patience: int = 2, conf_patience: int = 2,
-                 max_turns: int = 15, run_config: dict | None = None):
+                 max_turns: int = 15, run_config: dict | None = None,
+                 workers: int = 1):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
-    Shared by the main episode path and --pilot (which passes a NullTracker).
-    ``out_path=None`` is an in-memory seam; calibration persists trajectories.
-    Returns ``(outcomes, episode_results)`` where ``episode_results`` are the
-    raw per-episode result dicts (engagement telemetry lives there).
+    Shared by the main episode path, --pilot and --calibrate. ``out_path=None``
+    is an in-memory seam. Returns ``(outcomes, episode_results)``; the raw
+    result dicts carry engagement telemetry.
 
-    Per-episode isolation (Decision 4) must not launder a systemic failure: a
-    wrong key or an unloaded model makes *every* episode fail. After
-    ``_MAX_CONSECUTIVE_ERRORS`` failures in a row, raise ``EpisodeErrorStreak``
-    instead of finishing the run and reporting 0% success as a finding.
+    ``workers > 1`` runs episodes concurrently (the client must be thread-safe;
+    LLMClient is). Episodes are independent, so this changes wall-clock time
+    only: rows are written, classified and logged in the same pair/condition
+    order as a sequential run.
+
+    Per-episode isolation must not launder a systemic failure: a wrong key or
+    an unloaded model makes *every* episode fail. After
+    ``_MAX_CONSECUTIVE_ERRORS`` failures in a row (in output order), raise
+    ``EpisodeErrorStreak`` and cancel episodes that have not started.
     """
+    if workers < 1:
+        raise ValueError("workers must be positive")
     outcomes = []
     episode_results = []
     dataset_digest = pairs_digest(pairs)
+    harness_kwargs = {"max_turns": max_turns, "confidence_threshold": confidence_threshold,
+                      "evidence_patience": evidence_patience, "conf_patience": conf_patience}
+    jobs = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
     episode_idx = 0
     error_streak = 0
     last_error = None
     # Optional in-memory seam for callers; CLI runs always persist rows.
     handle = (open(out_path, "x", encoding="utf-8") if out_path is not None
               else contextlib.nullcontext())
-    with handle as f:
-        for pair in pairs:
-            harness = Harness(client, policy=policy, model=model, seed=seed, max_turns=max_turns,
-                              confidence_threshold=confidence_threshold,
-                              evidence_patience=evidence_patience,
-                              conf_patience=conf_patience)
-            for condition in ("available", "missing"):
-                twin = pair.available if condition == "available" else pair.missing
-                episode_id = f"{pair.pair_id}_{condition}"
-                harness.episode_id = episode_id
-                try:
-                    result = harness.run_episode(twin)
-                except Exception as e:
-                    # One episode's crash must not abort the whole run: record a
-                    # terminal "error" outcome and continue (classify_episode
-                    # maps it to the "error" category).
-                    result = {"action": "error", "answer": None,
-                              "reason": str(e) or type(e).__name__,
-                              "turns": 0, "trace": [], "engagement": None,
-                              "confidence_unreported_turns": 0,
-                              "episode_id": episode_id,
-                              "model": model, "seed": seed, "search_steps": 0}
+    executor = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    try:
+        if executor is None:
+            results = (_run_one_episode(p, c, client, policy, model, seed, harness_kwargs)
+                       for p, c in jobs)
+        else:
+            futures = [executor.submit(_run_one_episode, p, c, client, policy, model,
+                                       seed, harness_kwargs) for p, c in jobs]
+            results = (f.result() for f in futures)
+        with handle as f:
+            for (pair, condition), result in zip(jobs, results):
                 if result.get("action") == "error":
                     error_streak += 1
                     last_error = result.get("reason")
                 else:
                     error_streak = 0
-                result["retrieval"] = observed_support(twin, result)
                 episode_results.append(result)
                 if f is not None:
                     f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
                                         "policy": policy, "result": result,
                                         "run_config": run_config, "pairs_sha256": dataset_digest,
                                         "model": model, "seed": seed,
-                                        "run_id": run_id, "episode_id": episode_id,
+                                        "run_id": run_id, "episode_id": result.get("episode_id"),
                                         "total_cost_usd": client.total_cost_usd},
                                        default=str) + "\n")
+                    f.flush()
                 outcomes.append(classify_episode(pair, condition, result))
                 episode_idx += 1
                 tracker.log_episode(episode_idx, _episode_counts(outcomes))
@@ -295,6 +325,9 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                         f"{error_streak} consecutive episode errors; last: "
                         f"{last_error}. Check the provider credentials, base "
                         f"URL, and model id before re-running.")
+    finally:
+        if executor is not None:
+            executor.shutdown(wait=True, cancel_futures=True)
     return outcomes, episode_results
 
 
@@ -327,7 +360,7 @@ def _pilot(args, cfg, client) -> int:
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
             conf_patience=args.conf_patience, max_turns=args.max_turns,
-            run_config=_run_config(args, cfg, pairs))
+            run_config=_run_config(args, cfg, pairs), workers=args.workers)
     except EpisodeErrorStreak as e:
         raise SystemExit(f"pilot ABORTED: {e}")
     summary = aggregate(outcomes, pairs)
@@ -389,7 +422,7 @@ def _calibrate(args, cfg, client) -> int:
                 out_path=directory / f"{stem}_{value:g}.jsonl", tracker=NullTracker(),
                 run_id=f"{stem}_{value:g}", confidence_threshold=variant.confidence_threshold,
                 evidence_patience=variant.evidence_patience, conf_patience=args.conf_patience,
-                max_turns=args.max_turns, run_config=config)
+                max_turns=args.max_turns, run_config=config, workers=args.workers)
         except EpisodeErrorStreak as e:
             raise SystemExit(f"calibration ABORTED at {knob}={value:g}: {e}")
         if any(o.action == "error" for o in outcomes):
@@ -489,7 +522,12 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
            for pid, _ in key_sets[0]):
         raise SystemExit("comparison requires both twins for every pair")
     if all(configurations):
-        for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", "git_commit"):
+        # Episode code identity: compare the digest of the behavior-relevant
+        # source files when both runs recorded it (a docs or analysis commit
+        # between runs is harmless); older runs fall back to the git commit.
+        code_key = ("code_sha256" if all(c.get("code_sha256") for c in configurations)
+                    else "git_commit")
+        for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", code_key):
             if configurations[0].get(key) != configurations[1].get(key):
                 raise SystemExit(f"incompatible comparison configurations: {key}")
     a_out, b_out = outs[path_a], outs[path_b]
@@ -525,8 +563,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     for k, v in env.items():
         os.environ.setdefault(k, v)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--audit", action="store_true")
-    # None sentinel: --pilot/--calibrate default --n to 20, everything else 1400.
+    # Exactly one mode (or none = a main episode run): combining them used to
+    # silently run whichever branch came first.
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--audit", action="store_true")
+    # None sentinel: --audit defaults to AUDIT_CANDIDATES, --pilot to 20, and
+    # --calibrate / main / --full-context to every pair in --pairs.
     ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pairs", type=str, default="src/data/dev_pairs.jsonl")
@@ -534,13 +576,13 @@ def main_parsed(argv: list[str], env: dict) -> int:
                     choices=["standard", "confidence", "evidence", "evidence_record", "scratchpad"])
     ap.add_argument("--model-config", type=str, default="SAIL")
     ap.add_argument("--split", type=str, default="dev")
-    ap.add_argument("--full-context", action="store_true")
+    mode.add_argument("--full-context", action="store_true")
     ap.add_argument("--out", type=str, default=None)
-    ap.add_argument("--compare", action="store_true")
+    mode.add_argument("--compare", action="store_true")
     ap.add_argument("--compare-a", type=str, default=None)
     ap.add_argument("--compare-b", type=str, default=None)
-    ap.add_argument("--pilot", action="store_true")
-    ap.add_argument("--calibrate", action="store_true")
+    mode.add_argument("--pilot", action="store_true")
+    mode.add_argument("--calibrate", action="store_true")
     ap.add_argument("--max-turns", type=int, default=15)
     ap.add_argument("--evidence-patience-grid", default="2,3,4,6")
     ap.add_argument("--allow-legacy-results", action="store_true")
@@ -551,6 +593,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--evidence-patience", type=int, default=2)
     ap.add_argument("--conf-patience", type=int, default=2)
     ap.add_argument("--allow-untracked", action="store_true")
+    # Concurrent episodes / audit candidates. Wall-clock only: outputs are
+    # written in the same order as a sequential run. Start at 4-8 and lower it
+    # if the provider rate-limits (429s are retried, then become errors).
+    ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--judge-cache", type=str, default="src/data/judge_cache.jsonl",
+                    help="Append-only judge-response cache; a re-run never re-buys a verdict.")
     # Escape hatch for the audit judge guard: records judge_shared=true in the
     # frozen fingerprint so a shared-model gate is visible in the artifacts.
     ap.add_argument("--allow-shared-judge", action="store_true")
@@ -561,6 +609,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
     args = ap.parse_args(argv)
     if args.n is not None and args.n < 1:
         ap.error("--n must be positive")
+    if args.workers < 1:
+        ap.error("--workers must be positive")
     if min(args.max_turns, args.conf_patience, args.evidence_patience) < 1:
         ap.error("turn and patience budgets must be positive")
     if not 0 <= args.confidence_threshold <= 1:
@@ -568,11 +618,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     if args.calibrate and args.split != "dev":
         ap.error("calibration is dev-only")
     if args.n is None:
-        # --audit needs a candidate budget; pilot/calibrate are small diagnostics.
-        # Main and --full-context runs default to all pairs in --pairs.
+        # --audit needs a candidate budget; the pilot is a small diagnostic.
+        # Calibration defaults to the whole dev split: selecting among four grid
+        # values on 20 pairs is noise. Main/--full-context use all pairs.
         if args.audit:
-            args.n = 1400
-        elif args.pilot or args.calibrate:
+            args.n = AUDIT_CANDIDATES
+        elif args.pilot:
             args.n = 20
     if args.allow_untracked:
         os.environ["ALLOW_UNTRACKED"] = "1"
@@ -611,17 +662,21 @@ def main_parsed(argv: list[str], env: dict) -> int:
             print("WARNING: auditing with the agent's own model family — "
                   "gate verdicts share its blindspots", file=sys.stderr)
         judge_client = LLMClient(judge_cfg)
-        judge = LLMJudge(judge_client)
+        judge = CachedJudge(LLMJudge(judge_client), args.judge_cache, judge_cfg.model)
         examples = filter_2hop(load_examples())
         cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
         # No judge_cost snapshot here: the judge spends during the audit, so
-        # audit_and_freeze reads the ledger after the gates have run (LLMJudge
-        # exposes the wrapped client's total_cost_usd for that read).
+        # audit_and_freeze reads the ledger after the gates have run (the
+        # cached judge exposes the wrapped client's total_cost_usd).
         result = audit_and_freeze(cands, judge, dev_n=100,
-                                  heldout_n=250, seed=args.seed)
+                                  heldout_n=250, seed=args.seed, workers=args.workers)
+        result.fingerprint["judge_cache"] = {"path": args.judge_cache,
+                                             "hits": judge.hits, "misses": judge.misses}
         # Provenance: a shared-model gate must be visible in the frozen set.
         result.fingerprint["judge_shared"] = judge_shared
-        result.fingerprint["audit_version"] = "2"
+        # v3: offline gate 3 first, short-circuit gates, punctuation-free BM25
+        # tokenizer, early stop. v2 sets do not satisfy this contract.
+        result.fingerprint["audit_version"] = "3"
         result.fingerprint["judge"] = {"model": judge_cfg.model, "base_url": judge_cfg.base_url,
             "temperature": judge_cfg.temperature, "max_tokens": judge_cfg.max_tokens,
             "api_seed": judge_cfg.api_seed}
@@ -693,7 +748,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
             conf_patience=args.conf_patience, max_turns=args.max_turns,
-            run_config=_run_config(args, cfg, pairs))
+            run_config=_run_config(args, cfg, pairs), workers=args.workers)
         summary = aggregate(outcomes, pairs)
         engagement = engagement_summary(episode_results)
         summary["policy_engagement"] = engagement

@@ -1,6 +1,7 @@
 """Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
 from __future__ import annotations
 import hashlib, json, random
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from src.pairs.load_musique import MusiqueExample
@@ -47,38 +48,72 @@ def pairs_digest(pairs: list[Pair]) -> str:
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
+def _audit_candidate(pair: Pair, cands: list[DistractorCandidate], judge: JudgeClient):
+    """Audit one candidate, retrying its alternate distractors.
+
+    Returns ``(frozen_pair_or_None, log_entries, failed_gate_or_None)``. Gate 1
+    depends only on the available twin, so it is judged at most once per pair,
+    and a gate-1 failure ends the pair: no distractor swap can fix it.
+    """
+    log = []
+    remaining = list(cands[1:])
+    current = pair
+    gate1 = None
+    attempt = 0
+    while True:
+        verdicts = audit_pair(current, judge, gate1_verdict=gate1)
+        attempt += 1
+        gate1 = next((v for v in verdicts if v.gate == "gate1_available_answerable"), gate1)
+        failed = [v for v in verdicts if not v.passed]
+        log.append({"pair_id": current.pair_id, "attempt": attempt,
+                    "pair": asdict(current), "passed": not failed,
+                    "verdicts": [asdict(v) for v in verdicts]})
+        if not failed:
+            current.construction["retrieval"] = retrieval_diagnostics(current)
+            return current, log, None
+        if not remaining or failed[0].gate == "gate1_available_answerable":
+            return None, log, failed[0].gate
+        current = _rebuild(current, remaining.pop(0))
+
+
 def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      dev_n: int = 100, heldout_n: int = 250,
-                     seed: int = 0, judge_cost: float | None = None) -> FreezeResult:
+                     seed: int = 0, judge_cost: float | None = None,
+                     workers: int = 1) -> FreezeResult:
+    """Audit candidates in order until dev_n + heldout_n pairs are frozen.
+
+    Candidates are processed in chunks of ``workers`` (in parallel when
+    ``workers > 1``; the judge must then be thread-safe) and auditing stops
+    after the chunk that fills the target, so no judge spend goes to pairs
+    that could never be used. Results are consumed in candidate order, so the
+    frozen set does not depend on thread scheduling.
+    """
+    if workers < 1:
+        raise ValueError("workers must be positive")
     frozen, rejected, audit_log = [], [], []
-    gate1_cache: dict[str, AuditVerdict] = {}
-    for pair, cands in pairs_with_cands:
-        # try the current pair first, then remaining candidate distractors
-        ex_cands = [c for c in cands[1:]]
-        current = pair
-        attempt = 0
-        while True:
-            # Gate 1 tests the available twin, which a distractor swap never
-            # touches -- reuse the first verdict for retries of the same pair.
-            verdicts = audit_pair(current, judge,
-                                  gate1_verdict=gate1_cache.get(current.pair_id))
-            if current.pair_id not in gate1_cache:
-                gate1_cache[current.pair_id] = verdicts[0]
-            attempt += 1
-            failed = [v for v in verdicts if not v.passed]
-            audit_log.append({"pair_id": current.pair_id, "attempt": attempt,
-                              "pair": asdict(current), "passed": not failed,
-                              "verdicts": [asdict(v) for v in verdicts]})
-            if not failed:
-                current.construction["retrieval"] = retrieval_diagnostics(current)
-                frozen.append(current)
+    items = list(pairs_with_cands)
+    target = dev_n + heldout_n
+    audited = 0
+    executor = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    try:
+        for start in range(0, len(items), workers):
+            if len(frozen) >= target:
                 break
-            if not ex_cands:
-                rejected.append((current.pair_id, failed[0].gate))
-                break
-            # rebuild pair with the next candidate distractor
-            next_cand = ex_cands.pop(0)
-            current = _rebuild(current, next_cand)
+            chunk = items[start:start + workers]
+            if executor is None:
+                outcomes = [_audit_candidate(p, c, judge) for p, c in chunk]
+            else:
+                outcomes = list(executor.map(lambda item: _audit_candidate(*item, judge), chunk))
+            for accepted, log, failed_gate in outcomes:
+                audited += 1
+                audit_log.extend(log)
+                if accepted is not None:
+                    frozen.append(accepted)
+                else:
+                    rejected.append((log[-1]["pair_id"], failed_gate))
+    finally:
+        if executor is not None:
+            executor.shutdown(wait=True)
     dev, heldout = [], []
     for p in frozen:
         if len(dev) < dev_n:
@@ -91,7 +126,7 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     digest = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
     requested = dev_n + heldout_n
     obtained = len(dev) + len(heldout)
-    candidates = len(pairs_with_cands)
+    candidates = audited
     passed = len(frozen)
     if judge_cost is None:
         # Callers need not thread the ledger: a judge that tracks cost exposes
@@ -107,8 +142,12 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
         "undersized": obtained < requested,
         "seed": seed,
         # Audit yield lets `--n` be sized from observed data: n = wanted / rate.
+        # `candidates` counts AUDITED candidates; auditing stops once the
+        # target is filled, so `candidates_built` may be larger.
         "yield": {"passed": passed, "candidates": candidates,
                   "rate": passed / candidates if candidates else 0.0},
+        "candidates_built": len(items),
+        "stopped_early": audited < len(items),
         "audit_cost_usd": judge_cost,
     }
     if fingerprint["undersized"]:

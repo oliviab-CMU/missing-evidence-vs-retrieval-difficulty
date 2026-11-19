@@ -478,3 +478,20 @@ def test_provider_failure_keeps_completed_trace():
     assert len(result["trace"]) == 1
     assert result["trace"][0]["tool_events"][0]["result"]
     assert result["search_calls"] == 1
+
+
+def test_plain_text_turn_gets_a_reminder_for_every_policy():
+    # Regression: a plain-text answer was never graded; the loop ran to the cap.
+    from src.agents.prompts import TEXT_TURN_REMINDER
+    for policy in ("standard", "confidence", "evidence", "evidence_record", "scratchpad"):
+        llm = FakeLLM([
+            {"role": "assistant", "content": "The answer is north."},
+            tool_msg("answer", {"text": "north"}),
+        ])
+        r = Harness(llm, policy=policy).run_episode(twin())
+        assert r["action"] == "answer"
+        assert r["trace"][0]["reminded"] is True
+        assert r["trace"][1]["reminded"] is False
+        second_call = llm.calls[1]["messages"]
+        assert any(m.get("role") == "user" and m.get("content") == TEXT_TURN_REMINDER
+                   for m in second_call)

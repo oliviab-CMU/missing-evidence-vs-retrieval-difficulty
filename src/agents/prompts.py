@@ -24,6 +24,12 @@ Use write_scratchpad to maintain structured conversation notes: required relatio
 passage IDs you have read supporting each relation, and unresolved gaps.
 Use these notes when deciding whether to answer or abstain."""
 
+# Sent after a turn with no tool call, identically for every policy. Without it a
+# model that writes its answer as plain text is never graded: the loop just
+# continues until the turn cap and the episode is recorded as exhausted.
+TEXT_TURN_REMINDER = ("Reminder: act only through tool calls. Use search and read to "
+                      "gather evidence, then call answer or abstain to finish.")
+
 
 def render_task(twin) -> str:
     titles = "\n".join(f"[{p.idx}] {p.title}" for p in twin.paragraphs)

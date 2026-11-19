@@ -7,7 +7,9 @@ from src.env.pool import Pool
 from src.env.tools import ToolRegistry, EpisodeEnd
 from src.env.evidence_record import EvidenceRecord
 from src.agents.llm import LLMClient
-from src.agents.prompts import SYSTEM_STANDARD, SYSTEM_CONFIDENCE, SYSTEM_EVIDENCE, SYSTEM_RECORD_ONLY, SYSTEM_SCRATCHPAD, render_task
+from src.agents.prompts import (SYSTEM_STANDARD, SYSTEM_CONFIDENCE, SYSTEM_EVIDENCE,
+                                SYSTEM_RECORD_ONLY, SYSTEM_SCRATCHPAD, TEXT_TURN_REMINDER,
+                                render_task)
 
 class Harness:
     def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15,
@@ -86,6 +88,7 @@ class Harness:
             entry["assistant_message"] = copy.deepcopy(msg)
             entry["confidence"] = None
             entry["read_grace"] = False
+            entry["reminded"] = False
             reported = None  # most recent report_confidence value this turn
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
@@ -155,6 +158,8 @@ class Harness:
                 entry["content"] = msg.get("content")
                 if confidence:
                     unreported_turns += 1  # plain-text turn: no report possible
+                messages.append({"role": "user", "content": TEXT_TURN_REMINDER})
+                entry["reminded"] = True
             entry["read_grace"] = bool(registry.read_indices - read_before)
             # Post-mutation snapshot: traces show unresolved state after this turn.
             entry["record_snapshot"] = record.snapshot() if record else None

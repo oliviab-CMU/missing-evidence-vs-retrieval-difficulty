@@ -7,7 +7,11 @@ MuSiQue twins differ by replacing one bridge passage with a distractor. Success
 requires answering the available twin correctly AND abstaining on its missing twin.
 
 The current implementation and analysis plan are specified in
-[the November 13 ablation-readiness spec](docs/superpowers/specs/2026-11-13-ablation-readiness.md).
+[the November 13 ablation-readiness spec](docs/superpowers/specs/2026-11-13-ablation-readiness.md)
+as amended by [the November 18 run-readiness amendment](docs/superpowers/specs/2026-11-18-run-readiness.md)
+(audit v3, shared tokenizer, parallel runs). **Start live work with the
+[runbook](docs/runbook-2026-11-18.md)**: smoke test, manual review, audit, pilot,
+calibration, held-out runs.
 Earlier specs remain design history. **Live construction audits, manual review,
 model pilots, and held-out results have not been validated by the offline tests.**
 
@@ -47,22 +51,28 @@ These commands are examples for deliberate live runs, not installation steps.
 Regenerate older sets after these construction changes.
 
 ```sh
-# Separate JUDGE_* model required. 1400 is a candidate budget, not accepted pairs.
-python -m src.run_experiment --audit --n 1400
+# Cents of live calls proving judge JSON, native tool calls, and every policy work.
+python -m src.smoke_test
+python -m src.eval.render_trace results/smoke/<ts>/episodes_*.jsonl \
+  --pairs results/smoke/<ts>/smoke_pair.jsonl
+
+# Separate JUDGE_* model required. --n (default 4000) is a candidate budget; the
+# audit stops once 350 pairs are frozen and caches judge replies for resumption.
+python -m src.run_experiment --audit --workers 8
 
 # Offline: inspect source mix, duplicates, difficulty, and manual audit samples.
 python -m src.pairs.inspect --pairs src/data/dev_pairs.jsonl src/data/heldout_pairs.jsonl \
   --audit-log src/data/audit_verdicts.jsonl --out results/construction_review.json
 
 # Live dev diagnostic: repeat for every policy/model on identical pairs.
-python -m src.run_experiment --pilot --policy evidence --n 20
+python -m src.run_experiment --pilot --policy evidence --n 20 --workers 8
 python -m src.run_experiment --full-context --split dev
 
-# Dev-only calibration: saves raw trajectories, summaries, and selected config.
+# Dev-only calibration on all dev pairs: saves raw trajectories, summaries, and selected config.
 python -m src.run_experiment --calibrate --policy confidence \
-  --threshold-grid 0.2,0.3,0.4,0.5 --n 20
+  --threshold-grid 0.2,0.3,0.4,0.5 --workers 8
 python -m src.run_experiment --calibrate --policy evidence \
-  --evidence-patience-grid 2,3,4,6 --n 20
+  --evidence-patience-grid 2,3,4,6 --workers 8
 
 # After manual review, pilots, budget decision, and freezing dev-selected knobs:
 python -m src.run_experiment --policy evidence --split heldout \
@@ -94,6 +104,10 @@ mismatches, and infrastructure errors. Old files without provenance require
 `--allow-legacy-results`, marking the comparison descriptive. Strict answer matching
 is primary; lenient matching is descriptive. A matching available answer is not
 itself proof that the model grounded it in evidence; support-read telemetry is separate.
+
+`--workers N` parallelizes episodes and audit candidates; outputs keep sequential
+order. Comparisons require equal `code_sha256` (harness/prompt/tool sources), not
+equal git commits, so docs-only commits between runs are harmless.
 
 `--seed` does not set provider randomness: configure `<PREFIX>_SEED` for that.
 Full-context results and rates are separate and use condition-specific denominators.

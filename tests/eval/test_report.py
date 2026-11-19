@@ -130,3 +130,25 @@ def test_engagement_summary_missing_engagement_is_ignored():
     assert summary["mean_links_made"] == 1.0
     assert summary["forced_abstain_rate"] == 0.0
     assert summary["mean_reports_made"] is None
+
+
+def test_correct_with_support_read_rate_requires_reading_supports():
+    # A matching answer alone is not grounding: only correct answers given
+    # after reading every present support paragraph count.
+    p = make_pair()
+    def with_read(result, read):
+        result["retrieval"] = {"all_present_support_read": read}
+        return result
+    outcomes = [classify_episode(p, "available", with_read(ep("answer", "north"), True)),
+                classify_episode(p, "available", with_read(ep("answer", "north"), False)),
+                classify_episode(p, "available", with_read(ep("answer", "wrong"), True)),
+                classify_episode(p, "available", with_read(ep("abstain"), True))]
+    agg = aggregate(outcomes, [p])
+    assert agg["by_condition"]["available"]["success_rate"] == 0.5
+    assert agg["by_condition"]["available"]["correct_with_support_read_rate"] == 0.25
+
+
+def test_support_read_rate_is_none_without_telemetry():
+    p = make_pair()
+    agg = aggregate([classify_episode(p, "available", ep("answer", "north"))], [p])
+    assert agg["by_condition"]["available"]["correct_with_support_read_rate"] is None
