@@ -277,3 +277,96 @@ def test_audit_preserves_raw_verdicts_and_retrieval_metadata(tmp_path):
     assert entries[0]["verdicts"][0]["judge_raw"]
     assert entries[0]["passed"]
     assert "retrieval" in result.dev[0].construction
+
+
+class UsageJudge(AllPassJudge):
+    """All-pass judge with a config and per-call usage, like the real client."""
+    def __init__(self, tokens_per_call=10):
+        from types import SimpleNamespace
+        self.cfg = SimpleNamespace(model="judge-m", temperature=0.0,
+                                   max_tokens=1024, api_seed=None,
+                                   reasoning_effort="high",
+                                   use_max_completion_tokens=False,
+                                   api_key="secret")
+        self._tokens = tokens_per_call
+        self.last_usage = None
+        self.total_tokens = 0
+
+    def complete(self, system, user):
+        self.last_usage = {"total_tokens": self._tokens,
+                           "prompt_tokens": self._tokens - 2,
+                           "completion_tokens": 2}
+        self.total_tokens += self._tokens
+        return super().complete(system, user)
+
+
+def test_judge_summary_counts_calls_and_tokens_per_gate(tmp_path):
+    pairs = [(toy_pair(f"p{i:03d}"), []) for i in range(3)]
+    judge = UsageJudge(tokens_per_call=10)
+    result = audit_and_freeze(pairs, judge, dev_n=3, heldout_n=0)
+    summary = result.judge_summary
+    # 3 pairs x (gate1 + gate2 + gate4) judge calls; gate3 is offline.
+    assert set(summary["by_gate"]) == {
+        "gate1_available_answerable", "gate2_missing_unanswerable", "gate4_tone_match"}
+    assert summary["judge_calls"] == 9
+    for gate in summary["by_gate"].values():
+        assert gate == {"calls": 3, "total_tokens": 30}
+    assert summary["total_tokens"] == judge.total_tokens == 90
+    assert summary["model"] == "judge-m"
+    # The summary mirrors the reproducible judge config; the api_key never leaks.
+    assert summary["config"]["reasoning_effort"] == "high"
+    assert summary["config"]["use_max_completion_tokens"] is False
+    assert summary["config"]["model"] == "judge-m"
+    assert "api_key" not in summary["config"]
+    write_sets(result, str(tmp_path))
+    on_disk = json.loads((tmp_path / "judge_summary.json").read_text())
+    assert on_disk == summary
+
+
+def test_judge_summary_tolerates_judge_without_accounting(tmp_path):
+    # The base AllPassJudge has no cfg/last_usage/total_tokens: the audit must
+    # still finish and record what it can rather than crash over logging.
+    result = audit_and_freeze([(toy_pair("p"), [])], AllPassJudge(),
+                              dev_n=1, heldout_n=0)
+    summary = result.judge_summary
+    assert summary["model"] is None
+    assert summary["config"] == {}
+    assert summary["total_tokens"] is None
+    assert summary["judge_calls"] == 3  # gate1 + gate2 + gate4
+    assert summary["by_gate"]["gate2_missing_unanswerable"] == {
+        "calls": 1, "total_tokens": 0}
+    write_sets(result, str(tmp_path))
+    assert (tmp_path / "judge_summary.json").exists()
+
+
+def test_cached_gate1_calls_counted_once_in_summary():
+    # A cached gate-1 verdict is reused across retries; its call was counted on
+    # the attempt that made it and must not inflate the per-gate call count.
+    class FlipJudge(UsageJudge):
+        def __init__(self):
+            super().__init__()
+            self.gate2_calls = 0
+        def complete(self, system, user):
+            if "GATE_2" in system:
+                self.gate2_calls += 1
+                ok = self.gate2_calls > 1
+                self.last_usage = {"total_tokens": 5, "prompt_tokens": 4,
+                                   "completion_tokens": 1}
+                return json.dumps({"derivable": False if ok else True,
+                                   "answer": None if ok else "leak"})
+            return super().complete(system, user)
+    # `ex_cands = cands[1:]` is the retry list: the second candidate drives the
+    # retry, so two candidates are needed for gate 2 to run twice.
+    cands = [
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has long winters.",
+                      is_supporting=False), "same_pool", "first"),
+        DistractorCandidate(
+            Paragraph(idx=0, title="Norway", text="Norway has cold winters.",
+                      is_supporting=False), "same_pool", "second"),
+    ]
+    result = audit_and_freeze([(toy_pair("p000"), cands)], FlipJudge(),
+                              dev_n=1, heldout_n=0)
+    by_gate = result.judge_summary["by_gate"]
+    assert by_gate["gate1_available_answerable"]["calls"] == 1
+    assert by_gate["gate2_missing_unanswerable"]["calls"] == 2

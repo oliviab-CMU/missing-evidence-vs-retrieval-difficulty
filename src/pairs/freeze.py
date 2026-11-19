@@ -17,6 +17,55 @@ class FreezeResult:
     rejected: list[tuple[str, str]]  # (pair_id, gate that finally failed)
     fingerprint: dict
     audit_log: list[dict] = field(default_factory=list)
+    # Run-level judge-call accounting; written to judge_summary.json by write_sets.
+    judge_summary: dict = field(default_factory=dict)
+
+
+# Judge config fields worth persisting for reproducibility. Curated (not
+# `dataclasses.fields`) so credentials such as `api_key`/`base_url` can never
+# leak into an artifact. Fields absent from a given LLMConfig are skipped.
+_JUDGE_CONFIG_FIELDS = ("model", "temperature", "max_tokens", "api_seed",
+                        "reasoning_effort", "use_max_completion_tokens")
+
+
+# Gates computed without a judge call; their verdicts carry no usage and must
+# not be counted as judge calls in the summary.
+_OFFLINE_GATES = frozenset({"gate3_distractor_retrievable"})
+
+
+def _usage_tokens(usage) -> int | None:
+    """Total tokens from a `last_usage` snapshot, tolerating a partial dict."""
+    if not isinstance(usage, dict):
+        return None
+    total = usage.get("total_tokens")
+    if total is not None:
+        return total
+    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if prompt is None and completion is None:
+        return None
+    return (prompt or 0) + (completion or 0)
+
+
+def _judge_summary(judge: JudgeClient, gate_stats: dict) -> dict:
+    """Run-level judge metadata; never raises on a judge that lacks accounting.
+
+    Fakes and alternate clients may omit `cfg`/`total_tokens` entirely; those
+    fields degrade to None rather than aborting the audit over logging.
+    """
+    cfg = getattr(judge, "cfg", None)
+    config = ({name: getattr(cfg, name) for name in _JUDGE_CONFIG_FIELDS
+               if hasattr(cfg, name)} if cfg is not None else {})
+    by_gate = {gate: {"calls": stats["calls"],
+                      "total_tokens": stats["total_tokens"]}
+               for gate, stats in sorted(gate_stats.items())}
+    return {
+        "model": getattr(cfg, "model", None),
+        "config": config,
+        "judge_calls": sum(s["calls"] for s in by_gate.values()),
+        "total_tokens": getattr(judge, "total_tokens", None),
+        "by_gate": by_gate,
+    }
+
 
 def build_candidates(examples: list[MusiqueExample], seed: int = 0,
                      n_pairs: int = 400) -> list[tuple[Pair, list[DistractorCandidate]]]:
@@ -52,6 +101,9 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
                      seed: int = 0, judge_cost: float | None = None) -> FreezeResult:
     frozen, rejected, audit_log = [], [], []
     gate1_cache: dict[str, AuditVerdict] = {}
+    # Per-gate judge-call accounting. A verdict with usage is a judge call for
+    # that gate; gate 3 (offline BM25) has usage None and is not counted.
+    gate_stats: dict[str, dict] = {}
     for pair, cands in pairs_with_cands:
         # try the current pair first, then remaining candidate distractors
         ex_cands = [c for c in cands[1:]]
@@ -60,11 +112,21 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
         while True:
             # Gate 1 tests the available twin, which a distractor swap never
             # touches -- reuse the first verdict for retries of the same pair.
-            verdicts = audit_pair(current, judge,
-                                  gate1_verdict=gate1_cache.get(current.pair_id))
+            cached_gate1 = gate1_cache.get(current.pair_id)
+            verdicts = audit_pair(current, judge, gate1_verdict=cached_gate1)
             if current.pair_id not in gate1_cache:
                 gate1_cache[current.pair_id] = verdicts[0]
             attempt += 1
+            # Count judge calls once: a cached gate-1 verdict was already
+            # counted on the attempt that made the call, and gate 3 is offline.
+            for v in verdicts:
+                if v is cached_gate1 or v.gate in _OFFLINE_GATES:
+                    continue
+                stats = gate_stats.setdefault(v.gate, {"calls": 0, "total_tokens": 0})
+                stats["calls"] += 1
+                tokens = _usage_tokens(v.judge_usage)
+                if tokens is not None:
+                    stats["total_tokens"] += tokens
             failed = [v for v in verdicts if not v.passed]
             audit_log.append({"pair_id": current.pair_id, "attempt": attempt,
                               "pair": asdict(current), "passed": not failed,
@@ -122,7 +184,8 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     }
     if fingerprint["undersized"]:
         print(_undersized_warning(fingerprint))
-    return FreezeResult(dev, heldout, rejected, fingerprint, audit_log)
+    return FreezeResult(dev, heldout, rejected, fingerprint, audit_log,
+                        judge_summary=_judge_summary(judge, gate_stats))
 
 
 def _undersized_warning(fingerprint: dict) -> str:
@@ -169,3 +232,8 @@ def write_sets(result: FreezeResult, out_dir: str) -> None:
     # `undersized` travels in the fingerprint; audit_and_freeze already warned.
     (out / "pairs_fingerprint.json").write_text(
         json.dumps(result.fingerprint, indent=2), encoding="utf-8")
+    # Run-level judge metadata (model/config/tokens/calls) lives beside the
+    # fingerprint so a run's judge spend is reproducible without the raw log.
+    if result.judge_summary:
+        (out / "judge_summary.json").write_text(
+            json.dumps(result.judge_summary, indent=2), encoding="utf-8")

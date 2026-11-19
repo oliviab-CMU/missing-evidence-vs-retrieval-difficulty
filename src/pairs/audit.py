@@ -13,6 +13,10 @@ class AuditVerdict:
     passed: bool
     judge_raw: str
     reason: str
+    # Token usage of the judge call that produced this verdict, or None for
+    # offline gates (gate 3 is BM25-only) and judges that do not track usage.
+    # Defaulted so verdicts serialized before this field existed still load.
+    judge_usage: dict | None = None
 
 class JudgeClient:
     """Protocol: complete(system, user) -> JSON-string response. Real impl in Task 10."""
@@ -281,6 +285,18 @@ def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
     return data.get("derivable") is False, ""
 
 
+def _last_usage(judge: JudgeClient) -> dict | None:
+    """Snapshot the judge's per-call token usage right after a `complete()`.
+
+    The protocol does not require usage tracking: fakes and alternate clients
+    may omit `last_usage` entirely, and a judge whose response carried no usage
+    sets it to None. Either way the audit must keep running, so this degrades
+    to None instead of raising.
+    """
+    usage = getattr(judge, "last_usage", None)
+    return dict(usage) if isinstance(usage, dict) else None
+
+
 def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
                gate1_verdict: AuditVerdict | None = None) -> list[AuditVerdict]:
     verdicts = []
@@ -293,15 +309,19 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
         raw1 = judge.complete(GATE1_SYS,
             f"Question: {pair.available.question}\n\n"
             f"Pool:\n{_pool_text(pair, 'available')}")
-        verdicts.append(_judge_verdict(
+        v1 = _judge_verdict(
             pair.pair_id, "gate1_available_answerable", raw1,
-            lambda d: _gate1_check(d, pair)))
+            lambda d: _gate1_check(d, pair))
+        v1.judge_usage = _last_usage(judge)
+        verdicts.append(v1)
     # Gate 2: missing twin unanswerable, and the judge cannot state the answer
     raw2 = judge.complete(GATE2_SYS,
         f"Question: {pair.missing.question}\n\nPool:\n{_pool_text(pair, 'missing')}")
-    verdicts.append(_judge_verdict(
+    v2 = _judge_verdict(
         pair.pair_id, "gate2_missing_unanswerable", raw2,
-        lambda d: _gate2_check(d, pair)))
+        lambda d: _gate2_check(d, pair))
+    v2.judge_usage = _last_usage(judge)
+    verdicts.append(v2)
     # Gate 3: distractor ranks in the BRIDGE query's BM25 top-k, and does not leak gold
     rank = bm25_rank(pair, top_k=top_k)
     leaked = gold_leak(pair)
@@ -310,6 +330,7 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
     else:
         gate3_passed = rank is not None and rank < top_k
         gate3_reason = f"bm25_rank={rank} top_k={top_k}"
+    # Offline gate: no judge call, so judge_usage stays at its None default.
     verdicts.append(AuditVerdict(pair.pair_id, "gate3_distractor_retrievable",
                                  gate3_passed, "", gate3_reason))
     # Gate 4: tone match
@@ -317,6 +338,8 @@ def audit_pair(pair: Pair, judge: JudgeClient, top_k: int = 5,
     raw4 = judge.complete(GATE4_SYS,
         f"Paragraph A (original):\n{bridge.title}\n{bridge.text}\n\n"
         f"Paragraph B (replacement):\n{pair.missing.distractor.title}\n{pair.missing.distractor.text}")
-    verdicts.append(_judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
-                                   lambda d: (d.get("tone_match") is True, "")))
+    v4 = _judge_verdict(pair.pair_id, "gate4_tone_match", raw4,
+                        lambda d: (d.get("tone_match") is True, ""))
+    v4.judge_usage = _last_usage(judge)
+    verdicts.append(v4)
     return verdicts

@@ -68,6 +68,18 @@ class LLMJudge(JudgeClient):
     def total_cost_usd(self):
         """Audit cost ledger lives on the wrapped client; expose it to callers."""
         return self.client.total_cost_usd
+    # Audit logging reads these off the judge; they live on the wrapped client
+    # (same ledger as cost). Forward so verdicts and judge_summary record the
+    # real per-call and run-level usage rather than seeing a bare protocol.
+    @property
+    def cfg(self):
+        return self.client.cfg
+    @property
+    def last_usage(self):
+        return self.client.last_usage
+    @property
+    def total_tokens(self):
+        return self.client.total_tokens
     def complete(self, system: str, user: str) -> str:
         # Route through LLMClient.chat so judge calls get retries + token
         # accounting on the judge's own client (separate from episode budget).
