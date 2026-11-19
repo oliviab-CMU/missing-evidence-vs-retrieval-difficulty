@@ -1579,3 +1579,159 @@ def test_audit_defaults_to_candidate_budget(monkeypatch, tmp_path):
     with pytest.raises(_AuditStop):
         rx.main_parsed(["--audit", "--model-config", "X"], env={})
     assert seen["n"] == rx.AUDIT_CANDIDATES == 4000
+
+
+# --- incremental audit persistence / resume ---------------------------------
+
+def _resume_env(monkeypatch):
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+
+
+def _patch_real_audit(monkeypatch, cands, judge, dev_n=4, heldout_n=0):
+    """Route --audit through the real freeze loop with a fake judge.
+
+    The CLI's directory selection, progress replay and promotion run for
+    real; only the corpus and the judge are stubbed.
+    """
+    from src import run_experiment as rx
+    from src.pairs import freeze as fz
+    from src.agents.llm import judge_config_from_env
+    monkeypatch.setattr(rx, "LLMClient", _RecordingClient)
+    monkeypatch.setattr(rx, "judge_config_from_env", judge_config_from_env)
+    monkeypatch.setattr(rx, "load_examples", lambda: [])
+    monkeypatch.setattr(rx, "filter_2hop", lambda examples: [])
+    monkeypatch.setattr(rx, "build_candidates", lambda *a, **kw: cands)
+
+    def real(c, j, **kw):
+        kw["dev_n"], kw["heldout_n"] = dev_n, heldout_n
+        return fz.audit_and_freeze(c, judge, **kw)
+    monkeypatch.setattr(rx, "audit_and_freeze", real)
+
+
+def _toy_audit_pairs(n):
+    from tests.pairs.test_freeze import toy_pair
+    out = []
+    for i in range(n):
+        pair = toy_pair(f"p{i:03d}")
+        pair.available.question = pair.missing.question = f"q{i:03d}?"
+        out.append((pair, []))
+    return out
+
+
+class _CrashJudge:
+    """All-pass gate judge that dies on gate 2 after `fail_after` pairs."""
+    def __init__(self, fail_after=None):
+        self.fail_after = fail_after
+        self.gate2_calls = 0
+    def complete(self, system, user):
+        if "GATE_2" in system:
+            self.gate2_calls += 1
+            if self.fail_after is not None and self.gate2_calls > self.fail_after:
+                raise RuntimeError("provider outage")
+        from tests.pairs.test_freeze import AllPassJudge
+        return AllPassJudge().complete(system, user)
+
+
+def _fake_audit_clock(monkeypatch, names):
+    """Deterministic audit version names, so two audits in one test do not
+    collide on the UTC second."""
+    from src import run_experiment as rx
+    real_new = rx._new_audit_dir
+    it = iter(names)
+    monkeypatch.setattr(rx, "_new_audit_dir",
+                        lambda root="src/data", timestamp=None:
+                        real_new(root, timestamp=next(it)))
+
+
+def test_crashed_audit_leaves_partial_artifact(monkeypatch, tmp_path):
+    # The CLI creates the version dir and progress log; a crash mid-audit must
+    # leave that log on disk (it is the resume anchor).
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _resume_env(monkeypatch)
+    _patch_real_audit(monkeypatch, _toy_audit_pairs(8), _CrashJudge(fail_after=3))
+    with pytest.raises(RuntimeError, match="provider outage"):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    partials = list((tmp_path / "src/data").glob("audit_*/audit_progress.jsonl"))
+    assert len(partials) == 1
+    records = [json.loads(l) for l in partials[0].read_text().splitlines()]
+    assert records[0]["kind"] == "header"
+    assert records[0]["seed"] == 0 and records[0]["candidates"] == 8
+    assert len(records) == 4  # header + 3 finished candidates
+    candidates = records[1:]
+    assert all(r["kind"] == "frozen" for r in candidates)
+    assert [r["pair_id"] for r in candidates] == ["p000", "p001", "p002"]
+    # Incomplete audits never repoint CURRENT_AUDIT or leave canonical files.
+    assert not (tmp_path / "src/data/CURRENT_AUDIT").exists()
+    assert not (partials[0].parent / "pairs_fingerprint.json").exists()
+
+
+def test_resume_audit_skips_finished_pairs_and_promotes(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _resume_env(monkeypatch)
+    _fake_audit_clock(monkeypatch, ["t1", "t2"])
+    # First invocation crashes after 3 of 6 pairs.
+    _patch_real_audit(monkeypatch, _toy_audit_pairs(6), _CrashJudge(fail_after=3))
+    with pytest.raises(RuntimeError):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    crashed = next((tmp_path / "src/data").glob("audit_*"))
+    # Second invocation resumes: a fresh judge sees only the remaining pairs.
+    judge = _CrashJudge(fail_after=None)
+    _patch_real_audit(monkeypatch, _toy_audit_pairs(6), judge)
+    assert rx.main_parsed(["--audit", "--resume-audit", "--hard-quota", "0",
+                           "--model-config", "X"], env={}) == 0
+    assert judge.gate2_calls == 1  # p003's gate 2 only
+    assert (crashed / "dev_pairs.jsonl").exists()
+    assert (crashed / "pairs_fingerprint.json").exists()
+    # Canonical promotion: progress log removed, pointer repointed to resume dir.
+    assert not (crashed / "audit_progress.jsonl").exists()
+    assert (tmp_path / "src/data/CURRENT_AUDIT").read_text().strip() == crashed.name[6:]
+    fp = json.loads((crashed / "pairs_fingerprint.json").read_text())
+    assert fp["resumed"] is True
+    assert fp["counts"]["dev"] == 4
+    from src.pairs.schema import from_jsonl
+    ids = [from_jsonl(l).pair_id
+           for l in (crashed / "dev_pairs.jsonl").read_text().splitlines()]
+    assert ids == ["p000", "p001", "p002", "p003"]
+
+
+def test_resume_audit_without_partial_errors(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _resume_env(monkeypatch)
+    _patch_real_audit(monkeypatch, _toy_audit_pairs(2), _CrashJudge())
+    with pytest.raises(SystemExit) as exc:
+        rx.main_parsed(["--audit", "--resume-audit", "--model-config", "X"], env={})
+    assert "--resume-audit" in str(exc.value)
+    assert "no crashed audit" in str(exc.value)
+
+
+def test_plain_audit_ignores_crashed_partial_and_stays_fresh(tmp_path, monkeypatch):
+    # Default behavior is unchanged: a plain --audit never resumes; it creates
+    # a new version dir and leaves the crashed one untouched.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _resume_env(monkeypatch)
+    _fake_audit_clock(monkeypatch, ["t1", "t2"])
+    _patch_real_audit(monkeypatch, _toy_audit_pairs(6), _CrashJudge(fail_after=3))
+    with pytest.raises(RuntimeError):
+        rx.main_parsed(["--audit", "--hard-quota", "0", "--model-config", "X"],
+                       env={})
+    crashed = next((tmp_path / "src/data").glob("audit_*"))
+    _patch_real_audit(monkeypatch, _toy_audit_pairs(6), _CrashJudge())
+    assert rx.main_parsed(["--audit", "--hard-quota", "0",
+                           "--model-config", "X"], env={}) == 0
+    dirs = sorted((tmp_path / "src/data").glob("audit_*"))
+    assert len(dirs) == 2
+    assert (crashed / "audit_progress.jsonl").exists()  # untouched
+    fresh = [d for d in dirs if d != crashed][0]
+    assert (fresh / "dev_pairs.jsonl").exists()
+    fp = json.loads((fresh / "pairs_fingerprint.json").read_text())
+    assert fp["resumed"] is False
+    # No progress log is left behind by a successful run.
+    assert not (fresh / "audit_progress.jsonl").exists()

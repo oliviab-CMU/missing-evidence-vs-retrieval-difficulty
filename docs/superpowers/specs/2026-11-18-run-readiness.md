@@ -37,6 +37,20 @@ so the run would have ended undersized after spending the whole budget.
   of the latest invocation only.
 - `--workers N` audits N candidates in parallel. The frozen set is identical
   to a sequential run (tested).
+- **Incremental progress / `--resume-audit`.** The audit appends each finished
+  candidate (frozen pair or rejection, with its verdict log) to
+  `audit_<ts>/audit_progress.jsonl` as its chunk completes, and fsyncs. The file
+  opens with a header (seed, candidate count, first/last pair id) that a resume
+  must match. A crash therefore loses at most the in-flight chunk.
+  `--resume-audit` finds the newest crashed audit dir (a progress log with no
+  `pairs_fingerprint.json`), skips already-finished pairs by id, and continues
+  into the same dir; `--resume-audit` with nothing to resume is an error.
+  Resume is **opt-in**: a plain `--audit` still creates a fresh dir and never
+  touches a crashed one (`--fresh` makes that explicit). This keeps default
+  behavior byte-identical to before. On normal completion `write_sets` writes
+  the canonical files and the progress log is deleted; `judge_summary` and
+  `audit_cost_usd` cover only the current invocation, since the replayed calls
+  are free from the judge cache. The fingerprint records `resumed`.
 
 ### 2. One tokenizer for documents and queries
 **Problem.** BM25 used `.lower().split()`, so punctuation stayed on tokens. Every
