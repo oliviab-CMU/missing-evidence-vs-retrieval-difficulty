@@ -508,3 +508,70 @@ def test_verdict_deserializes_without_judge_usage_key():
            "passed": True, "judge_raw": "{}", "reason": "{}"}
     verdict = AuditVerdict(**old)
     assert verdict.judge_usage is None
+
+
+def test_gate1_qualifier_tolerant_answer_accepted_via_quote():
+    # 2026-11-19 census: judge answers "Qu Neng" for gold "Ming general Qu
+    # Neng". The answer is shorter than gold, so the restricted gold⊆prediction
+    # direction rejects it — but the validated quote is genuine pool evidence
+    # containing gold verbatim, so gate-1 tolerates the qualifier.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Qu Neng"},
+        gold="Ming general Qu Neng",
+        bridge_text="The battle was led by Ming general Qu Neng in 1400.",
+        quote="The battle was led by Ming general Qu Neng in 1400.")
+    assert v.passed is True
+
+
+def test_gate1_qualifier_tolerance_rejects_when_neither_has_gold():
+    # Neither the answer nor the quote contains gold -> still a mismatch.
+    v = _run_gate1(
+        judge_says={"derivable": True, "answer": "Zhu Di"},
+        gold="Ming general Qu Neng",
+        bridge_text="The battle was fought in 1400.",
+        quote="The battle was fought in 1400.")
+    assert v.passed is False and "judge_answer_mismatch=Zhu Di" in v.reason
+
+
+def test_gold_leak_ignores_generic_gold_incidental_mention():
+    # "Year" is in gold "Four years" only as a generic alias; "four-year term"
+    # is incidental pool prose, not a leak of the answer.
+    pair = make_pair(distractor_text="The governor serves a four-year term.")
+    pair.missing.answer = "Four years"
+    pair.missing.answer_aliases = ["Year", "year"]
+    assert gold_leak(pair) is None
+
+
+def test_gold_leak_alias_only_at_hop1_entity_is_not_a_leak():
+    # Alias "Iron Maiden" appears in a non-hop-1 paragraph, but the full gold
+    # (the documentary title) is absent there and hop 1 already names the band
+    # — the alias reveals nothing new.
+    pair = make_pair(distractor_text="A song by the English heavy metal band Iron Maiden.")
+    pair.missing.answer = "Classic Albums: Iron Maiden -- The Number of the Beast"
+    pair.missing.answer_aliases = ["Iron Maiden"]
+    # hop-1 paragraph (idx 0) already contains the alias.
+    pair.missing.paragraphs[0] = Paragraph(
+        idx=0, title="Wasted Years",
+        text='"Wasted Years" is a song by the band Iron Maiden.', is_supporting=True)
+    assert gold_leak(pair) is None
+
+
+def test_gold_leak_still_flags_specific_gold_in_unrelated_paragraph():
+    # Genuine leak: the specific gold appears in a paragraph unrelated to the
+    # question and is not the hop-1 entity.
+    pair = make_pair(distractor_text="The railway links Warsaw and Saint Petersburg.")
+    pair.missing.answer = "Saint Petersburg"
+    pair.missing.answer_aliases = []
+    assert gold_leak(pair) == "Saint Petersburg"
+
+
+def test_gate_fails_distinguishably_on_truncated_completion():
+    # A twice-truncated completion surfaces as a marker; the gate must fail
+    # with "llm_truncated" rather than a confusing JSON parse error.
+    from src.agents.llm import TRUNCATION_MARKER
+    v = _judge_with_gate1(TRUNCATION_MARKER)
+    verdicts = audit_pair(make_pair(), v)
+    gate1 = verdicts[0]
+    assert gate1.passed is False
+    assert gate1.reason == "llm_truncated"
+    assert gate1.judge_raw == TRUNCATION_MARKER

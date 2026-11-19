@@ -537,3 +537,53 @@ def test_raw_chat_omits_none_seed(monkeypatch):
     client.chat([{"role": "user", "content": "q"}])
     assert "seed" not in captured
 
+
+
+def _chat_completion_with_reason(content="ok", finish_reason="stop",
+                                 total_tokens=10):
+    completion = _chat_completion(content, total_tokens=total_tokens)
+    completion.choices[0].finish_reason = finish_reason
+    return completion
+
+
+def test_truncation_retries_once_then_succeeds():
+    """finish_reason='length' means the model ran out of budget mid-output
+    (p0023's judge JSON was cut at 2048 tokens). One retry, then a normal stop."""
+    calls = []
+
+    def fake_raw(**kw):
+        calls.append(kw)
+        if len(calls) == 1:
+            return _chat_completion_with_reason('{"derivable": tr', "length")
+        return _chat_completion_with_reason('{"derivable": true}', "stop")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client._raw_chat = fake_raw
+    msg = client.chat([{"role": "user", "content": "q"}])
+    assert msg["content"] == '{"derivable": true}'
+    assert len(calls) == 2  # exactly one retry
+
+
+def test_truncation_twice_raises_distinguishable_error(sleeps):
+    from src.agents.llm import LLMTruncationError
+
+    calls = []
+
+    def fake_raw(**kw):
+        calls.append(kw)
+        return _chat_completion_with_reason('{"derivable": tr', "length")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client._raw_chat = fake_raw
+    with pytest.raises(LLMTruncationError) as e:
+        client.chat([{"role": "user", "content": "q"}])
+    assert len(calls) == 2  # one attempt + one retry, no more
+    assert "length" in str(e.value)
+    assert e.value.partial_content == '{"derivable": tr'
+    # Truncation retries must not sleep like transient backoff.
+    assert sleeps == []
+
+
+def test_truncation_error_is_an_llm_error():
+    from src.agents.llm import LLMError, LLMTruncationError
+    assert issubclass(LLMTruncationError, LLMError)

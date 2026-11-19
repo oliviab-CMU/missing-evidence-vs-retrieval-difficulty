@@ -66,3 +66,23 @@ def test_judge_exposes_wrapped_client_cost():
     fake = FakeLLM([])
     fake.total_cost_usd = 1.25
     assert LLMJudge(fake).total_cost_usd == 1.25
+
+
+def test_judge_returns_truncation_marker_instead_of_aborting():
+    # A twice-truncated completion must not crash the audit: LLMJudge catches
+    # LLMTruncationError and returns the marker so the gate fails with a
+    # distinguishable "llm_truncated".
+    from src.agents.llm import LLMTruncationError, TRUNCATION_MARKER
+
+    class TruncatingClient(LLMClient):
+        def __init__(self):
+            self.cfg = LLMConfig("http://x", "k", "m")
+            self.total_cost_usd = 0.0
+            self.last_usage = None
+            self.total_tokens = 0
+
+        def chat(self, messages, tools=None, max_retries=3,
+                 response_format=None, truncation_retries=1):
+            raise LLMTruncationError("truncated", partial_content='{"deriva')
+
+    assert LLMJudge(TruncatingClient()).complete("s", "u") == TRUNCATION_MARKER
