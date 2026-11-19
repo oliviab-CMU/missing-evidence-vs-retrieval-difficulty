@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from src.pairs.schema import Pair
 from src.env.retrieval import build_bm25
 from src.eval.answer_check import answers_match_lenient, _normalize
+from src.agents.llm import TRUNCATION_MARKER
 
 @dataclass
 class AuditVerdict:
@@ -52,6 +53,27 @@ def _quote_supported_answer(quote: str, answer: str) -> bool:
     if not norm_answer:
         return False
     return norm_answer in _normalize(quote)
+
+def _gold_in_quote(gold: str, aliases: list[str], quote: str) -> bool:
+    """Gold (or an alias) appears verbatim, normalized, inside `quote`.
+
+    Qualifier-tolerant gate-1 fallback: the judge may give a substantively
+    correct but shorter answer ("Qu Neng" for gold "Ming general Qu Neng"),
+    which the restricted gold⊆prediction direction rejects because gold carries
+    a leading role/qualifier. When the quote is already validated as a genuine
+    pool span, a gold-bearing quote is real evidence the answer is derivable,
+    so containment inside the quote is the same standard the pool applies.
+    """
+    norm_quote = _normalize(quote)
+    if not norm_quote:
+        return False
+    for candidate in [gold] + list(aliases or []):
+        norm = _normalize(candidate)
+        # Same >=2-char floor as the answer matcher: one-character aliases
+        # match almost anything and carry no evidence signal.
+        if len(norm) >= 2 and norm in norm_quote:
+            return True
+    return False
 
 def _pool_text(pair: Pair, condition: str) -> str:
     twin = pair.available if condition == "available" else pair.missing
@@ -125,6 +147,24 @@ def bm25_rank(pair: Pair, top_k: int = 5) -> int | None:
 def _leak_norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").lower()).strip()
 
+# Golds/aliases that carry no answer-specific leak signal when they appear on
+# their own. A bare measure/time noun ("year", "month") occurs incidentally in
+# unrelated prose ("four-year term", "the month and date"), and the locality
+# words below were observed matching over-broad text in the 2026-11-19 census
+# (a "Pir Panjal range of the Himalayas" mention does not answer which range
+# separates two regions). The list is deliberately small and curated: anything
+# not listed — including every other one-word proper noun, e.g. "Louisville" —
+# still rejects. When unsure, fail closed.
+_GENERIC_GOLD_TERMS = frozenset({
+    "year", "years", "month", "months", "day", "days", "week", "weeks",
+    "hour", "hours", "time", "times", "percent", "number", "anno",
+    "himalaya", "himalayas",
+})
+
+def _is_generic_gold(normalized: str) -> bool:
+    """True when a normalized gold/alias is too generic to signal a leak."""
+    return normalized in _GENERIC_GOLD_TERMS
+
 def gold_leak(pair: Pair) -> str | None:
     """Return the gold answer/alias appearing verbatim in the missing-twin pool.
 
@@ -134,10 +174,29 @@ def gold_leak(pair: Pair) -> str | None:
     legitimately holds the intermediate answer (and cannot be removed without
     breaking hop 1). The distractor slot is scanned too — the old distractor
     check is subsumed here.
+
+    Two conservative tolerances (2026-11-19 census; 3 of 9 rejections were
+    over-fires):
+
+    * Generic golds/aliases (`_GENERIC_GOLD_TERMS`) are ignored: "Year" in
+      "four-year term" and "month" in "the month and date" say nothing about
+      the answer. A small curated stoplist keeps every other term failing
+      closed.
+    * An alias-only hit is non-fatal when the FULL gold answer is absent from
+      that same paragraph AND the alias is already visible at hop 1 (it occurs
+      in the hop-1 support paragraph's text or is the hop-1 answer). Then the
+      alias names hop-1's own entity and reveals nothing new — e.g. "Iron
+      Maiden" in a paragraph about a song by the band, while the gold is the
+      full documentary title. Alias hits anywhere else still reject.
     """
     twin = pair.missing
     hop1_idx = (twin.decomposition[0].paragraph_support_idx
                 if twin.decomposition else None)
+    hop1 = next((p for p in twin.paragraphs if p.idx == hop1_idx), None)
+    hop1_text = _leak_norm(f"{hop1.title}\n{hop1.text}") if hop1 else ""
+    hop1_answer = _leak_norm(twin.decomposition[0].answer) if twin.decomposition else ""
+    full_gold = _leak_norm(twin.answer)
+    aliases = [_leak_norm(a) for a in (twin.answer_aliases or [])]
     sources = [p for p in twin.paragraphs if p.idx != hop1_idx]
     distractor = twin.distractor
     if distractor is not None and not any(
@@ -145,15 +204,25 @@ def gold_leak(pair: Pair) -> str | None:
             for p in sources):
         # Distractor not in the pool (e.g. a candidate pre-build): still check it.
         sources.append(distractor)
-    golds = [twin.answer] + list(twin.answer_aliases or [])
+    specific_gold = len(full_gold) >= 2 and not _is_generic_gold(full_gold)
     for paragraph in sources:
         haystack = _leak_norm(f"{paragraph.title}\n{paragraph.text}")
-        for gold in golds:
-            needle = _leak_norm(gold)
+        if specific_gold and full_gold in haystack:
+            return twin.answer
+        for gold, needle in zip(twin.answer_aliases or [], aliases):
             # Single-character aliases (e.g. "N") match almost any text; they carry no
             # leak signal and would reject every candidate, so require >= 2 chars.
-            if len(needle) >= 2 and needle in haystack:
-                return gold
+            if len(needle) < 2 or _is_generic_gold(needle) or needle not in haystack:
+                continue
+            # Alias-only hit: harmless when the full answer is not in this
+            # paragraph and hop 1 already exposes the alias. `specific_gold`
+            # guards the "full gold absent" half — a generic full gold was
+            # never going to match here anyway.
+            if (specific_gold and full_gold not in haystack
+                    and (needle in hop1_text
+                         or (hop1_answer and needle in hop1_answer))):
+                continue
+            return gold
     return None
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "
@@ -210,6 +279,10 @@ def _judge_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
 
     A parse failure fails the gate with the raw response preserved.
     """
+    if str(raw).strip() == TRUNCATION_MARKER:
+        # Truncation is a provider failure, not a verdict: fail closed with a
+        # reason that distinguishes it from a genuine judge rejection.
+        return AuditVerdict(pair_id, gate, False, raw, "llm_truncated")
     data, parse_error = _parse(raw)
     if parse_error is not None:
         return AuditVerdict(pair_id, gate, False, raw or "", parse_error)
@@ -241,21 +314,44 @@ def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
     matters: an under-specified answer contained BY gold ("Georgia" for gold
     "Covington, Georgia") is rejected, because the pool may not support the
     full gold.
+
+    Qualifier tolerance (2026-11-19 census): a shorter but substantively
+    correct answer ("Qu Neng" for gold "Ming general Qu Neng") fails
+    gold⊆prediction because gold carries a leading role qualifier. Since the
+    evidence quote is already validated as a genuine pool span, a second
+    acceptance path applies: when the quote contains gold (or an alias)
+    verbatim after normalization, an answer that is a shortened/contained form
+    of gold (answer⊆gold) is accepted. The answer must still be supported by
+    that quote, so evidence discipline is unchanged.
     """
     derivable = data.get("derivable") is True
     answer = _answer_text(data.get("answer"))
     if derivable and not answer:
         return False, "judge_answer_missing"
-    if derivable and answer and not answers_match_lenient(
+    answer_matches = False
+    if derivable and answer:
+        answer_matches = answers_match_lenient(
             answer, pair.available.answer, list(pair.available.answer_aliases or []),
-            require_gold_in_pred=True):
-        return False, f"judge_answer_mismatch={answer}"
+            require_gold_in_pred=True)
     if derivable:
         quote = data.get("evidence_quote")
         if not quote or not str(quote).strip():
             return False, "evidence_quote_missing"
         if not validate_evidence_quote(str(quote), _pool_text(pair, "available")):
             return False, "evidence_quote_not_in_pool"
+        # Qualifier tolerance: a correct-but-shorter answer fails the
+        # gold⊆prediction direction, but the validated quote is genuine pool
+        # evidence — if it contains gold verbatim, the pool does support the
+        # full answer, so an answer that is a shortened form of gold is
+        # accepted (answer⊆gold containment, plus gold in the quote).
+        if not answer_matches and not (
+                answers_match_lenient(
+                    answer, pair.available.answer,
+                    list(pair.available.answer_aliases or []))
+                and _gold_in_quote(pair.available.answer,
+                                   list(pair.available.answer_aliases or []),
+                                   str(quote))):
+            return False, f"judge_answer_mismatch={answer}"
         if not _quote_supported_answer(str(quote), answer):
             return False, "evidence_quote_lacks_answer"
     return derivable, ""

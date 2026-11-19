@@ -8,7 +8,8 @@ from src.pairs.schema import from_jsonl
 from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import build_candidates, audit_and_freeze, pairs_digest, write_sets
 from src.pairs.audit import JudgeClient
-from src.agents.llm import LLMConfig, LLMClient, judge_config_from_env
+from src.agents.llm import (LLMConfig, LLMClient, LLMTruncationError,
+                            TRUNCATION_MARKER, judge_config_from_env)
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
 from src.agents.harness import Harness
 from src.eval.metrics import classify_episode
@@ -84,10 +85,16 @@ class LLMJudge(JudgeClient):
         # Route through LLMClient.chat so judge calls get retries + token
         # accounting on the judge's own client (separate from episode budget).
         schema = (self.TONE_SCHEMA if "GATE_4" in system else self.GATE_SCHEMA)
-        msg = self.client.chat(
-            [{"role": "system", "content": system},
-             {"role": "user", "content": user}],
-            response_format=schema)
+        # A completion truncated twice comes back as a marker, not an exception:
+        # keeping the audit running fails the gate with a distinguishable
+        # reason ("llm_truncated") instead of aborting the whole run.
+        try:
+            msg = self.client.chat(
+                [{"role": "system", "content": system},
+                 {"role": "user", "content": user}],
+                response_format=schema)
+        except LLMTruncationError:
+            return TRUNCATION_MARKER
         return msg.get("content") or ""
 
 # Category renamed at the logging boundary (code term -> proposal term); the
