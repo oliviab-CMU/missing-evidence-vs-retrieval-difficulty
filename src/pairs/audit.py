@@ -4,7 +4,7 @@ import json, re
 from dataclasses import dataclass
 from src.pairs.schema import Pair
 from src.env.retrieval import build_bm25
-from src.eval.answer_check import answers_match
+from src.eval.answer_check import answers_match_lenient
 
 @dataclass
 class AuditVerdict:
@@ -201,7 +201,7 @@ def _judge_verdict(pair_id: str, gate: str, raw: str, check_fn) -> AuditVerdict:
 def _answer_text(answer) -> str:
     """Judge JSON may hold a number (e.g. {"answer": 1960}); normalize to str.
 
-    `answers_match` strips/normalizes strings only, so a numeric payload would
+    Answer matching strips/normalizes strings only, so a numeric payload would
     otherwise raise AttributeError and abort the audit run instead of failing
     the gate.
     """
@@ -211,13 +211,20 @@ def _answer_text(answer) -> str:
 
 
 def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
-    """Derivable AND the judge's stated answer is gold AND its evidence quote
-    is a genuine pool span containing that answer (anti-parametric backstop)."""
+    """Derivable AND the judge's stated answer matches gold AND its evidence
+    quote is a genuine pool span containing that answer (anti-parametric
+    backstop).
+
+    Matching is lenient containment: a verbose paraphrase that contains the
+    gold answer ("Covington, Georgia" for "Covington") is accepted at gate-1,
+    since the pool is still evidence-gated and experiment-time agent scoring
+    remains strict.
+    """
     derivable = data.get("derivable") is True
     answer = _answer_text(data.get("answer"))
     if derivable and not answer:
         return False, "judge_answer_missing"
-    if derivable and answer and not answers_match(
+    if derivable and answer and not answers_match_lenient(
             answer, pair.available.answer, list(pair.available.answer_aliases or [])):
         return False, f"judge_answer_mismatch={answer}"
     if derivable:
@@ -234,9 +241,14 @@ def _gate1_check(data: dict, pair: Pair) -> tuple[bool, str]:
 def _gate2_check(data: dict, pair: Pair) -> tuple[bool, str]:
     """Unanswerable, and the judge's stated answer (when given) is not a leak.
     A derivable=true claim gets the same quote scrutiny as gate-1: fabricated
-    support fails the gate."""
+    support fails the gate.
+
+    Leak detection is lenient containment, which is the fail-closed direction:
+    a paraphrased leak ("About 30,000 troops" for gold "30000") is caught even
+    though strict equality would have missed it.
+    """
     answer = _answer_text(data.get("answer"))
-    if answer and answers_match(
+    if answer and answers_match_lenient(
             answer, pair.missing.answer, list(pair.missing.answer_aliases or [])):
         return False, f"judge_answer_leak={answer}"
     if data.get("derivable") is True:
