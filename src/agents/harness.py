@@ -42,7 +42,7 @@ class Harness:
                   "evidence": SYSTEM_EVIDENCE, "evidence_record": SYSTEM_RECORD_ONLY,
                   "scratchpad": SYSTEM_SCRATCHPAD}[self.policy]
         messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": render_task(twin)}]
+                    {"role": "user", "content": render_task(twin, self.max_turns)}]
         tools = registry.definitions()
         trace = []
         record_msg_index = None  # position of the single live record message
@@ -89,7 +89,7 @@ class Harness:
             entry["confidence"] = None
             entry["read_grace"] = False
             entry["reminded"] = False
-            reported = None  # most recent report_confidence value this turn
+            reported = None  # most recent valid confidence report this turn (any source)
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [_tool_call_name(tc) for tc in msg["tool_calls"]]
                 # Engagement telemetry for the evidence policy: count record
@@ -107,24 +107,29 @@ class Harness:
                     before_rels = set(record.relations) if record is not None else set()
                     event = {"call": copy.deepcopy(tc), "status": "ok"}
                     entry["tool_events"].append(event)
+                    registry.last_confidence = None
                     try:
                         result = self._invoke(registry, tc)
                     except EpisodeEnd as e:
                         event.update(status="terminal", result=e.result)
                         ended = e
+                        if registry.last_confidence is not None:
+                            reported = registry.last_confidence
                         break
                     except Exception as e:  # I1: malformed calls must not kill the episode
                         result = {"error": _error_message(e)}
                         event["status"] = "error"
                     else:
-                        if _tool_call_name(tc) == "report_confidence":
-                            reported = result["confidence"]
                         if record is not None and (
                                 len(record.linked_passages) > before_links
                                 or set(record.relations) - before_rels):
                             record.mark_progress(turn)
                             successful_links += len(record.linked_passages) - before_links
                             successful_relations += len(set(record.relations) - before_rels)
+                    # Confidence rides on task-tool arguments or report_confidence;
+                    # the turn's value is the most recent valid report.
+                    if registry.last_confidence is not None:
+                        reported = registry.last_confidence
                     event["result"] = copy.deepcopy(result)
                     messages.append({"role": "tool", "tool_call_id": tc.get("id") if isinstance(tc, dict) else None,
                                      "content": json.dumps(result, default=str)})

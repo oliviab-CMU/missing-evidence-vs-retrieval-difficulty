@@ -96,3 +96,16 @@ def test_duplicate_links_do_not_resolve_a_reflagged_relation():
     assert not rec.link_passage(1, 0)
     assert rec.unresolved == {1}
     assert rec.linked_passages == [(1, 0)]
+
+
+def test_empty_record_render_prompts_for_relations():
+    text = EvidenceRecord().render()
+    assert "none noted yet" in text and "note_relation" in text
+    assert "Unresolved evidence: none" not in text
+
+
+def test_record_with_all_relations_resolved_still_says_none_unresolved():
+    r = EvidenceRecord()
+    r.note_relation(1, "country of Nissedal")
+    r.link_passage(1, 0)
+    assert "Unresolved evidence: none" in r.render()

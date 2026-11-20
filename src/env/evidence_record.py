@@ -60,6 +60,14 @@ class EvidenceRecord:
         return (turn - self.last_progress_turn) >= patience and bool(self.unresolved)
 
     def render(self) -> str:
+        if not self.relations:
+            # "Unresolved evidence: none" on an empty record told the model
+            # nothing was missing (2026-11-20 smoke: GLM never noted a relation
+            # and looped to the cap). An empty record is not a resolved one.
+            return ("EVIDENCE RECORD\n"
+                    "Required relations: none noted yet. Use note_relation to record "
+                    "each relation the question requires, then link_passage after "
+                    "reading a passage that supports it.")
         lines = ["EVIDENCE RECORD"]
         lines.append("Required relations:")
         for rid in sorted(self.relations):

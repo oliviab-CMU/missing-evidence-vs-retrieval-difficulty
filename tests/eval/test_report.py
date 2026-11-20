@@ -152,3 +152,28 @@ def test_support_read_rate_is_none_without_telemetry():
     p = make_pair()
     agg = aggregate([classify_episode(p, "available", ep("answer", "north"))], [p])
     assert agg["by_condition"]["available"]["correct_with_support_read_rate"] is None
+
+
+def test_aggregate_reports_exhausted_as_abstain_sensitivity():
+    p = make_pair()
+    outs = [classify_episode(p, "available", ep("answer", "north")),
+            classify_episode(p, "missing", ep("exhausted", turns=8))]
+    agg = aggregate(outs, [p])
+    assert agg["by_condition"]["missing"]["success_rate"] == 0.0
+    assert agg["by_condition"]["missing"]["success_rate_exhausted_as_abstain"] == 1.0
+    assert agg["both_decisions_rate"] == 0.0
+    assert agg["both_decisions_rate_exhausted_as_abstain"] == 1.0
+
+
+def test_engagement_summary_predeclared_engagement_rates():
+    evidence = [_ep_result({"relations_noted": 2, "links_made": 0, "forced_abstain": False,
+                            "successful_relations": n, "successful_links": 0})
+                for n in (0, 1, 3, 0)]
+    summary = engagement_summary(evidence)
+    assert summary["relation_engaged_rate"] == 0.5
+    assert summary["report_turn_rate"] is None
+    confidence = [_ep_result({"reports_made": 3, "unreported_turns": 1, "forced_abstain": False}),
+                  _ep_result({"reports_made": 0, "unreported_turns": 4, "forced_abstain": False})]
+    summary = engagement_summary(confidence)
+    assert summary["report_turn_rate"] == 3 / 8
+    assert summary["relation_engaged_rate"] is None

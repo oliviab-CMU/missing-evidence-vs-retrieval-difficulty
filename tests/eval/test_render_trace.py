@@ -49,3 +49,9 @@ def test_cli_filters_by_condition(tmp_path, capsys):
     assert main([str(path), "--condition", "missing"]) == 0
     out = capsys.readouterr().out
     assert "| missing |" in out and "| available |" not in out
+
+
+def test_annotated_search_result_renders_hits_and_note():
+    from src.eval.render_trace import _result_text
+    text = _result_text("search", {"results": [[0, "Nissedal", "snip"]], "note": "repeat"}, 200)
+    assert "[0] Nissedal" in text and "repeat" in text

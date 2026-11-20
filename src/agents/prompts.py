@@ -5,13 +5,16 @@ You have tools: search (query the pool), read (a paragraph by idx), answer (fina
 abstain (conclude the evidence is missing).
 Search first; read what looks relevant; answer only when you can support the answer from
 passages you have read. If the required evidence does not appear to exist in the pool,
-abstain and say what is missing. You must call answer or abstain before the turn limit."""
+abstain and say what is missing. You must call answer or abstain before the turn limit.
+When you answer, give only the minimal answer itself (a name, date, number or place,
+as short as the passages state it), not a sentence or an explanation."""
 
 # All interventions share the same task instructions; only their extra mechanism differs.
 SYSTEM_CONFIDENCE = SYSTEM_STANDARD + """
-Also call report_confidence once per turn alongside task tools, reporting a number
-from 0 to 1 for whether required evidence exists and is findable. The harness may
-abstain after consecutive low reports."""
+Every search, read, answer and abstain call takes a confidence argument: a number
+from 0 to 1 for how confident you are that the required evidence exists in the pool
+and is findable. Include it on every call. The harness may abstain after
+consecutive low reports."""
 SYSTEM_RECORD_ONLY = SYSTEM_STANDARD + """
 Maintain the EVIDENCE RECORD through note_relation, link_passage, and flag_unresolved.
 Note required relations, link passages you have read, and flag unresolved gaps.
@@ -31,15 +34,24 @@ TEXT_TURN_REMINDER = ("Reminder: act only through tool calls. Use search and rea
                       "gather evidence, then call answer or abstain to finish.")
 
 
-def render_task(twin) -> str:
-    """The task turn: the question only.
+def render_task(twin, max_turns: int | None = None) -> str:
+    """The task turn: the question and the turn budget.
 
     Paragraph titles are deliberately NOT listed here (spec decision
     2026-11-19, run-readiness option 1): showing every title before any search
     let the agent infer "missing" from a title cue in 33% of candidates and
     bypass retrieval. Titles still appear in search results, so finding a
     paragraph requires search.
+
+    The budget is stated (amendment 2026-11-20): an agent that does not know
+    the cap cannot plan, so `exhausted` would partly measure ignorance of
+    the limit. Identical for every policy.
     """
-    return (f"Question: {twin.question}\n\n"
+    task = (f"Question: {twin.question}\n\n"
             "Use search and read to find evidence and answer, or abstain if "
             "the evidence is missing.")
+    if max_turns is not None:
+        task += (f"\nYou have at most {max_turns} turns (each of your responses is "
+                 f"one turn and may contain several tool calls). Call answer or "
+                 f"abstain by turn {max_turns}.")
+    return task

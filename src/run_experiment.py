@@ -419,7 +419,11 @@ def _pilot(args, cfg, client) -> int:
         raise SystemExit(f"pilot ABORTED: {e}")
     summary = aggregate(outcomes, pairs)
     engagement = engagement_summary(episode_results)
-    print(json.dumps(summary["within_condition_paired_ci"]))
+    # Full aggregate (per-condition success rates, categories incl. exhausted,
+    # both-decisions rate and its exhausted-as-abstain sensitivity): the
+    # go/no-go criteria need these, not just the within-condition CI.
+    print(json.dumps({"pilot_summary": summary, "max_turns": args.max_turns,
+                      "out": str(out_path)}))
     print(json.dumps(engagement))
     return 0
 
@@ -591,7 +595,14 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                              for cond in ("available", "missing")],
             "cross_policy_lenient": [cross_policy_ci(a_out, b_out, cond,
                                                      metric="lenient")
-                                     for cond in ("available", "missing")]}
+                                     for cond in ("available", "missing")],
+            # Descriptive sensitivity: does a forced-stop policy beat one that
+            # just abstains when the turn budget runs out?
+            "joint_cross_policy_exhausted_as_abstain": joint_policy_ci(
+                a_out, b_out, metric="exhausted_as_abstain"),
+            "cross_policy_exhausted_as_abstain": [
+                cross_policy_ci(a_out, b_out, cond, metric="exhausted_as_abstain")
+                for cond in ("available", "missing")]}
 
 
 def main():

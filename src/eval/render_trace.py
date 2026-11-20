@@ -31,6 +31,10 @@ def _args(call: dict) -> str:
 
 
 def _result_text(name: str, result, limit: int) -> str:
+    if name == "search" and isinstance(result, dict) and "results" in result:
+        # Annotated search (repeated query / confidence note), amendment 2026-11-20.
+        return (_result_text(name, result["results"], limit)
+                + (f"  [note: {result['note']}]" if result.get("note") else ""))
     if name == "search" and isinstance(result, list):
         return "; ".join(f"[{r[0]}] {r[1]}" for r in result if isinstance(r, (list, tuple)))
     return _clip(result, limit)

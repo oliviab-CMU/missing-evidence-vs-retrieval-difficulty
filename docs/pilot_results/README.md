@@ -13,6 +13,10 @@ section updated whenever something was changed for a stated reason.
 | [gate3-root-cause-2026-11-17.md](gate3-root-cause-2026-11-17.md) | Gate-3 failures: ungrounded `#N` queries + retrievability-blind selection | 2026-11-17 |
 | [judge-hardening-2026-11-17.md](judge-hardening-2026-11-17.md) | Strict schema + evidence-quote validator + API fixes; live verification | 2026-11-17 |
 | [trial-audit-rerun-2026-11-18.md](trial-audit-rerun-2026-11-18.md) | Trial re-run: 11/36 frozen (30.6%); gate-1 strictness decision | 2026-11-18 |
+| [trial-audit-rerun-2026-11-19.md](trial-audit-rerun-2026-11-19.md) | Trial re-run: 16/36 frozen (44.4%), lenient gate-1 | 2026-11-19 |
+| [judge-validity-census-2026-11-19.md](judge-validity-census-2026-11-19.md) | Census of judge verdicts; judge fit as validity arbiter | 2026-11-19 |
+| [pilot-readiness-review-2026-11-19.md](pilot-readiness-review-2026-11-19.md) | Pre-pilot review: budget confound, answer wording, turn cap, engagement thresholds | 2026-11-19 |
+| [smoke-test-2026-11-20.md](smoke-test-2026-11-20.md) | Smoke test: all calls 401 (invalid Sail key); preflight + de-cascading added | 2026-11-20 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).

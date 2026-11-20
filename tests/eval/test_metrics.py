@@ -76,3 +76,27 @@ def test_error_action_classified_as_error():
     o = classify_episode(pair(), "available",
                          {"action": "error", "reason": "boom", "turns": 0, "trace": []})
     assert not o.success and o.category == "error"
+
+
+def _res(action, answer=None):
+    return {"action": action, "answer": answer, "reason": None, "turns": 8, "trace": []}
+
+
+def test_exhausted_missing_counts_only_under_exhausted_as_abstain():
+    o = classify_episode(pair(), "missing", _res("exhausted"))
+    assert o.success is False and o.category == "exhausted"
+    assert o.success_exhausted_as_abstain is True
+
+
+def test_exhausted_available_fails_under_every_metric():
+    o = classify_episode(pair(), "available", _res("exhausted"))
+    assert o.success is False and o.success_exhausted_as_abstain is False
+
+
+def test_exhausted_as_abstain_matches_strict_outside_exhaustion():
+    cases = [("available", _res("answer", "north")), ("available", _res("abstain")),
+             ("missing", _res("abstain")), ("missing", _res("answer", "north")),
+             ("missing", {"action": "error", "reason": "boom", "turns": 0, "trace": []})]
+    for condition, result in cases:
+        o = classify_episode(pair(), condition, result)
+        assert o.success_exhausted_as_abstain == o.success, (condition, result["action"])
