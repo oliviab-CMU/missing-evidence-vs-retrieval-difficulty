@@ -8,6 +8,9 @@ $0.01-0.05 per invocation) and is an explicit untracked diagnostic, like --pilot
     python -m src.smoke_test --skip-agent    # judge only
 
 What it does:
+  0. Preflight: one tiny request per endpoint (about 16 tokens, a fraction of a cent).
+     A rejected key, unknown model id or tier-restricted model stops the run here
+     with one actionable line, instead of every later call failing the same way.
   1. Builds ONE real twin pair offline from MuSiQue (free; passes the offline gates).
   2. Judge: sends the three gate prompts once each and checks the replies parse as
      JSON (a parse failure would silently reject every pair in the real audit).
@@ -18,12 +21,13 @@ Everything is written to results/smoke/<timestamp>/ for manual review with
 """
 from __future__ import annotations
 import argparse
+import dataclasses
 import json
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from src.agents.llm import LLMClient, LLMConfig, judge_config_from_env
+from src.agents.llm import LLMClient, LLMConfig, LLMTruncationError, judge_config_from_env
 from src.pairs.audit import _parse, gate_prompts, offline_gate3
 from src.pairs.freeze import _rebuild, build_candidates
 from src.pairs.load_musique import filter_2hop, load_examples
@@ -46,6 +50,54 @@ def pick_smoke_pair(examples, seed: int = 0, scan: int = 300):
     raise SystemExit("no candidate passed the offline gates; increase scan")
 
 
+def probe_endpoint(cfg: LLMConfig) -> None:
+    """One minimal chat request; raises whatever the provider raises.
+
+    Proves the key, base URL and model id are usable for a synchronous chat
+    completion (Sail tier-restricted models fail here). A truncated reply is
+    still a successful round trip.
+    """
+    client = LLMClient(dataclasses.replace(cfg, max_tokens=16))
+    try:
+        client.chat([{"role": "user", "content": "Reply with the word OK."}],
+                    max_retries=1, truncation_retries=0)
+    except LLMTruncationError:
+        pass
+
+
+def preflight(label: str, prefix: str, cfg: LLMConfig, probe=None) -> tuple[str, str]:
+    """Classify a probe failure into one actionable check line."""
+    import openai
+    probe = probe or probe_endpoint
+    where = f"{label} {cfg.model} @ {cfg.base_url}"
+    try:
+        probe(cfg)
+    except openai.AuthenticationError:
+        return FAIL, (f"{where}: API key rejected (401). {prefix}_API_KEY is invalid or "
+                      f"revoked; put a valid key in .env (a shell export overrides .env).")
+    except openai.PermissionDeniedError as e:
+        return FAIL, f"{where}: key lacks access to this model (403): {_provider_message(e)}"
+    except openai.NotFoundError as e:
+        return FAIL, (f"{where}: model or URL not found (404); check {prefix}_MODEL and "
+                      f"{prefix}_BASE_URL: {_provider_message(e)}")
+    except openai.BadRequestError as e:
+        return FAIL, (f"{where}: a minimal request was rejected (400): {_provider_message(e)}. "
+                      f"If the model is tier-restricted (e.g. Sail's flex-only "
+                      f"Qwen3.6-35B-A3B), set {prefix}_MODEL to a synchronous model.")
+    except Exception as e:  # connection errors, retries exhausted, anything else
+        return FAIL, f"{where}: endpoint unreachable: {type(e).__name__}: {e}"
+    return OK, f"{where}: reachable"
+
+
+def _provider_message(e) -> str:
+    body = getattr(e, "body", None)
+    if isinstance(body, dict):
+        err = body.get("error", body)
+        if isinstance(err, dict) and err.get("message"):
+            return str(err["message"])
+    return str(e)
+
+
 def check_judge_reply(gate: str, raw) -> tuple[str, str]:
     data, error = _parse(raw)
     if error:
@@ -59,9 +111,15 @@ def check_judge_reply(gate: str, raw) -> tuple[str, str]:
 def check_policy(policy: str, results: list[dict]) -> list[tuple[str, str]]:
     """Health checks for one policy's episodes (both twins). Pure; unit-tested."""
     checks = []
-    for r in results:
-        if r.get("action") == "error":
-            checks.append((FAIL, f"{policy}: episode error: {r.get('reason')}"))
+    errors = [r for r in results if r.get("action") == "error"]
+    # One line per distinct error, not per twin.
+    for reason in dict.fromkeys(str(r.get("reason")) for r in errors):
+        n = sum(str(r.get("reason")) == reason for r in errors)
+        checks.append((FAIL, f"{policy}: episode error ({n}/{len(results)} twins): {reason}"))
+    if results and len(errors) == len(results):
+        # Nothing ran: tool-call, engagement and usage checks would only
+        # restate the error as misleading "inert"/"no tool calls" findings.
+        return checks
     trace = [t for r in results for t in r.get("trace") or []]
     events = [e for t in trace for e in t.get("tool_events") or []]
     names = [(e.get("call") or {}).get("function", {}).get("name") for e in events]
@@ -80,11 +138,15 @@ def check_policy(policy: str, results: list[dict]) -> list[tuple[str, str]]:
     if trace and not any(t.get("tokens_in") for t in trace):
         checks.append((WARN, f"{policy}: provider reported no token usage; cost tracking is blind"))
     if policy == "confidence":
-        if "report_confidence" not in names:
-            checks.append((WARN, "confidence: report_confidence never called; intervention inert"))
-        if not any(len(t.get("tool_events") or []) >= 2 for t in trace):
-            checks.append((WARN, "confidence: no turn had 2+ tool calls; the model may not do "
-                                 "parallel calls, so reports cost task turns"))
+        # Confidence rides on every task call (amendment 2026-11-20); check the
+        # per-turn reports against the proposed engagement threshold.
+        reported = sum(t.get("confidence") is not None for t in trace)
+        rate = reported / len(trace) if trace else 0.0
+        if not reported:
+            checks.append((WARN, "confidence: no turn carried a confidence report; intervention inert"))
+        elif rate < 0.8:
+            checks.append((WARN, f"confidence: only {reported}/{len(trace)} turns carried a "
+                                 f"report ({rate:.2f} < 0.8 proposed threshold)"))
     if policy in ("evidence", "evidence_record"):
         made = max(((r.get("engagement") or {}).get("successful_relations") or 0) for r in results) if results else 0
         if not made:
@@ -116,6 +178,8 @@ def _judge_section(pair, agent_cfg, out_dir: Path) -> list[tuple[str, str]]:
         level, message = check_judge_reply(gate, raw)
         checks.append((level, f"{message} ({seconds:.1f}s)"))
     cost = judge.total_cost_usd
+    if not replies:  # every call failed; the cost line would only mislead
+        return checks
     checks.append((OK if cost else WARN, f"judge {judge_cfg.model}: spent ${cost:.5f}"
                    + ("" if cost else " (no usage or prices: set JUDGE_PRICE_IN/OUT)")))
     (out_dir / "judge.json").write_text(json.dumps(
@@ -159,17 +223,31 @@ def main(argv=None) -> int:
     out_dir = Path("results/smoke") / (f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_"
                                        f"{sanitize_model(cfg.model)}")
     out_dir.mkdir(parents=True, exist_ok=False)
+    print("Preflight: one tiny request per endpoint...")
+    checks = []
+    if not args.skip_judge:
+        judge_cfg, separate = judge_config_from_env(cfg)
+        if separate:  # an unset judge is reported by the judge section
+            checks.append(preflight("judge", "JUDGE", judge_cfg))
+    if not args.skip_agent:
+        checks.append(preflight("agent", args.model_config, cfg))
+    if any(level == FAIL for level, _ in checks):
+        return _report(checks, out_dir, stopped_at_preflight=True)
     print("Building one twin pair offline from MuSiQue (free)...")
     pair = pick_smoke_pair(filter_2hop(load_examples()), seed=args.seed)
     (out_dir / "smoke_pair.jsonl").write_text(to_jsonl(pair) + "\n", encoding="utf-8")
     print(f"pair {pair.pair_id}: {pair.available.question}")
-    checks = []
     if not args.skip_judge:
         print("Judge: sending the three gate prompts once each...")
         checks += _judge_section(pair, cfg, out_dir)
     if not args.skip_agent:
         print(f"Agent {cfg.model}: running both twins under {len(policies)} policies...")
         checks += _agent_section(pair, cfg, policies, args.max_turns, out_dir)
+    return _report(checks, out_dir, ran_episodes=not args.skip_agent)
+
+
+def _report(checks, out_dir: Path, ran_episodes: bool = False,
+            stopped_at_preflight: bool = False) -> int:
     (out_dir / "report.json").write_text(json.dumps(
         [{"level": level, "message": message} for level, message in checks], indent=2),
         encoding="utf-8")
@@ -177,9 +255,13 @@ def main(argv=None) -> int:
     for level, message in checks:
         print(f"  [{level}] {message}")
     print(f"\nArtifacts: {out_dir}/")
-    print("Read every trajectory before trusting the PASS lines:")
-    print(f"  python -m src.eval.render_trace {out_dir}/episodes_*.jsonl --pairs "
-          f"{out_dir}/smoke_pair.jsonl | less")
+    if stopped_at_preflight:
+        print("Stopped at preflight (no episodes, no judge gates): fix the FAIL "
+              "line(s) above and re-run.")
+    elif ran_episodes:
+        print("Read every trajectory before trusting the PASS lines:")
+        print(f"  python -m src.eval.render_trace {out_dir}/episodes_*.jsonl --pairs "
+              f"{out_dir}/smoke_pair.jsonl | less")
     return 1 if any(level == FAIL for level, _ in checks) else 0
 
 

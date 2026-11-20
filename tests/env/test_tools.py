@@ -131,3 +131,61 @@ def test_search_k_is_capped():
     assert len(reg.call("search", {"query": "text", "k": 20})) == MAX_SEARCH_K == 5
     schema = next(d for d in reg.definitions() if d["function"]["name"] == "search")
     assert schema["function"]["parameters"]["properties"]["k"]["maximum"] == MAX_SEARCH_K
+
+
+# --- amendment 2026-11-20: D (repeated query note) and E (confidence argument) ---
+
+def _registry(**kw):
+    from tests.agents.test_harness import twin
+    from src.env.pool import Pool
+    return ToolRegistry(Pool(twin()), **kw)
+
+
+def test_repeated_identical_query_is_annotated_neutrally():
+    from src.env.tools import REPEAT_QUERY_NOTE
+    reg = _registry()
+    first = reg.call("search", {"query": "Nissedal valley"})
+    assert isinstance(first, list)  # first occurrence: unchanged shape
+    again = reg.call("search", {"query": "  nissedal, VALLEY? "})  # same tokens
+    assert again == {"results": first, "note": REPEAT_QUERY_NOTE}
+    # Neutral: it must not steer toward answering or abstaining.
+    assert "answer" not in REPEAT_QUERY_NOTE and "abstain" not in REPEAT_QUERY_NOTE
+    assert isinstance(reg.call("search", {"query": "Nissedal valley", "k": 2}), list)
+    assert isinstance(reg.call("search", {"query": "Norway"}), list)
+
+
+def test_repeat_note_applies_to_every_policy_registry():
+    from src.env.evidence_record import EvidenceRecord
+    for kw in ({}, {"confidence_mode": True}, {"record": EvidenceRecord()},
+               {"scratchpad_mode": True}):
+        reg = _registry(**kw)
+        reg.call("search", {"query": "Norway", "confidence": 0.5})
+        assert "note" in reg.call("search", {"query": "Norway", "confidence": 0.5})
+
+
+def test_confidence_argument_is_required_on_task_tools_only_in_confidence_mode():
+    from src.env.tools import TASK_TOOLS
+    by_name = {d["function"]["name"]: d["function"]["parameters"]
+               for d in _registry(confidence_mode=True).definitions()}
+    for name in TASK_TOOLS:
+        assert "confidence" in by_name[name]["properties"]
+        assert "confidence" in by_name[name]["required"]
+    assert "report_confidence" in by_name  # still available as an alternative
+    for d in _registry().definitions():
+        assert "confidence" not in d["function"]["parameters"]["properties"]
+
+
+def test_registry_captures_confidence_per_call():
+    reg = _registry(confidence_mode=True)
+    reg.call("search", {"query": "Norway", "confidence": "0.4"})
+    assert reg.last_confidence == 0.4
+    reg.call("read", {"idx": 0})
+    assert reg.last_confidence is None
+    reg.call("report_confidence", {"confidence": 0.2})
+    assert reg.last_confidence == 0.2
+    with pytest.raises(EpisodeEnd):
+        reg.call("abstain", {"reason": "missing", "confidence": 0.1})
+    assert reg.last_confidence == 0.1
+    plain = _registry()
+    plain.call("search", {"query": "Norway", "confidence": 0.9})
+    assert plain.last_confidence is None  # ignored outside confidence mode

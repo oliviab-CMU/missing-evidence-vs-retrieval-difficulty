@@ -16,6 +16,7 @@ section updated whenever something was changed for a stated reason.
 | [trial-audit-rerun-2026-11-19.md](trial-audit-rerun-2026-11-19.md) | Trial re-run: 16/36 frozen (44.4%), lenient gate-1 | 2026-11-19 |
 | [judge-validity-census-2026-11-19.md](judge-validity-census-2026-11-19.md) | Census of judge verdicts; judge fit as validity arbiter | 2026-11-19 |
 | [pilot-readiness-review-2026-11-19.md](pilot-readiness-review-2026-11-19.md) | Pre-pilot review: budget confound, answer wording, turn cap, engagement thresholds | 2026-11-19 |
+| [smoke-test-2026-11-20.md](smoke-test-2026-11-20.md) | Smoke test: all calls 401 (invalid Sail key); preflight + de-cascading added | 2026-11-20 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).

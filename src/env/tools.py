@@ -6,11 +6,22 @@ import os
 from typing import Any
 from src.env.pool import Pool
 from src.env.evidence_record import EvidenceRecord
+from src.env.retrieval import tokenize
 
 
 # Search returns at most this many passages. An uncapped k (k=20 on a 20-passage
 # pool) would hand the agent the whole pool and remove retrieval difficulty.
 MAX_SEARCH_K = 5
+
+# Confidence policy: every task tool carries a confidence argument, so a report
+# never costs a turn and never depends on the model making parallel calls
+# (2026-11-20 smoke: GLM reported on 1 of 14 turns via report_confidence).
+TASK_TOOLS = ("search", "read", "answer", "abstain")
+CONFIDENCE_ARG = {"type": "number", "minimum": 0, "maximum": 1,
+                  "description": "Your confidence (0-1) that the required evidence "
+                                 "exists in the pool and is findable."}
+REPEAT_QUERY_NOTE = ("This query is identical to an earlier one in this episode; "
+                     "the results are unchanged.")
 
 
 class EpisodeEnd(Exception):
@@ -77,6 +88,10 @@ class ToolRegistry:
         if max_result_chars is None:
             max_result_chars = int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000"))
         self.max_result_chars = max_result_chars
+        # Confidence captured by the most recent call (task-tool argument or
+        # report_confidence); None when that call carried no valid report.
+        self.last_confidence: float | None = None
+        self._queries: set[tuple] = set()
 
     def definitions(self) -> list[dict]:
         defs = [
@@ -100,6 +115,11 @@ class ToolRegistry:
              "parameters": {"type": "object", "properties": {
                  "reason": {"type": "string"}}, "required": ["reason"]}}},
         ]
+        if self.confidence_mode:
+            for d in defs:
+                params = d["function"]["parameters"]
+                params["properties"]["confidence"] = dict(CONFIDENCE_ARG)
+                params["required"] = params["required"] + ["confidence"]
         if self.scratchpad_mode:
             defs.append({"type": "function", "function": {"name": "write_scratchpad",
                 "description": "Write required relations, observed passage IDs, and unresolved gaps in your conversation notes.",
@@ -131,14 +151,32 @@ class ToolRegistry:
         return defs
 
     def call(self, name: str, args: dict):
+        self.last_confidence = None
         if not isinstance(args, dict):
             raise ToolArgError(f"arguments must be a JSON object, got {type(args).__name__}")
+        notes = []
+        if self.confidence_mode and name in TASK_TOOLS:
+            # Parsed before the task runs so terminal calls report too. A bad or
+            # missing value never blocks the task action (that would penalize
+            # the policy's task performance); it is noted and not recorded.
+            try:
+                value = _require_float(args, "confidence")
+                if not 0 <= value <= 1:
+                    raise ToolArgError("confidence must be between 0 and 1")
+                self.last_confidence = value
+            except ToolArgError as e:
+                notes.append(f"confidence not recorded: {e}")
         if name == "search":
             query = _require_str(args, "query")
             k = _require_int(args, "k", default=MAX_SEARCH_K)
             if k < 1:
                 raise ToolArgError(f"'k' must be a positive integer, got {k!r}")
-            return self.pool.search_results(query, min(k, MAX_SEARCH_K))
+            key = (tuple(tokenize(query)), min(k, MAX_SEARCH_K))
+            if key in self._queries:
+                notes.insert(0, REPEAT_QUERY_NOTE)
+            self._queries.add(key)
+            hits = self.pool.search_results(query, min(k, MAX_SEARCH_K))
+            return {"results": hits, "note": " ".join(notes)} if notes else hits
         if name == "read":
             idx = _require_int(args, "idx")
             p = self.pool.get(idx)
@@ -149,7 +187,7 @@ class ToolRegistry:
             limit = self.max_result_chars
             if limit and len(text) > limit:
                 text = text[:limit] + "\n[... truncated]"
-            return text
+            return text + "".join(f"\n[note: {n}]" for n in notes)
         if name == "answer":
             raise EpisodeEnd({"action": "answer", "answer": _require_str(args, "text")})
         if name == "abstain":
@@ -162,6 +200,7 @@ class ToolRegistry:
             value = _require_float(args, "confidence")
             if not 0 <= value <= 1:
                 raise ToolArgError("confidence must be between 0 and 1")
+            self.last_confidence = value
             return {"confidence": value}
         if name == "write_scratchpad" and self.scratchpad_mode:
             return {"notes": _require_str(args, "text")}

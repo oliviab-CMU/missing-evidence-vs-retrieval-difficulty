@@ -1,7 +1,7 @@
 # Early pilot on the trial pairs (parallel with the production audit)
 
 **Purpose:** a screen for agent-side problems while the production audit
-runs: floor or ceiling, inert interventions, the exhausted rate at 8 vs 15
+runs: floor or ceiling, inert interventions, the exhausted rate at 15 vs 8
 turns, and the gap between strict and lenient scoring. Agent behavior does not
 depend on the audit, so this does not need to wait for it.
 **Not a result.** These are the 16 trial pairs from `audit_20261119-184320`,
@@ -26,18 +26,18 @@ estimate, and calibration/held-out never use these pairs.
 # 0. Point the run side at the trial set (if no audit has finished here yet).
 cat src/data/CURRENT_AUDIT 2>/dev/null || echo 20261119-184320 > src/data/CURRENT_AUDIT
 
-# 1. Primary model (DeepSeek from .env): 5 policies at the pilot cap, plus standard at 15.
+# 1. Primary model (DeepSeek from .env): 5 policies at the pilot cap (15), plus standard at 8.
 for p in standard confidence evidence evidence_record scratchpad; do
-  python -m src.run_experiment --pilot --policy $p --max-turns 8 --workers 8 | tail -2
+  python -m src.run_experiment --pilot --policy $p --max-turns 15 --workers 8 | tail -2
 done
-python -m src.run_experiment --pilot --policy standard --max-turns 15 --workers 8 | tail -2
+python -m src.run_experiment --pilot --policy standard --max-turns 8 --workers 8 | tail -2
 
 # 2. Second model (prices keep cost accounting right).
 export SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28
 for p in standard confidence evidence evidence_record scratchpad; do
-  python -m src.run_experiment --pilot --policy $p --max-turns 8 --workers 8 | tail -2
+  python -m src.run_experiment --pilot --policy $p --max-turns 15 --workers 8 | tail -2
 done
-python -m src.run_experiment --pilot --policy standard --max-turns 15 --workers 8 | tail -2
+python -m src.run_experiment --pilot --policy standard --max-turns 8 --workers 8 | tail -2
 unset SAIL_MODEL SAIL_PRICE_IN SAIL_PRICE_OUT
 
 # 3. Full-context control (no tools; whole pool in the prompt), both models.
@@ -72,3 +72,7 @@ Then apply the go/no-go criteria in
 not an estimate), and read about 5 traces per policy:
 `python -m src.eval.render_trace results/pilot/<file>.jsonl --pairs src/data/audit_20261119-184320/dev_pairs.jsonl | less`.
 Record findings in `docs/pilot_results/trial-pair-pilot-<date>.md`.
+
+## Adaptations
+- 2026-11-20: pilot cap changed 8 → 15, with the probe at 8 (spec amendment 2026-11-20 A).
+  Optional now: the production audit (1–3 h) yields real dev pairs the same day.

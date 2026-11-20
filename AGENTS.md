@@ -62,6 +62,10 @@ Evidence stopping is PROGRESS-based, not activity-based. A first read grants the
 next model response an opportunity to link evidence; repeated reads do not. Only
 new relation IDs and unique relation/passage links reset progress. Links require
 reads. The agent's terminal action takes precedence over a forced stop.
+The task turn states the turn budget. An empty evidence record asks for relations
+(it never reads as resolved). Confidence reports ride on every task call's
+`confidence` argument. A repeated identical search gets a neutral note. See the
+2026-11-20 amendment.
 
 Log full tool calls/results/errors, confidence, snapshots, attempted and successful
 mutations, usage, and actual calls. A correct answer is not proof of grounding;

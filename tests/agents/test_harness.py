@@ -531,3 +531,66 @@ def test_every_policy_prompt_asks_for_a_minimal_answer():
         text = getattr(prompts, name)
         assert text.startswith(prompts.SYSTEM_STANDARD), name
         assert "only the minimal answer" in text, name
+
+
+# --- amendment 2026-11-20: smoke-test fixes B (budget), C (empty record), E (confidence) ---
+
+def test_task_turn_states_the_turn_budget_for_every_policy():
+    from src.agents.prompts import render_task
+    assert "at most 8 turns" in render_task(twin(), max_turns=8)
+    assert "turns" not in render_task(twin())  # no budget given, none stated
+    first_user = set()
+    for policy in ("standard", "confidence", "evidence", "evidence_record", "scratchpad"):
+        llm = FakeLLM([tool_msg("answer", {"text": "north"})])
+        Harness(llm, policy=policy, max_turns=12).run_episode(twin())
+        task = llm.calls[0]["messages"][1]["content"]
+        assert "at most 12 turns" in task and "by turn 12" in task
+        first_user.add(task)
+    assert len(first_user) == 1  # identical wording across policies
+
+
+def test_empty_evidence_record_does_not_claim_nothing_is_unresolved():
+    llm = FakeLLM([tool_msg("answer", {"text": "north"})])
+    Harness(llm, policy="evidence").run_episode(twin())
+    records = [m["content"] for m in llm.calls[0]["messages"]
+               if m.get("role") == "user" and str(m.get("content")).startswith("EVIDENCE RECORD")]
+    assert len(records) == 1
+    record_msg = records[0]
+    assert "none noted yet" in record_msg and "note_relation" in record_msg
+    assert "Unresolved evidence: none" not in record_msg
+
+
+def test_confidence_argument_on_task_calls_counts_as_a_report():
+    llm = FakeLLM([tool_msg("search", {"query": "Nissedal", "confidence": 0.8}),
+                   tool_msg("read", {"idx": 0, "confidence": 0.7}),
+                   tool_msg("answer", {"text": "north", "confidence": 0.9})])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "answer"
+    assert [t["confidence"] for t in r["trace"]] == [0.8, 0.7, 0.9]
+    assert r["engagement"]["reports_made"] == 3
+    assert r["confidence_unreported_turns"] == 0
+
+
+def test_low_confidence_on_task_calls_triggers_forced_abstain():
+    llm = FakeLLM([tool_msg("search", {"query": "a", "confidence": 0.1}),
+                   tool_msg("search", {"query": "b", "confidence": 0.05}),
+                   tool_msg("answer", {"text": "never reached"})])
+    r = Harness(llm, policy="confidence", confidence_threshold=0.3,
+                conf_patience=2).run_episode(twin())
+    assert r["action"] == "abstain" and r["turns"] == 2
+    assert r["engagement"]["forced_abstain"] is True
+
+
+def test_missing_or_invalid_confidence_never_blocks_the_task_action():
+    llm = FakeLLM([tool_msg("search", {"query": "Nissedal"}),
+                   tool_msg("read", {"idx": 0, "confidence": 1.5}),
+                   tool_msg("answer", {"text": "north"})])
+    r = Harness(llm, policy="confidence").run_episode(twin())
+    assert r["action"] == "answer"
+    search = r["trace"][0]["tool_events"][0]
+    assert search["status"] == "ok" and search["result"]["results"]
+    assert "confidence not recorded" in search["result"]["note"]
+    read = r["trace"][1]["tool_events"][0]
+    assert read["status"] == "ok" and "Nissedal" in read["result"]
+    assert "confidence not recorded" in read["result"]
+    assert r["confidence_unreported_turns"] == 3

@@ -59,7 +59,8 @@ Suite: 435 passed on top of `main` at `aecd371`.
 
 ## Pending team decisions
 1. Engagement thresholds (proposed: relations ≥ 0.5, confidence reports ≥ 0.8).
-2. Turn cap for calibration/held-out, frozen after the pilot.
+2. Turn cap for calibration/held-out, frozen after the pilot. *(2026-11-20: pilot
+   cap set to 15 with a probe at 8, from smoke-test evidence; amendment A.)*
 3. Primary scoring rule (strict unchanged unless the pilot's strict/lenient gap
    stays large; decide before held-out).
 

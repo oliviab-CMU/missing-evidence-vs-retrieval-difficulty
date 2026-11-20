@@ -166,6 +166,7 @@ If a strict gain disappears under this sensitivity, report it as a budget effect
 as evidence recognition.
 
 ### 3. Turn cap
+*Superseded by the 2026-11-20 amendment (A): the pilot now uses 15, with a probe at 8.*
 The pilot uses `--max-turns 8` (decision 2026-11-17, `model-fit-review`). Standard
 is also piloted at 15 so the exhausted rate can be compared across caps. Since then
 two changes have made the task harder: search returns at most 5 hits, and the task
@@ -190,3 +191,58 @@ Strict stays primary and lenient descriptive. The pilot reports the gap between
 strict and lenient available-twin accuracy. If the gap stays large even with the
 minimal-answer instruction, the team decides before held-out whether to change the
 primary metric. It is not changed after outcomes are seen.
+
+## Amendment 2026-11-20: fixes from the live smoke test
+
+Evidence: [smoke-test-2026-11-20](../../pilot_results/smoke-test-2026-11-20.md)
+(one pair, both agent models, all five policies). These are mechanical fixes,
+justified by reading the traces, not by comparing outcomes across policies. They
+change `code_sha256`; no pilot, calibration or held-out episodes exist yet, so
+nothing needs re-running except the smoke test itself.
+
+### A. Turn cap: 15 (supersedes the 2026-11-19 §3 pilot cap of 8)
+GLM-5.3-Flash needed 8–12 turns to abstain correctly on missing twins, so at 8
+most of those episodes would end `exhausted` and the cap would decide the
+outcome. The reason for choosing 8, near-exhaustive reading of the 20-passage
+pool, was not observed: no episode read more than 6 passages (with search k ≤ 5
+and no titles in the task prompt). The pilot uses `--max-turns 15` for every
+policy (the CLI default), plus one standard run at 8 as a probe. The cap is
+confirmed after the pilot and then frozen for calibration and held-out runs.
+
+### B. The task turn states the turn budget (all policies)
+`render_task(twin, max_turns)` adds: "You have at most N turns (each of your
+responses is one turn and may contain several tool calls). Call answer or abstain
+by turn N." Before this, the prompt only said "before the turn limit", so
+`exhausted` partly measured not knowing the limit. The wording is identical for
+every policy (tested).
+
+### C. An empty evidence record no longer reads as "resolved"
+With no relations noted, `EvidenceRecord.render()` now says "Required relations:
+none noted yet. Use note_relation to record each relation the question requires,
+then link_passage after reading a passage that supports it." It previously
+rendered "Unresolved evidence: none", which tells the model nothing is missing.
+In the smoke test, GLM under the evidence policy never noted a relation, so the
+progress-based stop (which needs unresolved relations) could not fire, and it
+looped to the cap. The stopping rule itself is unchanged. This affects the
+evidence and evidence_record policies equally.
+
+### D. A repeated identical search is annotated (all policies)
+A search whose tokenized query and k match an earlier search in the same episode
+returns `{"results": [...], "note": "This query is identical to an earlier one in
+this episode; the results are unchanged."}`. A first occurrence keeps the plain
+list shape. The note is deliberately neutral: it does not suggest answering or
+abstaining, so it does not steer the decision under study. Motivation: GLM
+repeated the same two queries for 10 turns. Tokenization is the shared
+`src/env/retrieval.tokenize`.
+
+### E. Confidence travels on every task call (confidence policy only)
+In the confidence policy, `search`, `read`, `answer` and `abstain` take a
+required `confidence` argument (0–1, whether the required evidence exists and is
+findable). `report_confidence` remains as an alternative. A turn's value is the
+most recent valid report from either source. Why: with a separate tool, a report
+needed an extra parallel call; GLM reported on 1 of 14 turns, DeepSeek on 5 of 8.
+A missing or invalid value never blocks the task action, since that would
+penalize the policy's answers. Instead the result carries a "confidence not
+recorded" note, and the turn counts as unreported. The threshold and patience
+logic are unchanged. The smoke test now warns when fewer than 80% of turns carry
+a report (the proposed engagement threshold, §4 of the 2026-11-19 amendment).
