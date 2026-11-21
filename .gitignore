@@ -5,10 +5,9 @@ __pycache__/
 venv/
 .env
 
-# Experiment outputs (2026-11-20: results/ ungitignored so teammates can see
-# smoke + pilot artifacts; runs/ and loose *.log files stay ignored)
-runs/
-*.log
+# Experiment outputs are tracked on purpose (2026-11-20, permanent):
+# results/ holds smoke + pilot artifacts shared with the team.
+
 
 # Generated pair data (frozen pair sets, audit verdicts — produced by
 # --audit, regenerated per run; keep only the .gitkeep placeholder)
