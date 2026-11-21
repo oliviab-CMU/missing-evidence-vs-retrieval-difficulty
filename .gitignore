@@ -5,10 +5,9 @@ __pycache__/
 venv/
 .env
 
-# Experiment outputs
-results/
+# Experiment outputs (2026-11-20: results/ ungitignored so teammates can see
+# smoke + pilot artifacts; runs/ and loose *.log files stay ignored)
 runs/
-logs/
 *.log
 
 # Generated pair data (frozen pair sets, audit verdicts — produced by

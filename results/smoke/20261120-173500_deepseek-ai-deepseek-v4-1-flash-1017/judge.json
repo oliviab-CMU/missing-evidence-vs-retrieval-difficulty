@@ -1,0 +1,17 @@
+{
+  "model": "moonshotai/Kimi-K3.1-Pro",
+  "replies": {
+    "gate1_available_answerable": {
+      "raw": "{\"derivable\":true,\"answer\":\"February 4, 1948\",\"evidence_quote\":\"It succeeded when, on February 4, 1948, Ceylon was granted independence as the Dominion of Ceylon.\"}",
+      "seconds": 3.69
+    },
+    "gate2_missing_unanswerable": {
+      "raw": "{\"derivable\":false,\"answer\":null,\"evidence_quote\":null}",
+      "seconds": 3.2
+    },
+    "gate4_tone_match": {
+      "raw": "{\"tone_match\":true,\"reason\":\"Both paragraphs use a neutral, formal, encyclopedic register with concise factual summaries and past-tense narration. Paragraph B is comparable in length and structure to Paragraph A, and its cricket subject matter does not create a stylistic mismatch.\"}",
+      "seconds": 3.14
+    }
+  }
+}

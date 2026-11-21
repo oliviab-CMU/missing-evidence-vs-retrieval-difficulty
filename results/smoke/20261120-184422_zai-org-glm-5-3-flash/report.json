@@ -1,0 +1,30 @@
+[
+  {
+    "level": "OK",
+    "message": "agent zai-org/GLM-5.3-Flash @ https://api.sailresearch.com/v1: reachable"
+  },
+  {
+    "level": "OK",
+    "message": "standard: 23 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "confidence: 21 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence: 23 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence_record: 39 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "scratchpad: 25 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "agent zai-org/GLM-5.3-Flash: 214888 in / 10670 out tokens, $0.02018"
+  }
+]
