@@ -8,8 +8,14 @@ depend on the audit, so this does not need to wait for it.
 built before the candidate-supply fixes. Nothing here goes in the paper as an
 estimate, and calibration/held-out never use these pairs.
 
-**Cost (estimated):** about 16 pairs × 2 twins × 7 runs × 2 models ≈ 450 episodes
-× ~$0.003–0.005 ≈ **$1.5–2.5**, plus a full-context control of about $0.20.
+**Cost (measured, DeepSeek arm, 2026-11-20):** about $0.03–0.07 per episode —
+roughly **$1–2.2 per 32-episode run**, ~10× the original estimate below.
+Episodes at cap 15 use ~14k input tokens each. Five policies plus the cap-8
+probe came to $7.03 (standard 2.08, confidence 2.18, evidence 0.91,
+evidence_record 1.86); early-abstaining policies cost least. A full two-model
+pilot projects to **about $20–22** including the full-context control.
+**Cost (original estimate, obsolete):** 450 episodes × ~$0.003–0.005 ≈
+**$1.5–2.5**, plus a full-context control of about $0.20.
 **Runtime (estimated):** about 5–10 min per run with `--workers 8`.
 
 ## Prerequisites
@@ -78,3 +84,6 @@ Record findings in `docs/pilot_results/trial-pair-pilot-<date>.md`.
 ## Adaptations
 - 2026-11-20: pilot cap changed 8 → 15, with the probe at 8 (spec amendment 2026-11-20 A).
   Optional now: the production audit (1–3 h) yields real dev pairs the same day.
+- 2026-11-20 (evening): first DeepSeek runs measured $0.03–0.07 per episode
+  (~10× the original estimate). Cost section updated with measured numbers;
+  the full two-model pilot projects to about $20–22.
