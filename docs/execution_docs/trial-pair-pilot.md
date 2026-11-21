@@ -15,11 +15,13 @@ estimate, and calibration/held-out never use these pairs.
 ## Prerequisites
 - Branch `fix/pilot-readiness-2026-11-19` (or `main` after it merges), with the
   commit checked out and no local edits: results record `git_commit`.
+  *(Met 2026-11-20: main at `8eadc36`, clean tree.)*
 - `.env` with `SAIL_API_KEY`, `SAIL_BASE_URL`, `SAIL_MODEL` (DeepSeek primary),
-  `SAIL_PRICE_IN/OUT`.
+  `SAIL_PRICE_IN/OUT`. *(Met; the post-fix smoke re-run passed on both models —
+  see `../pilot_results/smoke-test-2026-11-20.md`.)*
 - The trial audit directory `src/data/audit_20261119-184320/` (gitignored; copy
   it from the teammate who ran it). It must contain `dev_pairs.jsonl` and
-  `pairs_fingerprint.json`.
+  `pairs_fingerprint.json`. *(Met on the pilot machine.)*
 
 ## Steps
 ```sh

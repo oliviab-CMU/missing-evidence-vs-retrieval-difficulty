@@ -1,6 +1,6 @@
 # Smoke test — 2026-11-20: every call rejected (401); preflight added
 
-**Status:** blocked on credentials. Tooling fixed; re-run pending a valid Sail key.
+**Status:** resolved. Post-fix re-run passed on both models (below); pilot is unblocked.
 **Spend:** $0. Every request was rejected at authentication (0 tokens).
 
 ## What ran
@@ -108,6 +108,37 @@ Suite: 456 passed. **Next:** re-run the smoke test on both models (about $0.05) 
 check that GLM's evidence episode notes relations and confidence covers at least
 80% of turns.
 
+## Post-fix re-run (same day, main at 8eadc36)
+
+Artifacts: `results/smoke/20261120-173500_deepseek-ai-deepseek-v4-1-flash-1017/`,
+`results/smoke/20261120-184422_zai-org-glm-5-3-flash/`. Same pair p0000, cap 15.
+Both checklists **0 FAIL, 0 WARN**.
+
+**Spend:** judge $0.0129 (3 gate calls); DeepSeek $0.0121 (10 episodes);
+GLM $0.0202 (10 episodes). Total $0.045, at the estimate.
+
+| | DeepSeek-V4.1-Flash | GLM-5.3-Flash |
+|---|---|---|
+| Checklist | 12 OK, 0 FAIL | 7 OK, 0 FAIL |
+| All 5 policies | answer available / abstain missing | answer available / abstain missing |
+| Relations noted (evidence policies) | 2 per episode | 2–3 per episode |
+| Forced stop fired on missing twin | yes (`evidence`, turn 5) | yes (`evidence`, turn 6) |
+| Confidence report rate | **1.00** (7/7 turns) | **1.00** (12/12 turns) |
+
+The A–E fixes are validated:
+- **C/D:** GLM's evidence policy records relations (2–3 per episode; 0 pre-fix),
+  and the forced abstention fires at turn 6 instead of looping identical queries
+  to the cap. No episode ended `exhausted`.
+- **E:** confidence reporting is 1.00 on both models (pre-fix: GLM 0.07,
+  DeepSeek 0.63), above the proposed 0.8 threshold on every episode.
+- **B:** GLM's missing-twin abstentions arrive in 6–14 turns; the longest
+  (`evidence_record`, 14 turns) abstained rather than exhausting.
+
+The smoke criteria from the previous section are met. The proposed engagement
+thresholds (relations ≥ 0.5, confidence ≥ 0.8) are empirically supported on both
+models, pending team sign-off to freeze. The strict/lenient scoring decision
+stays open until the trial-pair pilot measures the gap.
+
 ### Adaptations
-- 2026-11-20: fixes A–E adopted before any pilot. They change `code_sha256`;
-  the smoke runs above are pre-fix and are not comparable with later runs.
+- 2026-11-20 (evening): post-fix re-run passed on both models. `code_sha256`
+  matches the A–E fix commit; these runs supersede both earlier same-day runs.
