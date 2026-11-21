@@ -100,3 +100,16 @@ def test_frozen_hard_value_roundtrip():
     restored = from_jsonl(to_jsonl(p))
     assert restored.hard is True
     assert restored == p
+
+
+def test_frozen_hard_false_is_emitted_not_omitted():
+    # The None guard must not be a falsy check: an easy frozen pair (hard=False)
+    # must keep its key, or difficulty stratification would silently vanish.
+    import json
+    p = make_pair()
+    p.hard = False
+    d = json.loads(to_jsonl(p))
+    assert d["hard"] is False
+    restored = from_jsonl(to_jsonl(p))
+    assert restored.hard is False
+    assert restored == p

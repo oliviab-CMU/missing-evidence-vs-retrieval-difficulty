@@ -485,7 +485,7 @@ def test_hard_flag_defaults_off_and_is_backward_compatible():
     assert from_jsonl(_json.dumps(d)).hard is None
 
 
-
+def test_pairs_digest_is_order_independent():
     from src.pairs.freeze import pairs_digest
     a, b = toy_pair("p001"), toy_pair("p002")
     assert pairs_digest([a, b]) == pairs_digest([b, a])
