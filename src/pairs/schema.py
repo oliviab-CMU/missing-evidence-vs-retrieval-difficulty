@@ -50,7 +50,14 @@ class Pair:
     hard: Optional[bool] = None
 
 def to_jsonl(obj) -> str:
-    return json.dumps(asdict(obj), ensure_ascii=False)
+    d = asdict(obj)
+    if d.get("hard") is None:
+        # Records frozen before the `hard` field existed carry no `hard` key,
+        # and `from_jsonl` leaves it None. Emitting an explicit null would
+        # break round-trip fidelity and shift `pairs_digest`, so a None is
+        # written back as an omission, exactly as the audit froze it.
+        d.pop("hard", None)
+    return json.dumps(d, ensure_ascii=False)
 
 def from_jsonl(line: str):
     d = json.loads(line)

@@ -76,3 +76,27 @@ def test_legacy_record_without_schema_version_defaults():
     d = json.loads(to_jsonl(make_pair()))
     del d["schema_version"]
     assert from_jsonl(json.dumps(d)).schema_version == SCHEMA_VERSION
+
+
+def test_pre_hard_roundtrip_omits_hard():
+    # Records frozen before the `hard` field existed carry no `hard` key.
+    # Re-serializing them with an explicit null shifted `pairs_digest` and
+    # made the frozen-set verification reject sound files. A None `hard` must
+    # round-trip to the same bytes the audit froze.
+    import json
+    d = json.loads(to_jsonl(make_pair()))
+    assert "hard" not in d  # candidate pairs never carry the key
+    restored = from_jsonl(json.dumps(d))
+    assert restored.hard is None
+    assert "hard" not in json.loads(to_jsonl(restored))
+
+
+def test_frozen_hard_value_roundtrip():
+    import json
+    p = make_pair()
+    p.hard = True
+    d = json.loads(to_jsonl(p))
+    assert d["hard"] is True
+    restored = from_jsonl(to_jsonl(p))
+    assert restored.hard is True
+    assert restored == p

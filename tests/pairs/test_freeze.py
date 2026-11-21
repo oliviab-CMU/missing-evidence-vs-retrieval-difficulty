@@ -481,7 +481,7 @@ def test_hard_flag_defaults_off_and_is_backward_compatible():
     from src.pairs.schema import from_jsonl, to_jsonl
     import json as _json
     d = _json.loads(to_jsonl(toy_pair("old")))
-    del d["hard"]
+    assert "hard" not in d  # a None hard serializes as an omission
     assert from_jsonl(_json.dumps(d)).hard is None
 
 
