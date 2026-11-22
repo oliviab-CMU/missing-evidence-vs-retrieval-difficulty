@@ -1,9 +1,13 @@
 # Trial-pair pilot — 2026-11-20
 
-**Status:** complete for the 12 policy runs; full-context control deferred (budget).
-**Spend:** $23.52 of the $25 cap (episodes: DeepSeek $11.22, GLM $12.15, smoke
-$0.14, judge $0.0129). Per-episode cost ~$0.07–0.13 — ~10× the doc's original
-estimate, which is corrected in `execution_docs/trial-pair-pilot.md`.
+**Status:** complete for the 12 policy runs; full-context control deferred.
+**Spend (corrected 2026-11-21):** **$0.95** for the 384 pilot episodes (DeepSeek
+$0.46, GLM $0.49; about $0.0025 per episode), recomputed from the committed
+results with `python -m src.eval.cost results/pilot/*.jsonl`. Smoke and judge
+spend is as reported (about $0.15, not recomputed), so the session total is
+about $1.10. The originally reported $23.52 (DeepSeek $11.22, GLM $12.15)
+summed the per-row running total `total_cost_usd`, overstating spend about 25×.
+The original estimate ($1.5–2.5) was right.
 **Not a result.** 16 trial pairs from `audit_20261119-184320`, n=16 per cell;
 nothing here goes in the paper. These numbers are a screen.
 
@@ -88,3 +92,10 @@ thresholds. `render_trace` commands in `execution_docs/trial-pair-pilot.md`.
   replaced the estimate in `trial-pair-pilot.md` same day.
 - 2026-11-20: stopped before the full-context control at $23.52 of a $25 cap
   per operator instruction; control deferred, not cancelled.
+- **2026-11-21 correction:** both entries above rest on a summing error.
+  `total_cost_usd` in each row is the client's running total, so summing rows
+  counts early episodes once per later row. The real spend was $0.95 for the
+  pilot (about $1.10 with smoke), far under the $25 cap, so the full-context
+  control was not budget-blocked. Fix: rows now carry `episode_cost_usd`,
+  `--pilot` prints `run_cost_usd`, and `python -m src.eval.cost` computes spend
+  for new and legacy files. The behavioral findings above are unaffected.

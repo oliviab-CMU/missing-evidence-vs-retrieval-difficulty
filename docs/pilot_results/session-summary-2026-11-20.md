@@ -28,9 +28,10 @@ raw episode files are committed under `results/`.
 4. **Trial-pair pilot ran clean** on the fixed main: 12 runs (5 policies ×
    cap 15 + standard probe at cap 8, both models), 384 episodes.
    Results: `trial-pair-pilot-2026-11-20.md`. **All go/no-go gates pass.**
-5. **Cost doc corrected**: the pilot's original $1.5–2.5 estimate ran ~10×
-   low. Measured: $0.07–0.13 per episode, per-run $0.91–2.18 (DeepSeek) /
-   $1.9–2.2 (GLM). `trial-pair-pilot.md` now leads with measured numbers.
+5. **Cost doc corrected** *(itself corrected 2026-11-21; see Spend accounting)*:
+   this said the pilot's $1.5–2.5 estimate ran ~10× low, at $0.07–0.13 per
+   episode. The real figure is about $0.0025 per episode and $0.04–0.12 per run;
+   the estimate was right.
 
 ## Pilot headline (strict scoring, 16 trial pairs — a screen, not a result)
 
@@ -58,17 +59,20 @@ gap is real **only for GLM** (~19%, wording), DeepSeek ≤ 6%.
    both models); `evidence_record` shows none on DeepSeek. Read traces first.
 4. Scoring rule (strict vs lenient) after reading GLM traces.
 
-## Spend accounting (of a $25 cap)
+## Spend accounting (of a $25 cap) — corrected 2026-11-21
 
-| Item | Cost |
-|---|---|
-| Smoke re-runs + judge gates | $0.15 |
-| DeepSeek pilot arm (6 runs) | $11.22 |
-| GLM pilot arm (6 runs) | $12.15 |
-| **Total** | **$23.52** |
+| Item | Cost (corrected) | Originally reported |
+|---|---|---|
+| Smoke re-runs + judge gates | $0.15 (as reported) | $0.15 |
+| DeepSeek pilot arm (6 runs) | **$0.46** | $11.22 |
+| GLM pilot arm (6 runs) | **$0.49** | $12.15 |
+| **Total** | **≈ $1.10** | $23.52 |
 
-The full-context control (~$0.40 estimate, up to ~$2 at observed 10×) was
-**deferred, not cancelled**, to stay under the cap. Run it on a fresh budget
+The original figures summed each row's `total_cost_usd`, which is the client's
+running total, so early episodes were counted once per later row (about 25×
+overstatement). Recompute with `python -m src.eval.cost results/pilot/*.jsonl`.
+The full-context control was deferred to stay under the cap, but at real prices
+it costs well under $1 (estimated), so nothing blocks running it now
 (`execution_docs/trial-pair-pilot.md` step 3).
 
 ## Commit map (all on main)
@@ -91,5 +95,5 @@ The full-context control (~$0.40 estimate, up to ~$2 at observed 10×) was
 ## Next steps
 1. Production audit (`runbook` step 3) — unaffected by today; can run anytime.
 2. Team sign-off on the three pending decisions above.
-3. Full-context control when budget allows.
+3. Full-context control (not budget-limited after the 2026-11-21 cost correction).
 4. Trace reading (~5 per policy, free) before freezing thresholds.
