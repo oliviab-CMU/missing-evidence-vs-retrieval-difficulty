@@ -831,6 +831,7 @@ def test_pilot_writes_subset_to_results_pilot_without_guard(
             "success_rate_exhausted_as_abstain"} <= set(by_cond["missing"])
     assert "both_decisions_rate_exhausted_as_abstain" in summary["pilot_summary"]
     assert summary["max_turns"] == 15
+    assert "run_cost_usd" in summary
     payload = json.loads(out.strip().splitlines()[-1])
     assert payload["n"] == 2
     assert payload["mean_relations_noted"] == 1.0
@@ -1796,3 +1797,66 @@ def test_plain_audit_ignores_crashed_partial_and_stays_fresh(tmp_path, monkeypat
     assert fp["resumed"] is False
     # No progress log is left behind by a successful run.
     assert not (fresh / "audit_progress.jsonl").exists()
+
+
+# --- per-episode cost (2026-11-21) ---
+
+class _MeteredClient:
+    """Thread-safe fake: every call costs $0.01 through the real LLMClient
+    accounting (_record_usage); search on the first turn, answer on the second."""
+    def __new__(cls):
+        from types import SimpleNamespace
+        from src.agents.llm import LLMClient, LLMConfig
+
+        class Metered(LLMClient):
+            def __init__(self):
+                self.cfg = LLMConfig("u", "k", "m", price_in=10_000.0, price_out=0.0)
+                self.total_tokens = self.total_tokens_in = self.total_tokens_out = 0
+                self.total_cost_usd = 0.0
+
+            def chat(self, messages, tools=None, **kw):
+                self._record_usage(SimpleNamespace(usage=SimpleNamespace(
+                    total_tokens=1, prompt_tokens=1, completion_tokens=0)))
+                turns = sum(m.get("role") == "assistant" for m in messages)
+                name, args = (("search", {"query": "a"}) if turns == 0
+                              else ("answer", {"text": "y"}))
+                return {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": "c", "type": "function",
+                     "function": {"name": name, "arguments": json.dumps(args)}}]}
+        return Metered()
+
+
+def test_rows_carry_their_own_episode_cost_under_parallel_workers(tmp_path):
+    from src import run_experiment as rx
+    from src.eval.cost import file_cost
+    client = _MeteredClient()
+    out = tmp_path / "run.jsonl"
+    rx.run_episodes([_pair(f"p{i}") for i in range(4)], client, "standard", "m", 0,
+                    out, rx.NullTracker(), "r", workers=4)
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert len(rows) == 8
+    for r in rows:  # two calls x $0.01 each, regardless of interleaving
+        assert abs(r["episode_cost_usd"] - 0.02) < 1e-9
+        assert r["result"]["episode_usage"]["tokens_in"] == 2
+    assert abs(file_cost(out)["cost_usd"] - client.total_cost_usd) < 1e-9
+    assert abs(client.total_cost_usd - 0.16) < 1e-9
+    # Summing the running-total column overstates the run.
+    assert sum(r["total_cost_usd"] for r in rows) > client.total_cost_usd + 0.1
+
+
+def test_thread_usage_is_isolated_per_thread():
+    import threading
+    from types import SimpleNamespace
+    client = _MeteredClient()
+    usage = SimpleNamespace(usage=SimpleNamespace(total_tokens=1, prompt_tokens=1,
+                                                  completion_tokens=0))
+    seen = {}
+    def work(name, n):
+        for _ in range(n):
+            client._record_usage(usage)
+        seen[name] = client.thread_cost_usd
+    threads = [threading.Thread(target=work, args=(i, i + 1)) for i in range(3)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    assert [round(seen[i], 6) for i in range(3)] == [0.01, 0.02, 0.03]
+    assert abs(client.total_cost_usd - 0.06) < 1e-9
