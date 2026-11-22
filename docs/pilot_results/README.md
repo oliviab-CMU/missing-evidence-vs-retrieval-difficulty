@@ -17,6 +17,9 @@ section updated whenever something was changed for a stated reason.
 | [judge-validity-census-2026-11-19.md](judge-validity-census-2026-11-19.md) | Census of judge verdicts; judge fit as validity arbiter | 2026-11-19 |
 | [pilot-readiness-review-2026-11-19.md](pilot-readiness-review-2026-11-19.md) | Pre-pilot review: budget confound, answer wording, turn cap, engagement thresholds | 2026-11-19 |
 | [smoke-test-2026-11-20.md](smoke-test-2026-11-20.md) | Smoke test: all calls 401 (invalid Sail key); preflight + de-cascading added | 2026-11-20 |
+| [trial-pair-pilot-2026-11-20.md](trial-pair-pilot-2026-11-20.md) | Trial-pair pilot: 12 runs, both models; go/no-go gates pass, cap 15 confirmed | 2026-11-20 |
+| [session-summary-2026-11-20.md](session-summary-2026-11-20.md) | Session summary: smoke re-run, PR #8 round-trip fix, pilot, spend | 2026-11-20 |
+| [cost-accounting-fix-2026-11-21.md](cost-accounting-fix-2026-11-21.md) | Pilot spend was $0.95, not $23.52 (running total summed); per-episode cost field | 2026-11-21 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).

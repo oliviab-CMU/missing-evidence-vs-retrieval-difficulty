@@ -180,6 +180,13 @@ class LLMClient:
     last_cost_usd = _local("last_cost_usd", 0.0)
     last_tokens_in = _local("last_tokens_in", 0)
     last_tokens_out = _local("last_tokens_out", 0)
+    # Per-thread cumulative usage. An episode runs entirely on one thread, so
+    # the difference before/after an episode is that episode's spend, including
+    # truncation retries and calls that later raised. It stays correct under
+    # --workers, where the shared totals mix concurrent episodes.
+    thread_cost_usd = _local("thread_cost_usd", 0.0)
+    thread_tokens_in = _local("thread_tokens_in", 0)
+    thread_tokens_out = _local("thread_tokens_out", 0)
     del _local
 
     def _raw_chat(self, messages, tools=None, response_format=None):
@@ -226,6 +233,9 @@ class LLMClient:
             if self.cfg.price_out is not None:
                 cost += tout / 1e6 * self.cfg.price_out
             self.last_cost_usd = cost
+            self.thread_cost_usd += cost
+            self.thread_tokens_in += tin
+            self.thread_tokens_out += tout
             # `--workers N` shares one client across threads: per-call stats are
             # thread-local (above), running totals must not lose updates.
             with self._totals_lock:

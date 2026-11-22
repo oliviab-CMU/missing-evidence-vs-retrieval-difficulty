@@ -8,14 +8,14 @@ depend on the audit, so this does not need to wait for it.
 built before the candidate-supply fixes. Nothing here goes in the paper as an
 estimate, and calibration/held-out never use these pairs.
 
-**Cost (measured, DeepSeek arm, 2026-11-20):** about $0.03–0.07 per episode —
-roughly **$1–2.2 per 32-episode run**, ~10× the original estimate below.
-Episodes at cap 15 use ~14k input tokens each. Five policies plus the cap-8
-probe came to $7.03 (standard 2.08, confidence 2.18, evidence 0.91,
-evidence_record 1.86); early-abstaining policies cost least. A full two-model
-pilot projects to **about $20–22** including the full-context control.
-**Cost (original estimate, obsolete):** 450 episodes × ~$0.003–0.005 ≈
-**$1.5–2.5**, plus a full-context control of about $0.20.
+**Cost (measured, corrected 2026-11-21):** about **$0.0025 per episode**, i.e.
+**$0.04–0.12 per 32-episode run**. The 12-run, 384-episode two-model pilot cost
+**$0.95** (DeepSeek $0.46, GLM $0.49), within the original estimate of
+$1.5–2.5. Episodes at cap 15 use about 13k–39k input tokens.
+Compute spend with `python -m src.eval.cost results/pilot/*.jsonl`. **Never sum
+the `total_cost_usd` column:** it is the client's running total, and summing it
+produced the earlier, wrong figure of "$0.03–0.13 per episode, ~10× the
+estimate, $20–22 for the pilot" (see Adaptations).
 **Runtime (estimated):** about 5–10 min per run with `--workers 8`.
 
 ## Prerequisites
@@ -87,3 +87,6 @@ Record findings in `docs/pilot_results/trial-pair-pilot-<date>.md`.
 - 2026-11-20 (evening): first DeepSeek runs measured $0.03–0.07 per episode
   (~10× the original estimate). Cost section updated with measured numbers;
   the full two-model pilot projects to about $20–22.
+  **Corrected 2026-11-21:** those figures summed the per-row running total
+  `total_cost_usd`, overstating spend about 25×. The recomputed pilot cost is $0.95
+  (`python -m src.eval.cost`). Rows now carry `episode_cost_usd`.

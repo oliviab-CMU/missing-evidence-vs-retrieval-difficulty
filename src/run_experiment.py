@@ -291,6 +291,7 @@ def _run_one_episode(pair, condition: str, client, policy: str, model: str, seed
     episode_id = f"{pair.pair_id}_{condition}"
     harness = Harness(client, policy=policy, model=model, seed=seed, **harness_kwargs)
     harness.episode_id = episode_id
+    before = _thread_usage(client)
     try:
         result = harness.run_episode(twin)
     except Exception as e:
@@ -303,7 +304,18 @@ def _run_one_episode(pair, condition: str, client, policy: str, model: str, seed
                   "episode_id": episode_id,
                   "model": model, "seed": seed, "search_steps": 0}
     result["retrieval"] = observed_support(twin, result)
+    after = _thread_usage(client)
+    result["episode_usage"] = {"cost_usd": after[0] - before[0],
+                               "tokens_in": after[1] - before[1],
+                               "tokens_out": after[2] - before[2]}
     return result
+
+
+def _thread_usage(client) -> tuple[float, int, int]:
+    """This thread's cumulative (cost, tokens in, tokens out); zeros for test doubles."""
+    return (getattr(client, "thread_cost_usd", 0.0) or 0.0,
+            getattr(client, "thread_tokens_in", 0) or 0,
+            getattr(client, "thread_tokens_out", 0) or 0)
 
 
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
@@ -365,6 +377,11 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                                         "run_config": run_config, "pairs_sha256": dataset_digest,
                                         "model": model, "seed": seed,
                                         "run_id": run_id, "episode_id": result.get("episode_id"),
+                                        # This episode's own spend: sum it for a run total.
+                                        "episode_cost_usd": result["episode_usage"]["cost_usd"],
+                                        # RUNNING total of the whole client at write time.
+                                        # Never sum this column (2026-11-21: summing it
+                                        # overstated the pilot ~25x); see src.eval.cost.
                                         "total_cost_usd": client.total_cost_usd},
                                        default=str) + "\n")
                     f.flush()
@@ -423,6 +440,7 @@ def _pilot(args, cfg, client) -> int:
     # both-decisions rate and its exhausted-as-abstain sensitivity): the
     # go/no-go criteria need these, not just the within-condition CI.
     print(json.dumps({"pilot_summary": summary, "max_turns": args.max_turns,
+                      "run_cost_usd": client.total_cost_usd,
                       "out": str(out_path)}))
     print(json.dumps(engagement))
     return 0
