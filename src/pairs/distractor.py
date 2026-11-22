@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from typing import Literal
 from src.pairs.load_musique import MusiqueExample
 from src.pairs.entity_index import EntityIndex
-from src.pairs.audit import bridge_question, bm25_rank, gold_leak
+from src.pairs.audit import (bridge_question, bm25_rank, gold_leak, bridge_query_for,
+                             leak_context, paragraph_leak)
+from src.env.retrieval import tokenize
 
 @dataclass
 class DistractorCandidate:
@@ -110,6 +112,58 @@ def _gate3_sort_key(pair, ex, cand: DistractorCandidate) -> tuple:
         return (1, 0, _DOOMED_TIER, 0)
     return (0, rank, _SOURCE_TIER.get(cand.source, 1), 0)
 
+class _Gate3Ranker:
+    """Per-question cache for `_gate3_sort_key`: same keys, without rebuilding
+    the pair for every candidate.
+
+    `_gate3_sort_key` deep-copies the whole pair, re-tokenizes all 20 pool
+    paragraphs and re-scans them for gold leaks for every candidate (about
+    2,000 per question, ~2 s per question on the full corpus). Only the
+    bridge slot changes between candidates, so the 19 unchanged paragraphs'
+    tokens and leak verdicts are computed once. BM25 still runs through the
+    real `BM25Okapi` on the same token lists, so scores and tie order are
+    identical. Pools where the hop-1 paragraph shares the bridge's idx (or
+    idx values repeat) fall back to the reference key, since there the hop-1
+    lookup itself would depend on the candidate. Equality is tested.
+    """
+
+    def __init__(self, ex: MusiqueExample):
+        self.ex = ex
+        bridge_idx = ex.decomposition[1].paragraph_support_idx
+        self.bridge_pos = next(i for i, p in enumerate(ex.paragraphs) if p.idx == bridge_idx)
+        hop1_idx = ex.decomposition[0].paragraph_support_idx if ex.decomposition else None
+        idxs = [p.idx for p in ex.paragraphs]
+        self.exact = hop1_idx != bridge_idx and len(set(idxs)) == len(idxs)
+        if not self.exact:
+            return
+        self.pool_keys = {(p.title, p.text) for p in ex.paragraphs}
+        self.query_tokens = tokenize(bridge_query_for(ex.decomposition, bridge_idx))
+        self.tokens = [tokenize(p.title) + tokenize(p.text) for p in ex.paragraphs]
+        hop1 = next((p for p in ex.paragraphs if p.idx == hop1_idx), None)
+        self.leak_ctx = leak_context(ex.answer, ex.answer_aliases, ex.decomposition, hop1)
+        self.static_leak = any(
+            paragraph_leak(self.leak_ctx, p) is not None
+            for i, p in enumerate(ex.paragraphs)
+            if i != self.bridge_pos and p.idx != hop1_idx)
+
+    def key(self, cand: DistractorCandidate) -> tuple:
+        if not self.exact:
+            return _gate3_sort_key(None, self.ex, cand)
+        para = cand.paragraph
+        if (para.title, para.text) in self.pool_keys:
+            return (2, 0, _DOOMED_TIER, 0)  # build_pair would refuse the duplicate
+        if self.static_leak or paragraph_leak(self.leak_ctx, para) is not None:
+            return (1, 0, _DOOMED_TIER, 0)
+        from rank_bm25 import BM25Okapi
+        corpus = list(self.tokens)
+        corpus[self.bridge_pos] = tokenize(para.title) + tokenize(para.text)
+        scores = BM25Okapi(corpus).get_scores(self.query_tokens)
+        order = sorted(range(len(corpus)), key=lambda i: -scores[i])
+        # No pool paragraph duplicates the candidate (checked above), so the
+        # first identity match `bm25_rank` would find is the bridge slot.
+        return (0, order.index(self.bridge_pos), _SOURCE_TIER.get(cand.source, 1), 0)
+
+
 def generate_candidates(ex: MusiqueExample, index: EntityIndex,
                         max_candidates: int = 3) -> list[DistractorCandidate]:
     bridge_idx = ex.decomposition[1].paragraph_support_idx
@@ -149,6 +203,7 @@ def generate_candidates(ex: MusiqueExample, index: EntityIndex,
     # Rank by gate-3's own criteria (bridge-query retrievability, leak-free),
     # tie-broken by length similarity to the bridge paragraph.
     cands = [DistractorCandidate(p, src, why) for p, src, why in pool_all]
-    cands.sort(key=lambda c: _gate3_sort_key(None, ex, c)
+    ranker = _Gate3Ranker(ex)
+    cands.sort(key=lambda c: ranker.key(c)
                + (abs(len(c.paragraph.text) - bridge_len), c.paragraph.title, c.paragraph.text))
     return cands[:max_candidates]

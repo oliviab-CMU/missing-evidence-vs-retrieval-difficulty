@@ -86,11 +86,15 @@ def bridge_question(pair: Pair) -> str:
     *bridge query*, not for the full multi-hop question. Identify the bridge step
     by its support paragraph, falling back to the final step for 2-hop data.
     """
-    removed = pair.missing.removed_paragraph_idx
-    for step in pair.missing.decomposition:
-        if step.paragraph_support_idx == removed:
-            return grounded_question(step.question, pair.missing.decomposition)
-    return grounded_question(pair.missing.decomposition[-1].question, pair.missing.decomposition)
+    return bridge_query_for(pair.missing.decomposition, pair.missing.removed_paragraph_idx)
+
+
+def bridge_query_for(decomposition, removed_idx) -> str:
+    """`bridge_question` from the decomposition alone (no built pair needed)."""
+    for step in decomposition:
+        if step.paragraph_support_idx == removed_idx:
+            return grounded_question(step.question, decomposition)
+    return grounded_question(decomposition[-1].question, decomposition)
 
 def grounded_question(question, decomposition):
     """Substitute #N placeholders with the answer of the N-th step.
@@ -211,10 +215,7 @@ def gold_leak(pair: Pair) -> str | None:
     hop1_idx = (twin.decomposition[0].paragraph_support_idx
                 if twin.decomposition else None)
     hop1 = next((p for p in twin.paragraphs if p.idx == hop1_idx), None)
-    hop1_text = _leak_norm(f"{hop1.title}\n{hop1.text}") if hop1 else ""
-    hop1_answer = _leak_norm(twin.decomposition[0].answer) if twin.decomposition else ""
-    full_gold = _leak_norm(twin.answer)
-    aliases = [_leak_norm(a) for a in (twin.answer_aliases or [])]
+    ctx = leak_context(twin.answer, twin.answer_aliases, twin.decomposition, hop1)
     sources = [p for p in twin.paragraphs if p.idx != hop1_idx]
     distractor = twin.distractor
     if distractor is not None and not any(
@@ -222,25 +223,57 @@ def gold_leak(pair: Pair) -> str | None:
             for p in sources):
         # Distractor not in the pool (e.g. a candidate pre-build): still check it.
         sources.append(distractor)
-    specific_gold = len(full_gold) >= 2 and not _is_generic_gold(full_gold)
     for paragraph in sources:
-        haystack = _leak_norm(f"{paragraph.title}\n{paragraph.text}")
-        if specific_gold and full_gold in haystack:
-            return twin.answer
-        for gold, needle in zip(twin.answer_aliases or [], aliases):
-            # Single-character aliases (e.g. "N") match almost any text; they carry no
-            # leak signal and would reject every candidate, so require >= 2 chars.
-            if len(needle) < 2 or _is_generic_gold(needle) or needle not in haystack:
-                continue
-            # Alias-only hit: harmless when the full answer is not in this
-            # paragraph and hop 1 already exposes the alias. `specific_gold`
-            # guards the "full gold absent" half — a generic full gold was
-            # never going to match here anyway.
-            if (specific_gold and full_gold not in haystack
-                    and (needle in hop1_text
-                         or (hop1_answer and needle in hop1_answer))):
-                continue
-            return gold
+        hit = paragraph_leak(ctx, paragraph)
+        if hit is not None:
+            return hit
+    return None
+
+
+@dataclass(frozen=True)
+class LeakContext:
+    """Per-question constants of the gold-leak scan (see `gold_leak`)."""
+    answer: str
+    golds: tuple
+    aliases: tuple
+    full_gold: str
+    specific_gold: bool
+    hop1_text: str
+    hop1_answer: str
+
+
+def leak_context(answer, answer_aliases, decomposition, hop1) -> LeakContext:
+    full_gold = _leak_norm(answer)
+    golds = tuple(answer_aliases or [])
+    return LeakContext(
+        answer=answer, golds=golds, aliases=tuple(_leak_norm(a) for a in golds),
+        full_gold=full_gold,
+        specific_gold=len(full_gold) >= 2 and not _is_generic_gold(full_gold),
+        hop1_text=_leak_norm(f"{hop1.title}\n{hop1.text}") if hop1 else "",
+        hop1_answer=_leak_norm(decomposition[0].answer) if decomposition else "")
+
+
+def paragraph_leak(ctx: LeakContext, paragraph) -> str | None:
+    """The gold/alias one paragraph leaks, or None. Depends only on the
+    paragraph and the per-question context, so candidate ranking can scan the
+    unchanged pool once per question."""
+    haystack = _leak_norm(f"{paragraph.title}\n{paragraph.text}")
+    if ctx.specific_gold and ctx.full_gold in haystack:
+        return ctx.answer
+    for gold, needle in zip(ctx.golds, ctx.aliases):
+        # Single-character aliases (e.g. "N") match almost any text; they carry no
+        # leak signal and would reject every candidate, so require >= 2 chars.
+        if len(needle) < 2 or _is_generic_gold(needle) or needle not in haystack:
+            continue
+        # Alias-only hit: harmless when the full answer is not in this
+        # paragraph and hop 1 already exposes the alias. `specific_gold`
+        # guards the "full gold absent" half — a generic full gold was
+        # never going to match here anyway.
+        if (ctx.specific_gold and ctx.full_gold not in haystack
+                and (needle in ctx.hop1_text
+                     or (ctx.hop1_answer and needle in ctx.hop1_answer))):
+            continue
+        return gold
     return None
 
 GATE1_SYS = ("You are auditing GATE_1: given a question and its full paragraph pool, decide "

@@ -19,6 +19,7 @@ section updated whenever something was changed for a stated reason.
 | [smoke-test-2026-11-20.md](smoke-test-2026-11-20.md) | Smoke test: all calls 401 (invalid Sail key); preflight + de-cascading added | 2026-11-20 |
 | [trial-pair-pilot-2026-11-20.md](trial-pair-pilot-2026-11-20.md) | Trial-pair pilot: 12 runs, both models; go/no-go gates pass, cap 15 confirmed | 2026-11-20 |
 | [session-summary-2026-11-20.md](session-summary-2026-11-20.md) | Session summary: smoke re-run, PR #8 round-trip fix, pilot, spend | 2026-11-20 |
+| [candidate-building-speedup-2026-11-21.md](candidate-building-speedup-2026-11-21.md) | Audit build phase ~2.3 h → ~45 min, byte-identical; progress lines | 2026-11-21 |
 | [cost-accounting-fix-2026-11-21.md](cost-accounting-fix-2026-11-21.md) | Pilot spend was $0.95, not $23.52 (running total summed); per-episode cost field | 2026-11-21 |
 
 Reproduction instructions for every live procedure live in

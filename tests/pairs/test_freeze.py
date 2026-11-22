@@ -859,3 +859,16 @@ def test_resume_state_preserves_rejections(tmp_path):
     assert CountingJudge.calls == 0
     assert result.rejected == state.rejected
     assert result.fingerprint["counts"]["rejected"] == 2
+
+
+
+# --- candidate-building progress (2026-11-21: the 4000-question audit built
+# silently for ~2 h before its first judge call) ---
+
+def test_candidate_building_reports_progress_in_order():
+    examples = [toy_example(f"ex{i}", f"Name{i}") for i in range(6)]
+    calls = []
+    out = build_candidates(examples, seed=0, n_pairs=6,
+                           on_progress=lambda done, total: calls.append((done, total)))
+    assert calls == [(d, 6) for d in range(1, 7)]
+    assert [p.pair_id for p, _ in out] == [p.pair_id for p, _ in build_candidates(examples, seed=0, n_pairs=6)]
