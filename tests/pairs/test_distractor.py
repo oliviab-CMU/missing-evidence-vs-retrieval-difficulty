@@ -334,3 +334,79 @@ def test_generate_candidates_caps_large_pool_scans(monkeypatch):
     assert len(distractor._capped_scan(hits, "e1")) == MAX_MATCH_SCAN
     assert len(distractor._capped_scan(ix.external_paragraphs({"e1"}), "e1")) == MAX_MATCH_SCAN
 
+
+
+# --- cached gate-3 ranking (2026-11-21): must reproduce _gate3_sort_key exactly ---
+
+def _ranker_cases():
+    from src.pairs.load_musique import MusiqueExample
+    from src.pairs.schema import Paragraph, DecompositionStep
+
+    def example(eid, name, answer="history", aliases=(), extra_text=None, hop1_idx=0):
+        paras = [
+            Paragraph(idx=0, title=name, text=f"{name} is a place near the river.", is_supporting=True),
+            Paragraph(idx=1, title=f"{name} region", text=f"The {name} region has {answer}.", is_supporting=True),
+            Paragraph(idx=2, title="Extra", text=extra_text or f"Unrelated facts about {name}.", is_supporting=False),
+            Paragraph(idx=3, title="Filler", text="The river region is old and has a place.", is_supporting=False),
+        ]
+        decomp = [DecompositionStep(id=1, question="Where is it?", answer=name, paragraph_support_idx=hop1_idx),
+                  DecompositionStep(id=2, question="What does #1 region have?", answer=answer,
+                                    paragraph_support_idx=1)]
+        return MusiqueExample(id=eid, question=f"What does {name}'s region have?", answer=answer,
+                              answer_aliases=list(aliases), decomposition=decomp, paragraphs=paras)
+
+    from src.pairs.schema import Paragraph as P
+    candidates = [
+        P(idx=9, title="Other region", text="The Other region has rivers and a place.", is_supporting=False),
+        P(idx=9, title="Some region", text="Region facts: the place near the river.", is_supporting=False),
+        P(idx=9, title="Leaky", text="This region has history.", is_supporting=False),       # leaks gold
+        P(idx=9, title="Alias", text="Known for its lore and a place.", is_supporting=False),  # leaks alias
+        P(idx=9, title="Filler", text="The river region is old and has a place.", is_supporting=False),  # duplicate
+        P(idx=9, title="Empty", text="", is_supporting=False),
+    ]
+    examples = [
+        example("a", "Alpha"),
+        example("b", "Beta", aliases=["lore"]),
+        example("c", "Gamma", extra_text="Gamma's region is famous: it has history."),  # static leak
+        example("d", "Delta", answer="Year"),                                          # generic gold
+        example("e", "Eps", hop1_idx=1),                                               # fallback path
+    ]
+    return examples, candidates
+
+
+def test_cached_ranker_reproduces_reference_sort_key():
+    from src.pairs.distractor import _Gate3Ranker, _gate3_sort_key, DistractorCandidate
+    examples, paragraphs = _ranker_cases()
+    checked = 0
+    for ex in examples:
+        ranker = _Gate3Ranker(ex)
+        for para in paragraphs:
+            for source in ("entity_matched", "external_fallback"):
+                cand = DistractorCandidate(para, source, "test")
+                assert ranker.key(cand) == _gate3_sort_key(None, ex, cand), (ex.id, para.title, source)
+                checked += 1
+    assert checked == len(examples) * len(paragraphs) * 2
+    # The cases exercise every branch: ranked, leaking, duplicate, static leak, fallback.
+    keys = {_Gate3Ranker(ex).key(DistractorCandidate(p, "external_fallback", "t"))[0]
+            for ex in examples for p in paragraphs}
+    assert keys == {0, 1, 2}
+    assert not _Gate3Ranker(examples[4]).exact
+    assert _Gate3Ranker(examples[2]).static_leak
+
+
+def test_paragraph_leak_matches_gold_leak_on_built_pairs():
+    from src.pairs.audit import gold_leak
+    from src.pairs.build_twins import build_pair
+    from src.pairs.distractor import _Gate3Ranker, DistractorCandidate
+    from src.pairs.audit import paragraph_leak
+    examples, paragraphs = _ranker_cases()
+    for ex in examples[:4]:
+        ranker = _Gate3Ranker(ex)
+        for para in paragraphs:
+            cand = DistractorCandidate(para, "external_fallback", "t")
+            try:
+                built = build_pair(ex, cand, pair_id="t", split="dev")
+            except ValueError:
+                continue
+            fast = ranker.static_leak or paragraph_leak(ranker.leak_ctx, para) is not None
+            assert fast == (gold_leak(built) is not None), (ex.id, para.title)

@@ -17,6 +17,7 @@ section updated whenever something was changed for a stated reason.
 | [judge-validity-census-2026-11-19.md](judge-validity-census-2026-11-19.md) | Census of judge verdicts; judge fit as validity arbiter | 2026-11-19 |
 | [pilot-readiness-review-2026-11-19.md](pilot-readiness-review-2026-11-19.md) | Pre-pilot review: budget confound, answer wording, turn cap, engagement thresholds | 2026-11-19 |
 | [smoke-test-2026-11-20.md](smoke-test-2026-11-20.md) | Smoke test: all calls 401 (invalid Sail key); preflight + de-cascading added | 2026-11-20 |
+| [candidate-building-speedup-2026-11-21.md](candidate-building-speedup-2026-11-21.md) | Audit build phase ~2.3 h → ~45 min, byte-identical; progress lines | 2026-11-21 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).

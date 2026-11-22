@@ -1611,10 +1611,35 @@ def test_audit_defaults_to_candidate_budget(monkeypatch, tmp_path):
     _patch_audit_seams(monkeypatch)
     seen = {}
     monkeypatch.setattr(rx, "build_candidates",
-                        lambda examples, seed, n_pairs: seen.setdefault("n", n_pairs) and [])
+                        lambda examples, seed, n_pairs, **kw: seen.update(kw) or seen.setdefault("n", n_pairs) and [])
     with pytest.raises(_AuditStop):
         rx.main_parsed(["--audit", "--model-config", "X"], env={})
     assert seen["n"] == rx.AUDIT_CANDIDATES == 4000
+    assert callable(seen["on_progress"])
+
+
+def test_audit_reports_candidate_building_progress(monkeypatch, tmp_path, capsys):
+    # Candidate building is CPU-bound and silent (~0.6 s/question, ~40 min at
+    # the default 4000): progress goes to stderr, throttled to every 100.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk",
+                 "JUDGE_MODEL": "judge-m"}.items():
+        monkeypatch.setenv(k, v)
+    _patch_audit_seams(monkeypatch)
+
+    def fake_build(examples, seed, n_pairs, on_progress):
+        for done in range(1, 201):
+            on_progress(done, 200)
+        return []
+    monkeypatch.setattr(rx, "build_candidates", fake_build)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    err = capsys.readouterr().err
+    assert "building candidates: 100/200 questions" in err
+    assert "building candidates: 200/200 questions" in err
+    assert "building candidates: 50/200" not in err
 
 
 # --- incremental audit persistence / resume ---------------------------------

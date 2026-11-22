@@ -385,6 +385,22 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     return outcomes, episode_results
 
 
+def _build_progress_printer(every: int = 100):
+    """stderr progress for candidate building, which writes nothing until done."""
+    import time
+    started = time.monotonic()
+
+    def report(done: int, total: int) -> None:
+        if done % every and done != total:
+            return
+        elapsed = time.monotonic() - started
+        left = elapsed / done * (total - done)
+        print(f"building candidates: {done}/{total} questions "
+              f"({elapsed / 60:.1f} min elapsed, ~{left / 60:.0f} min left; "
+              f"offline, no judge calls yet)", file=sys.stderr, flush=True)
+    return report
+
+
 def _pilot(args, cfg, client) -> int:
     """Credit-light diagnostic: small subset, local logging, no tracking.
 
@@ -846,7 +862,10 @@ def main_parsed(argv: list[str], env: dict) -> int:
         judge_client = LLMClient(judge_cfg)
         judge = CachedJudge(LLMJudge(judge_client), args.judge_cache, judge_cfg.model)
         examples = filter_2hop(load_examples())
-        cands = build_candidates(examples, seed=args.seed, n_pairs=args.n)
+        # Offline, CPU-bound and silent until done (~0.6 s per question, so
+        # ~40 min for 4000): report progress so it does not look stuck.
+        cands = build_candidates(examples, seed=args.seed, n_pairs=args.n,
+                                 on_progress=_build_progress_printer())
         out_root = Path("src/data")
         # Resume: the crashed run's directory already exists, so it cannot be
         # created fresh. Replay its progress log and keep appending to it; on

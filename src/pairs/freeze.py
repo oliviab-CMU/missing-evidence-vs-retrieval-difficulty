@@ -1,6 +1,7 @@
 """Build candidate pairs, audit with fallback distractors, freeze dev/heldout sets (spec §1, §5)."""
 from __future__ import annotations
 import hashlib, json, os, random
+from typing import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
@@ -177,8 +178,15 @@ def _corpus_index(examples: list[MusiqueExample]) -> EntityIndex:
 
 
 def build_candidates(examples: list[MusiqueExample], seed: int = 0,
-                     n_pairs: int = 400) -> list[tuple[Pair, list[DistractorCandidate]]]:
+                     n_pairs: int = 400,
+                     on_progress: Callable[[int, int], None] | None = None,
+                     ) -> list[tuple[Pair, list[DistractorCandidate]]]:
     """Sample n_pairs questions, each with ranked distractor candidates.
+
+    Candidate ranking is CPU-bound; `generate_candidates` caches per-question
+    work (see `_Gate3Ranker`), about 0.6 s per question on the full corpus.
+    ``on_progress(done, total)`` is called as each question finishes, because
+    nothing else is written until the whole set is built.
 
     The entity index is built over the FULL filtered corpus, not the sampled
     pool: entity-matched distractor supply must not depend on the audit n. On
@@ -192,13 +200,22 @@ def build_candidates(examples: list[MusiqueExample], seed: int = 0,
     rng.shuffle(pool)
     pool = pool[:n_pairs]
     index = _corpus_index(examples)
+    ranked = list(_with_progress(
+        (generate_candidates(ex, index, max_candidates=3) for ex in pool),
+        len(pool), on_progress))
     out = []
-    for i, ex in enumerate(pool):
-        cands = generate_candidates(ex, index, max_candidates=3)
+    for i, (ex, cands) in enumerate(zip(pool, ranked)):
         if not cands:
             continue
         out.append((build_pair(ex, cands[0], pair_id=f"p{i:04d}", split="dev"), cands))
     return out
+
+
+def _with_progress(items, total: int, on_progress):
+    for done, item in enumerate(items, start=1):
+        if on_progress is not None:
+            on_progress(done, total)
+        yield item
 
 def pairs_digest(pairs: list[Pair]) -> str:
     """sha256 over a pair set's JSONL, order-independent.
