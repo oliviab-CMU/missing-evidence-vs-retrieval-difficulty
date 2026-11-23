@@ -767,6 +767,70 @@ class _CrashUsageJudge(UsageJudge):
         return self.inner.complete(system, user)
 
 
+# --- judge provenance through the cache; whole-audit aggregation (2026-11-22) --
+
+def test_judge_summary_records_config_through_cached_judge(tmp_path):
+    # Regression: the runner wraps the judge in CachedJudge, which did not
+    # forward cfg/total_tokens, so the production judge_summary.json said
+    # "model": null, "config": {}.
+    from src.pairs.judge_cache import CachedJudge
+    inner = UsageJudge(tokens_per_call=10)
+    judge = CachedJudge(inner, tmp_path / "cache.jsonl", model="judge-m")
+    result = audit_and_freeze(_numbered_pairs(3), judge, dev_n=3, heldout_n=0)
+    summary = result.judge_summary
+    assert summary["model"] == "judge-m"
+    assert summary["config"]["max_tokens"] == 1024
+    assert summary["config"]["reasoning_effort"] == "high"
+    assert "api_key" not in summary["config"]
+    # Forwarded from the wrapped client (identical gate-4 prompts across the
+    # toy pairs are cache hits, so this is below 9 calls x 10 tokens).
+    assert summary["total_tokens"] == inner.total_tokens > 0
+    assert summary["scope"] == "this_invocation"
+    assert summary["resumed"] is False
+
+
+def test_resumed_summary_states_scope_and_aggregates_whole_audit(tmp_path):
+    import pytest
+    path = progress_path_for(tmp_path)
+    first = UsageJudge(tokens_per_call=10)
+    with pytest.raises(RuntimeError):
+        audit_and_freeze(_numbered_pairs(6), _CrashUsageJudge(first, 3),
+                         dev_n=4, heldout_n=0, progress_path=path)
+    second = UsageJudge(tokens_per_call=10)
+    result = audit_and_freeze(_numbered_pairs(6), second, dev_n=4, heldout_n=0,
+                              progress_path=path,
+                              resume_state=load_progress(path))
+    summary = result.judge_summary
+    # Per-invocation numbers cover only the resumed pair (p003)...
+    assert summary["scope"] == "this_invocation" and summary["resumed"] is True
+    assert summary["judge_calls"] == 3
+    # ...while whole_audit covers all four finished pairs from the verdict log.
+    whole = summary["whole_audit"]
+    assert whole["judge_verdicts"] == 12
+    assert whole["billed_calls"] == 12
+    assert whole["total_tokens"] == 120
+    assert whole["by_gate"]["gate2_missing_unanswerable"] == {
+        "verdicts": 4, "billed_calls": 4, "total_tokens": 40}
+    assert "gate3_distractor_retrievable" not in whole["by_gate"]
+
+
+def test_whole_audit_counts_replayed_gate1_once_per_pair():
+    # A retried distractor attempt replays attempt 1's gate-1 verdict with its
+    # usage; the whole-audit aggregate must count it once per pair_id.
+    from src.pairs.freeze import _whole_audit_by_gate
+    usage = {"total_tokens": 10}
+    def verdict(pid, gate, u=usage):
+        return {"pair_id": pid, "gate": gate, "judge_usage": u}
+    g1, g2 = "gate1_available_answerable", "gate2_missing_unanswerable"
+    log = [{"pair_id": "a", "attempt": 1, "verdicts": [verdict("a", g1), verdict("a", g2)]},
+           {"pair_id": "a", "attempt": 2, "verdicts": [verdict("a", g1), verdict("a", g2)]},
+           # cache replay: still a verdict, but not billed
+           {"pair_id": "b", "attempt": 1, "verdicts": [verdict("b", g1), verdict("b", g2, None)]}]
+    by_gate = _whole_audit_by_gate(log)
+    assert by_gate[g1] == {"verdicts": 2, "billed_calls": 2, "total_tokens": 20}
+    assert by_gate[g2] == {"verdicts": 3, "billed_calls": 2, "total_tokens": 20}
+
+
 def test_default_no_progress_path_writes_nothing(tmp_path):
     # Without progress_path the audit is exactly as before: no hidden files.
     result = audit_and_freeze(_numbered_pairs(3), AllPassJudge(),

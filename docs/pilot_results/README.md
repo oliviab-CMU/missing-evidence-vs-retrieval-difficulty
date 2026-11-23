@@ -21,7 +21,11 @@ section updated whenever something was changed for a stated reason.
 | [session-summary-2026-11-20.md](session-summary-2026-11-20.md) | Session summary: smoke re-run, PR #8 round-trip fix, pilot, spend | 2026-11-20 |
 | [candidate-building-speedup-2026-11-21.md](candidate-building-speedup-2026-11-21.md) | Audit build phase ~2.3 h → ~45 min, byte-identical; progress lines | 2026-11-21 |
 | [cost-accounting-fix-2026-11-21.md](cost-accounting-fix-2026-11-21.md) | Pilot spend was $0.95, not $23.52 (running total summed); per-episode cost field | 2026-11-21 |
+| [production-audit-2026-11-22.md](production-audit-2026-11-22.md) | Production audit: 350 frozen (88 hard), 49% yield, ~$28; judge truncation selects against hard pairs; keep-set decision | 2026-11-22 |
+| [judge-cache-provenance-fix-2026-11-22.md](judge-cache-provenance-fix-2026-11-22.md) | Judge cache: no truncations cached, config in key; full judge provenance; resume-wide summary | 2026-11-22 |
 | [closed-book-probe-tool-2026-11-22.md](closed-book-probe-tool-2026-11-22.md) | Per-pair closed-book (memorization) probe tool on frozen sets; not yet run | 2026-11-22 |
+
+Cross-experiment digest for the poster/report: [../findings.md](../findings.md).
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).
