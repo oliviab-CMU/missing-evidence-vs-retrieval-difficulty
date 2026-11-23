@@ -1017,6 +1017,80 @@ def test_audit_separate_judge_records_not_shared(monkeypatch, tmp_path):
     assert captured["written"].fingerprint["judge_shared"] is False
 
 
+def _judge_env(monkeypatch, **extra):
+    for k in ("JUDGE_MAX_TOKENS", "JUDGE_REASONING_EFFORT",
+              "JUDGE_USE_MAX_COMPLETION_TOKENS", "JUDGE_TEMPERATURE"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                 "JUDGE_BASE_URL": "https://j/v1", "JUDGE_API_KEY": "jk-secret",
+                 "JUDGE_MODEL": "judge-m", **extra}.items():
+        monkeypatch.setenv(k, v)
+
+
+def test_audit_fingerprint_records_full_judge_generation_config(monkeypatch, tmp_path):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    _judge_env(monkeypatch, JUDGE_MAX_TOKENS="2048", JUDGE_REASONING_EFFORT="high",
+               JUDGE_USE_MAX_COMPLETION_TOKENS="1")
+    captured = _patch_audit_seams(monkeypatch, audit_result=_freeze_result())
+    assert rx.main_parsed(["--audit", "--model-config", "X"], env={}) == 0
+    fp = captured["written"].fingerprint
+    assert fp["judge"]["max_tokens"] == 2048
+    assert fp["judge"]["reasoning_effort"] == "high"
+    assert fp["judge"]["use_max_completion_tokens"] is True
+    assert "api_key" not in fp["judge"]
+    # Cache counters include the truncation accounting.
+    assert {"hits", "misses", "truncated_not_cached",
+            "skipped_truncated_on_load"} <= set(fp["judge_cache"])
+
+
+def test_audit_cache_keys_on_judge_generation_config(monkeypatch, tmp_path):
+    # The runner must hand the cache the judge's generation config, so a reply
+    # cached at one budget is not replayed at another.
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _judge_env(monkeypatch, JUDGE_MAX_TOKENS="2048", JUDGE_REASONING_EFFORT="high")
+    seen = {}
+    _patch_audit_seams(monkeypatch)
+
+    def fake_audit(cands, judge, **kw):
+        seen["config"] = judge.config
+        raise _AuditStop
+    monkeypatch.setattr(rx, "audit_and_freeze", fake_audit)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    assert seen["config"]["max_tokens"] == 2048
+    assert seen["config"]["reasoning_effort"] == "high"
+
+
+def test_audit_prints_judge_config_and_warns_on_small_budget(
+        monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _judge_env(monkeypatch)  # JUDGE_MAX_TOKENS unset -> 1024 default
+    _patch_audit_seams(monkeypatch)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    err = capsys.readouterr().err
+    assert "audit judge: model=judge-m max_tokens=1024" in err
+    assert "reasoning_effort=None" in err and "temperature=None" in err
+    assert "WARNING: judge max_tokens=1024" in err
+    assert "jk-secret" not in err and "https://j/v1" not in err
+
+
+def test_audit_no_budget_warning_at_validated_config(monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _judge_env(monkeypatch, JUDGE_MAX_TOKENS="2048", JUDGE_REASONING_EFFORT="high")
+    _patch_audit_seams(monkeypatch)
+    with pytest.raises(_AuditStop):
+        rx.main_parsed(["--audit", "--model-config", "X"], env={})
+    err = capsys.readouterr().err
+    assert "max_tokens=2048 reasoning_effort=high" in err
+    assert "WARNING: judge max_tokens" not in err
+
+
 def test_n_slices_main_run(monkeypatch, tmp_path):
     monkeypatch.delenv("WANDB_API_KEY", raising=False)
     monkeypatch.setenv("ALLOW_UNTRACKED", "1")

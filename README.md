@@ -11,7 +11,8 @@ The current implementation and analysis plan are specified in
 as amended by [the November 18 run-readiness amendment](docs/superpowers/specs/2026-11-18-run-readiness.md)
 (audit v3, shared tokenizer, parallel runs). **Start live work with the
 [runbook](docs/runbook-2026-11-18.md)**: smoke test, manual review, audit, pilot,
-calibration, held-out runs.
+calibration, held-out runs. **Results to date are summarized in
+[docs/findings.md](docs/findings.md)** (living digest linking every dated results doc).
 Earlier specs remain design history. **Live construction audits, manual review,
 model pilots, and held-out results have not been validated by the offline tests.**
 
