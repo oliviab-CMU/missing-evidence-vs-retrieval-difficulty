@@ -31,8 +31,15 @@ these decisions:
   never used, because pair IDs are per-build and are reused across audits. A
   `musique_id` match with a different gold is not applied. It raises a warning
   and is listed under `gold_mismatches`.
-- `scoring_aliases()` is used wherever answers are scored: agent outcomes
-  (strict and lenient), full-context, closed-book, and rescore. `render_trace`
+- One scoring rule, `answer_matches()` in `src/eval/annotations.py`, is used
+  wherever answers are scored: agent outcomes (strict and lenient),
+  full-context, closed-book, and rescore. For an annotated pair it (1) never
+  credits a prediction whose normalized form equals a `drop_aliases` entry
+  (the hop-1 entity), under strict or lenient, and (2) otherwise matches
+  gold plus `scoring_aliases()` (the aliases minus `drop_aliases`) with the
+  unchanged strict/bidirectional-lenient matchers. `require_gold_in_pred` is
+  not used: it would fail correct partial answers to long golds such as
+  "appointed by the President of the Republic of Singapore". `render_trace`
   shows both alias lists. Audit, construction and gate 1 are untouched.
 - Degenerate pairs: a `sensitivity_excluding_degenerate` block is added to
   `aggregate()` and to `--compare` (paired joint both-decisions mid-p McNemar
@@ -47,10 +54,15 @@ these decisions:
   list. p0062 keeps its genuine alias "South Dakota state legislature".
 
 ## Results (tests and pilot re-score)
-- `tests/eval/test_annotations.py`, 23 tests, covering:
+- `tests/eval/test_annotations.py`, 48 tests, covering:
   - schema validation of the real file and of malformed files;
-  - contaminated aliases no longer match (strict, and lenient matches that came
-    only through an alias), while the gold and genuine aliases still match;
+  - hop-1 answers ("Brazil", "BR", "Iron Maiden", "South Dakota", "SoDak",
+    "Singapore", "Puerto Rico", "PR", in other cases/punctuation) fail for
+    their pairs under strict and lenient, while gold and genuine aliases pass;
+  - "Brazil 54th", "Brazil, 54th", "Brazil ranks 54th", "54th" score exactly
+    as with the dropped aliases alone (the block does not touch them);
+  - an unannotated pair whose gold contains "Brazil" still credits "Brazil"
+    leniently;
   - `pair_id` alone never applies an annotation;
   - a gold mismatch is not applied and is visible as a warning and in the
     report;
@@ -59,7 +71,7 @@ these decisions:
   - primary numbers are identical with and without the degenerate flag;
   - `contrasts` still reads the primary value;
   - `run_config` and `--compare` carry the sha256; `render_trace` shows both alias lists.
-- Full suite: 592 passed (`python -m pytest tests/ -q`).
+- Full suite: 617 passed (`python -m pytest tests/ -q`).
 - **Pilot re-score:** `python -m src.eval.rescore results/pilot/*.jsonl
   --trial-gold-from-musique`, run on this branch and on `main`, gives identical
   output.
@@ -72,17 +84,18 @@ these decisions:
     match test, not a vacuous one.
 
 ## Interpretation
-- **Known limit: the lenient primary still credits the hop-1 entity on these
-  6 pairs.** In every contaminated pair the gold string itself contains the
-  intermediate entity ("Brazil" ⊂ "Brazil 54th"). The default bidirectional
-  lenient match credits a prediction that gold contains. As a result, 11 of the
-  12 dropped strings still match leniently through gold alone; "SoDak" is the
-  exception. The annotation fully fixes **strict** scoring. Under lenient it
-  removes only matches that came through an alias (e.g. "the state of South
-  Dakota"). Closing the lenient gap would need `require_gold_in_pred=True`, or
-  a per-pair rule, for these pairs. That is a scoring-rule decision for the
-  team and is not made here. A test pins the current behaviour
-  (`test_known_limit_lenient_containment_of_gold_still_credits_hop1_entity`).
+- **The hop-1 block closes the lenient gap.** In every contaminated pair the
+  gold string itself contains the intermediate entity ("Brazil" ⊂ "Brazil
+  54th"). Dropping aliases alone fixed strict scoring, but the bidirectional
+  lenient primary still credited 11 of the 12 dropped strings through gold
+  containment. The block rule makes every dropped string fail under both
+  rules, and it leaves all other lenient behaviour as it was.
+- **One consequence to note:** "Brazil ranks 54th" was credited on `main`
+  only because it contains the contaminated alias "Brazil", and gold "Brazil
+  54th" is not a substring of it. After the alias drop it is no longer credited.
+  This comes from decision 1 (the alias drop), not from the block. Crediting
+  such paraphrases would need a different rule, for example a token-level
+  match; that is a team decision.
 - The degenerate sensitivity block is descriptive. With 2 of 350 pairs it can
   move a rate by at most about 0.6 points. It exists so that a reader can check
   a headline does not depend on pairs whose missing twin is not really missing.
@@ -91,8 +104,11 @@ these decisions:
 $0. Offline tests and an offline re-score of committed pilot rows.
 
 ## Adaptations
-- New convention: answer scoring reads aliases through
-  `src.eval.annotations.scoring_aliases`, never `twin.answer_aliases` directly.
+- New convention: answer scoring goes through `src.eval.annotations.answer_matches`
+  (block + scoring aliases), never through `twin.answer_aliases` directly.
+- 2026-11-23 follow-up: the first version of this branch only dropped aliases and
+  documented the lenient gap. The team then decided that answers naming only the
+  intermediate entity must not be credited, so the block rule was added.
 - `rescore._gold_pair` / `trial_gold_pairs` now carry `musique_id`, so
   annotations can match on gold-only stand-ins.
 - `run_config` gains `pair_annotations_sha256`. It is not one of the

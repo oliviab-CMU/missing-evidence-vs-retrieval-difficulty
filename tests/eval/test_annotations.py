@@ -10,8 +10,9 @@ import pytest
 
 from src.eval import annotations as ann
 from src.eval.annotations import (ANNOTATIONS_PATH, AnnotationMismatchWarning,
-                                  annotation_report, annotations_sha256, is_degenerate,
+                                  annotation_report, answer_matches, annotations_sha256, is_degenerate,
                                   load_annotations, scoring_aliases, validate)
+from src.eval.answer_check import answers_match, answers_match_lenient
 from src.eval.closed_book import run_closed_book
 from src.eval.full_context import run_full_context
 from src.eval.metrics import classify_episode
@@ -88,28 +89,89 @@ def test_contaminated_aliases_dropped_genuine_alias_kept():
     assert _pair().available.answer_aliases == SD_ALIASES
 
 
-def test_contaminated_alias_no_longer_matches_strict_or_lenient():
+def _annotated_pair(musique_id):
+    """A pair built from the tracked entry's ids, gold and dropped aliases."""
+    entry = next(e for e in load_annotations().alias_contaminated
+                 if e["musique_id"] == musique_id)
+    aliases = list(entry["drop_aliases"])
+    if musique_id == SD_ID:
+        aliases = SD_ALIASES  # includes the genuine alias
+    return _pair(pair_id=entry["pair_id"], musique_id=musique_id, gold=entry["gold"],
+                 aliases=aliases)
+
+
+BRAZIL_ID = "2hop__89788_24454"
+HOP1_ANSWERS = [  # (musique_id, prediction naming only the intermediate entity)
+    (BRAZIL_ID, "Brazil"), (BRAZIL_ID, "BR"), (BRAZIL_ID, "br."), (BRAZIL_ID, '"BRA"'),
+    ("2hop__392784_75878", "Iron Maiden"), ("2hop__417513_75878", "IRON MAIDEN!"),
+    (SD_ID, "South Dakota"), (SD_ID, "south dakota."), (SD_ID, "SoDak"),
+    ("2hop__106690_79404", "Singapore"), ("2hop__106690_79404", "the Republic of Singapore"),
+    ("2hop__104341_54749", "Puerto Rico"), ("2hop__104341_54749", "P.R."),
+    ("2hop__104341_54749", "PR"),
+]
+
+
+@pytest.mark.parametrize("musique_id,prediction", HOP1_ANSWERS)
+def test_hop1_entity_answer_never_credited_strict_or_lenient(musique_id, prediction):
+    p = _annotated_pair(musique_id)
+    assert not answer_matches(prediction, p)
+    assert not answer_matches(prediction, p, lenient=True)
+    o = classify_episode(p, "available", _answer(prediction))
+    assert (o.success, o.success_strict, o.category) == (
+        False, False, "unsupported_answer")
+
+
+@pytest.mark.parametrize("musique_id", sorted({m for m, _ in HOP1_ANSWERS}))
+def test_gold_still_matches_for_annotated_pairs(musique_id):
+    p = _annotated_pair(musique_id)
+    o = classify_episode(p, "available", _answer(p.available.answer))
+    assert o.success and o.success_strict
+
+
+def test_genuine_alias_and_alias_only_containment():
     p = _pair()
-    # Strict: the hop-1 entity used to be an exact alias match.
-    o = classify_episode(p, "available", _answer("South Dakota"))
-    assert o.success_strict is False and o.category == "correct_lenient_only"
-    # Lenient: a prediction that matched only by containing a dropped alias.
-    for text in ("SoDak", "the state of South Dakota"):
-        o = classify_episode(p, "available", _answer(text))
-        assert (o.success, o.success_strict, o.category) == (
-            False, False, "unsupported_answer"), text
-    # Gold and the remaining genuine alias still match strictly.
-    for text in (SD_GOLD, "South Dakota state legislature"):
-        o = classify_episode(p, "available", _answer(text))
-        assert o.success and o.success_strict, text
+    o = classify_episode(p, "available", _answer("South Dakota state legislature"))
+    assert o.success and o.success_strict
+    # A prediction that matched only by containing a dropped alias.
+    o = classify_episode(p, "available", _answer("the state of South Dakota"))
+    assert not o.success and not o.success_strict
 
 
-def test_known_limit_lenient_containment_of_gold_still_credits_hop1_entity():
-    # Documented limitation (amendment 2026-11-23): each contaminated gold
-    # contains its hop-1 entity, and the bidirectional lenient primary credits
-    # a prediction contained BY gold. Dropping the alias fixes strict only.
-    o = classify_episode(_pair(), "available", _answer("South Dakota"))
+# (prediction, lenient, strict) after the annotation. Identical to scoring
+# with the dropped aliases alone (commit 42caa94): the hop-1 block touches
+# only predictions that normalize to a dropped alias.
+BRAZIL_VARIANTS = [("Brazil 54th", True, True), ("Brazil, 54th", True, True),
+                   ("Brazil ranks 54th", False, False), ("54th", True, False)]
+
+
+@pytest.mark.parametrize("prediction,lenient,strict", BRAZIL_VARIANTS)
+def test_brazil_54th_variants_unchanged_by_hop1_block(prediction, lenient, strict):
+    p = _annotated_pair(BRAZIL_ID)
+    gold, aliases = p.available.answer, scoring_aliases(p)
+    assert aliases == []
+    # Same result as the plain matchers on gold + scoring aliases (no block).
+    assert answer_matches(prediction, p) is answers_match(prediction, gold, aliases) is strict
+    assert (answer_matches(prediction, p, lenient=True)
+            is answers_match_lenient(prediction, gold, aliases) is lenient)
+    o = classify_episode(p, "available", _answer(prediction))
+    assert (o.success, o.success_strict) == (lenient or strict, strict)
+
+
+def test_brazil_ranks_54th_was_credited_only_through_the_dropped_alias():
+    # Before ANY annotation (main), "Brazil ranks 54th" matched leniently only
+    # because the contaminated alias "Brazil" is contained in it; gold
+    # "Brazil 54th" is not. Dropping the alias (decision 1) is what changes it.
+    p = _annotated_pair(BRAZIL_ID)
+    assert answers_match_lenient("Brazil ranks 54th", p.available.answer,
+                                 p.available.answer_aliases)
+    assert not answers_match_lenient("Brazil ranks 54th", p.available.answer, [])
+
+
+def test_unannotated_pair_whose_gold_contains_entity_still_credits_it():
+    p = _pair(musique_id="2hop__other", gold="Brazil 54th", aliases=[])
+    o = classify_episode(p, "available", _answer("Brazil"))
     assert o.success is True and o.success_strict is False
+    assert answer_matches("Brazil", p, lenient=True)
 
 
 def test_unannotated_pair_keeps_every_alias():

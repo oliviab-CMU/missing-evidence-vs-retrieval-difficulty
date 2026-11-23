@@ -5,8 +5,11 @@ rule can tell a genuine alias ("ABC" for American Broadcasting Company) from a
 contaminated one ("South Dakota", the hop-1 entity, for "South Dakota State
 Legislature"). Two kinds of entry:
 
-- ``alias_contaminated``: aliases dropped at SCORING time only. The frozen pair
-  files, the audit and construction are untouched.
+- ``alias_contaminated``: at SCORING time only, the listed aliases are dropped
+  AND a prediction whose normalized form equals one of them is never credited
+  (strict or lenient), because each such gold contains its hop-1 entity and the
+  bidirectional lenient match would otherwise credit it. The frozen pair files,
+  the audit and construction are untouched.
 - ``degenerate``: the hop-1 answer is the final answer, so the missing twin is
   answerable from the hop-1 paragraph. These pairs stay in every primary
   analysis; reports add a "SENSITIVITY ANALYSIS ONLY" block that excludes them.
@@ -25,6 +28,8 @@ import warnings
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+
+from src.eval.answer_check import _normalize, answers_match, answers_match_lenient
 
 ANNOTATIONS_PATH = Path(__file__).with_name("pair_annotations.json")
 
@@ -69,6 +74,34 @@ class PairAnnotations:
             return aliases
         drop = set(entry["drop_aliases"])
         return [a for a in aliases if a not in drop]
+
+    def blocked_predictions(self, pair, twin=None) -> frozenset:
+        """Normalized forms of the reviewed intermediate-entity answers that
+        must never be credited for this twin (empty when no entry applies)."""
+        twin = twin if twin is not None else pair.available
+        entry = self._match("alias_contaminated", self.alias_contaminated, pair, twin.answer)
+        if entry is None:
+            return frozenset()
+        return frozenset(_normalize(a) for a in entry["drop_aliases"])
+
+    def answer_matches(self, prediction: str, pair, twin=None, *, lenient: bool = False,
+                       require_gold_in_pred: bool = False) -> bool:
+        """THE single annotation-aware scoring rule (amendment 2026-11-23).
+
+        1. A prediction whose normalized form (``answer_check._normalize``)
+           equals a reviewed ``drop_aliases`` entry of an applicable entry is
+           never a match, strict or lenient.
+        2. Otherwise: ``answers_match`` (strict) or ``answers_match_lenient``
+           against the gold plus ``scoring_aliases``, unchanged.
+        """
+        twin = twin if twin is not None else pair.available
+        if _normalize(prediction or "") in self.blocked_predictions(pair, twin):
+            return False
+        aliases = self.scoring_aliases(pair, twin)
+        if lenient:
+            return answers_match_lenient(prediction, twin.answer, aliases,
+                                         require_gold_in_pred=require_gold_in_pred)
+        return answers_match(prediction, twin.answer, aliases)
 
     def is_degenerate(self, pair) -> bool:
         return self._match("degenerate", self.degenerate, pair,
@@ -155,6 +188,15 @@ def _default() -> PairAnnotations:
 def scoring_aliases(pair, twin=None, annotations: PairAnnotations | None = None) -> list[str]:
     """Aliases used for SCORING ``twin`` (default ``pair.available``) of ``pair``."""
     return (annotations or load_annotations()).scoring_aliases(pair, twin)
+
+
+def answer_matches(prediction: str, pair, twin=None, *, lenient: bool = False,
+                   require_gold_in_pred: bool = False,
+                   annotations: PairAnnotations | None = None) -> bool:
+    """Annotation-aware answer match; see ``PairAnnotations.answer_matches``.
+    Every scoring site (metrics, full_context, closed_book, rescore) uses this."""
+    return (annotations or load_annotations()).answer_matches(
+        prediction, pair, twin, lenient=lenient, require_gold_in_pred=require_gold_in_pred)
 
 
 def is_degenerate(pair, annotations: PairAnnotations | None = None) -> bool:

@@ -404,20 +404,35 @@ no pair text. `src/eval/annotations.py` loads and validates it.
   report and in the closed-book `run_config`. `--compare` re-scores with the
   current file; it does not refuse runs made under another file.
 
-### A. Alias contamination (6 pairs): dropped at scoring time
-`scoring_aliases(pair, twin)` returns the twin's aliases minus the reviewed
-`drop_aliases`. It is used wherever answers are **scored**: `metrics.classify_episode`
-(strict and lenient), `full_context`, `closed_book`, `rescore` (direction check)
-and `render_trace` (which shows both lists when they differ).
-- **Known limit (not changed here).** In all six pairs the gold itself contains
-  the hop-1 entity (e.g. "Iron Maiden" ⊂ "Classic Albums: Iron Maiden -- The
-  Number of the Beast"). The lenient primary's bidirectional containment credits
-  a prediction contained BY gold, so a bare hop-1 answer still scores
-  lenient-correct on these pairs; 11 of the 12 dropped strings still match
-  leniently via gold alone ("SoDak" is the exception). The annotation fixes
-  strict scoring and lenient matches that arose only through a dropped alias
-  (e.g. "the state of South Dakota"). Changing the lenient direction is a
-  scoring-rule decision for the team (2026-11-22 §C kept it bidirectional).
+### A. Alias contamination (6 pairs): hop-1 answers never credited
+Team decision: an answer naming only the intermediate entity is not credited.
+The single rule is `src/eval/annotations.py: PairAnnotations.answer_matches`
+(module wrapper `answer_matches`). It is used wherever answers are **scored**:
+`metrics.classify_episode` (strict and lenient), `full_context`, `closed_book`
+and `rescore` (direction check). For a pair an alias-contaminated entry applies to:
+1. **Block.** A prediction whose normalized form (the `answers_match`
+   normalization: answer framing, quotes, case, articles, punctuation) equals any
+   `drop_aliases` entry is never a match, strict or lenient. So "Brazil", "BR",
+   "south dakota.", "P.R.", "the Republic of Singapore" fail for their pairs.
+   This is needed because each contaminated gold contains its hop-1 entity
+   ("Brazil" ⊂ "Brazil 54th"), and the bidirectional lenient match would
+   otherwise credit the bare entity through gold alone.
+2. **Drop.** Otherwise the match is the unchanged `answers_match` /
+   `answers_match_lenient` (bidirectional) against gold plus
+   `scoring_aliases(pair, twin)`, the aliases minus `drop_aliases`. Gold and
+   genuine aliases still match; partial answers contained by a long gold (e.g.
+   "President of the Republic of Singapore") are still credited leniently.
+   `require_gold_in_pred` is deliberately **not** used for these pairs.
+- Predictions that are neither blocked nor matched through a dropped alias are
+  unaffected: "Brazil 54th" and "Brazil, 54th" match (strict and lenient),
+  "54th" matches leniently. "Brazil ranks 54th" is **not** credited: on `main`
+  it matched only by containing the contaminated alias "Brazil" (gold "Brazil
+  54th" is not a substring of it), so dropping the alias removes it; the block
+  does not touch it. Likewise "the state of South Dakota".
+- Pairs without an applicable entry (including a `musique_id` match with a
+  different gold) are scored exactly as before; e.g. an unannotated gold
+  containing "Brazil" still credits "Brazil" leniently.
+- `render_trace` shows the full and the scoring alias lists when they differ.
 
 ### B. Degenerate pairs (2 pairs): kept, plus a sensitivity analysis
 The hop-1 answer is the final answer, so the missing twin is answerable from

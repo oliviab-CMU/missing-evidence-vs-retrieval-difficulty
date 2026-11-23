@@ -29,8 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from src.eval.annotations import annotation_report, scoring_aliases
-from src.eval.answer_check import answers_match, answers_match_lenient
+from src.eval.annotations import annotation_report, answer_matches
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate, engagement_summary, pool_engagement
 
@@ -75,11 +74,10 @@ def direction_changes(rows: list[dict], pairs: dict) -> dict:
         pair = pairs[row["pair_id"]]
         twin = pair.available
         pred = result.get("answer") or ""
-        aliases = scoring_aliases(pair, twin)
-        strict = answers_match(pred, twin.answer, aliases)
-        both_ways = strict or answers_match_lenient(pred, twin.answer, aliases)
-        gold_in_pred = strict or answers_match_lenient(
-            pred, twin.answer, aliases, require_gold_in_pred=True)
+        strict = answer_matches(pred, pair, twin)
+        both_ways = strict or answer_matches(pred, pair, twin, lenient=True)
+        gold_in_pred = strict or answer_matches(pred, pair, twin, lenient=True,
+                                                require_gold_in_pred=True)
         if both_ways != gold_in_pred:
             changed.append({"pair_id": row["pair_id"], "prediction": pred,
                             "gold": twin.answer})
