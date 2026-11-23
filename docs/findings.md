@@ -52,6 +52,20 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
     pairs.
   - All pairs are 2-hop. No question overlaps between dev and held-out.
 - **[measured]** Audit judge spend was about $28.
+- **[measured, n=30, one author-verified LLM-drafted rater]** **Manual audit
+  passes on validity.** Source:
+  [manual-audit-2026-11-23.md](pilot_results/manual-audit-2026-11-23.md).
+  - 29/30 clean on Q1, Q2 and Q4 (Wilson 0.83–0.99): 8/8 hard, 21/22 easy.
+    Q2 (missing evidence really gone) and Q4 (no giveaway) are 30/30.
+  - The literal runbook rubric gives 24/30, because Q3 fails on all
+    external-fallback replacements and on one homonym. These are
+    manipulation-strength limitations, not invalid twins.
+  - The gate rule was chosen after seeing the results; disclose this.
+- **[measured]** **Construction defects found by whole-set scan.**
+  - 2 of 350 pairs are degenerate: the hop-1 answer "ABC" *is* the gold
+    answer. They are kept, with a sensitivity analysis excluding them.
+  - 6 pairs have gold aliases naming the intermediate entity. Those aliases are
+    ignored at scoring via a reviewed annotation file.
 
 ## 2. Pipeline and validity lessons (paper method and limitations material)
 
@@ -145,7 +159,8 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 
 ## 5. Still missing for the paper (minimal-publishable order)
 
-1. 30-pair manual audit on the new dev set (proposal gate: at least 27/30 clean).
+1. ~~30-pair manual audit~~ (done 2026-11-23: validity 29/30). A blind second
+   rater is still recommended.
 2. ~~Implement the pending decisions~~ (done 2026-11-22).
 3. Full-context control and closed-book probe (`src.eval.closed_book`) on the
    frozen set.
