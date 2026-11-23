@@ -121,3 +121,27 @@ def paired_inference(a, b, alpha: float = 0.05) -> dict:
                      "available": paired_test(a, b, "available", metric, alpha),
                      "missing": paired_test(a, b, "missing", metric, alpha)}
             for metric in (PRIMARY_METRIC, "strict")}
+
+
+DEGENERATE_LABEL = ("SENSITIVITY ANALYSIS ONLY: excludes pairs reviewed as degenerate "
+                    "(hop-1 answer is the final answer; src/eval/pair_annotations.json); "
+                    "the primary `paired` block keeps every pair")
+
+
+def degenerate_sensitivity(a, b, degenerate_ids, alpha: float = 0.05) -> dict:
+    """Paired joint both-decisions test with the reviewed degenerate pairs
+    removed (spec amendment 2026-11-23). Lenient primary, strict beside it.
+    The primary ``paired`` inference and ``src.eval.contrasts`` are unaffected.
+    """
+    excluded = set(degenerate_ids)
+    a_kept = [o for o in a if o.pair_id not in excluded]
+    b_kept = [o for o in b if o.pair_id not in excluded]
+    present = {o.pair_id for o in a} | {o.pair_id for o in b}
+    n_pairs = len({o.pair_id for o in a_kept})
+    tests = ({metric: paired_test(a_kept, b_kept, None, metric, alpha)
+              for metric in (PRIMARY_METRIC, "strict")} if n_pairs else None)
+    return {"label": DEGENERATE_LABEL, "metric": PRIMARY_METRIC,
+            "n_pairs": n_pairs,
+            "excluded_pair_ids": sorted(excluded & present),
+            "both_decisions": tests[PRIMARY_METRIC] if tests else None,
+            "both_decisions_strict": tests["strict"] if tests else None}

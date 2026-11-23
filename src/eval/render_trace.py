@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from src.eval.annotations import scoring_aliases
 from src.eval.metrics import classify_episode
 from src.pairs.schema import from_jsonl
 
@@ -53,7 +54,10 @@ def render_row(row: dict, pair=None, max_chars: int = 240) -> str:
         outcome = classify_episode(pair, row["condition"], result)
         out.append(f"Question: {twin.question}")
         supports = [s.paragraph_support_idx for s in twin.decomposition]
-        line = (f"[evaluator only] gold={twin.answer!r} aliases={twin.answer_aliases} "
+        scoring = scoring_aliases(pair, twin)
+        alias_text = (f"aliases={twin.answer_aliases}" if scoring == list(twin.answer_aliases or [])
+                      else f"aliases={twin.answer_aliases} scoring_aliases={scoring}")
+        line = (f"[evaluator only] gold={twin.answer!r} {alias_text} "
                 f"supports={supports} -> scored {outcome.category} "
                 f"(status={outcome.status}, success={outcome.success} [lenient, primary], "
                 f"strict={outcome.success_strict}, support_read={outcome.support_read}"

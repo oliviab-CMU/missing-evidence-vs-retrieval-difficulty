@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from src.pairs.schema import Pair
 from src.eval.metrics import Outcome, PRIMARY_METRIC
+from src.eval.annotations import annotation_report
 from src.eval.paired_ci import paired_bootstrap_ci
 from src.eval.stats import clopper_pearson_lower, wilson_ci
 
@@ -55,6 +56,9 @@ def _harmonic_mean(a: float | None, b: float | None) -> float | None:
 STATUSES = ("correct", "incorrect", "truncated", "error")
 SENSITIVITY_LABEL = ("SENSITIVITY ANALYSIS ONLY: pairs with no truncated twin; "
                      "the headline keeps truncated episodes as failures")
+DEGENERATE_LABEL = ("SENSITIVITY ANALYSIS ONLY: excludes pairs reviewed as degenerate "
+                    "(hop-1 answer is the final answer; src/eval/pair_annotations.json); "
+                    "the headline keeps every pair")
 
 
 def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
@@ -140,6 +144,14 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
         "correct_and_support_read_strict": count(
             sum(bool(o.success_strict and o.support_read) for o in avail), n_av),
     }
+    annotations = annotation_report(pairs)
+    degenerate = set(annotations["degenerate_pair_ids"])
+    kept_ids = [p for p in ordered_ids if p not in degenerate]
+
+    def cond_count(cond: str, field: str) -> dict:
+        sub = [per_pair[p][cond] for p in kept_ids if cond in per_pair.get(p, {})]
+        return count(sum(bool(getattr(o, field)) for o in sub), len(sub))
+
     clean_ids = [p for p in ordered_ids
                  if not any(o.category == "truncated"
                             for o in per_pair.get(p, {}).values())]
@@ -162,6 +174,18 @@ def aggregate(outcomes: list[Outcome], pairs: list[Pair]) -> dict:
             "both_decisions": count(both("success", clean_ids), len(clean_ids)),
             "both_decisions_strict": count(both("success_strict", clean_ids), len(clean_ids)),
         },
+        # Amendment 2026-11-23: degenerate pairs stay in every primary number.
+        "sensitivity_excluding_degenerate": {
+            "label": DEGENERATE_LABEL,
+            "n_pairs": len(kept_ids),
+            "excluded_pair_ids": sorted(degenerate & pair_ids),
+            "both_decisions": count(both("success", kept_ids), len(kept_ids)),
+            "both_decisions_strict": count(both("success_strict", kept_ids), len(kept_ids)),
+            "by_condition": {cond: {"success": cond_count(cond, "success"),
+                                    "success_strict": cond_count(cond, "success_strict")}
+                             for cond in ("available", "missing")},
+        },
+        "pair_annotations": annotations,
         "within_condition_paired_ci": {"mean_diff": mean, "lo": lo, "hi": hi},
     }
 

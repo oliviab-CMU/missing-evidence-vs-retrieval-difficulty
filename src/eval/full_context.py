@@ -1,7 +1,7 @@
 """Full-context control (spec §7): model sees the whole pool; missing-twin answers are leakage."""
 from __future__ import annotations
 from src.pairs.schema import Pair
-from src.eval.answer_check import answers_match
+from src.eval.annotations import answer_matches
 
 def _is_refusal(text: str) -> bool:
     upper = text.upper()
@@ -24,7 +24,7 @@ def run_full_context(pairs: list[Pair], llm) -> list[dict]:
             content = llm.chat(prompt).get("content") or ""
             text = content.strip()
             matched = (bool(text) and not _is_refusal(text)
-                       and answers_match(text, twin.answer, twin.answer_aliases))
+                       and answer_matches(text, pair, twin))
             # `answered_with` keeps its old "gold-matching answer or None" meaning;
             # `status` separates the three failure modes that all gave None before.
             if matched:

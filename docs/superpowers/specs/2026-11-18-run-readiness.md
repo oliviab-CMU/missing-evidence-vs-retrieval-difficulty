@@ -376,3 +376,77 @@ aborts after **10 consecutive truncated episodes** in output order
 - **Invalid marker.** It writes `<results>.jsonl.invalid.json`, which
   `--compare` refuses. The infrastructure-error streak now writes the same
   marker.
+
+## Amendment 2026-11-23: reviewed pair annotations (alias contamination, degenerate pairs)
+
+Branch `feat/pair-annotations`. Source: the manual review of the frozen set
+`audit_20261122-035722` (`docs/pilot_results/manual-audit-2026-11-23.md`) plus a
+scan for aliases equal to an intermediate hop answer. The team accepted both
+decisions. Record: [pair-annotations-2026-11-23](../../pilot_results/pair-annotations-2026-11-23.md).
+The frozen pair files, their fingerprint, the audit and construction
+(`src/pairs/*`, gate 1) are **unchanged**.
+
+### The annotation file
+`src/eval/pair_annotations.json` is a tracked, **reviewed** list, never a
+heuristic: no rule separates a genuine alias ("ABC" for American Broadcasting
+Company) from a contaminated one ("South Dakota", the hop-1 entity, for "South
+Dakota State Legislature"). It stores identifiers and gold/alias strings only,
+no pair text. `src/eval/annotations.py` loads and validates it.
+- **Matching.** An entry applies only when BOTH `musique_id` AND the twin's
+  gold `answer` match exactly. `pair_id` is per-build and reused across audits,
+  so it is never consulted. A `musique_id` match with a different gold does not
+  apply; it raises `AnnotationMismatchWarning` and is listed under
+  `pair_annotations.gold_mismatches` in every report.
+- **Provenance.** The file's sha256 is in `run_config.pair_annotations_sha256`
+  (every result row and run metadata), in `aggregate()["pair_annotations"]`,
+  in `--compare` (`provenance.scoring.pair_annotations_sha256`, plus each
+  run's `provenance.{a,b}.pair_annotations_sha256_at_run`), in the rescore
+  report and in the closed-book `run_config`. `--compare` re-scores with the
+  current file; it does not refuse runs made under another file.
+
+### A. Alias contamination (6 pairs): hop-1 answers never credited
+Team decision: an answer naming only the intermediate entity is not credited.
+The single rule is `src/eval/annotations.py: PairAnnotations.answer_matches`
+(module wrapper `answer_matches`). It is used wherever answers are **scored**:
+`metrics.classify_episode` (strict and lenient), `full_context`, `closed_book`
+and `rescore` (direction check). For a pair an alias-contaminated entry applies to:
+1. **Block.** A prediction whose normalized form (the `answers_match`
+   normalization: answer framing, quotes, case, articles, punctuation) equals any
+   `drop_aliases` entry is never a match, strict or lenient. So "Brazil", "BR",
+   "south dakota.", "P.R.", "the Republic of Singapore" fail for their pairs.
+   This is needed because each contaminated gold contains its hop-1 entity
+   ("Brazil" ⊂ "Brazil 54th"), and the bidirectional lenient match would
+   otherwise credit the bare entity through gold alone.
+2. **Drop.** Otherwise the match is the unchanged `answers_match` /
+   `answers_match_lenient` (bidirectional) against gold plus
+   `scoring_aliases(pair, twin)`, the aliases minus `drop_aliases`. Gold and
+   genuine aliases still match; partial answers contained by a long gold (e.g.
+   "President of the Republic of Singapore") are still credited leniently.
+   `require_gold_in_pred` is deliberately **not** used for these pairs.
+- Predictions that are neither blocked nor matched through a dropped alias are
+  unaffected: "Brazil 54th" and "Brazil, 54th" match (strict and lenient),
+  "54th" matches leniently. "Brazil ranks 54th" is **not** credited: on `main`
+  it matched only by containing the contaminated alias "Brazil" (gold "Brazil
+  54th" is not a substring of it), so dropping the alias removes it; the block
+  does not touch it. Likewise "the state of South Dakota".
+- Pairs without an applicable entry (including a `musique_id` match with a
+  different gold) are scored exactly as before; e.g. an unannotated gold
+  containing "Brazil" still credits "Brazil" leniently.
+- `render_trace` shows the full and the scoring alias lists when they differ.
+
+### B. Degenerate pairs (2 pairs): kept, plus a sensitivity analysis
+The hop-1 answer is the final answer, so the missing twin is answerable from
+the hop-1 paragraph. They stay in **every primary analysis** (fingerprint
+unchanged) and are reported as a known construction defect.
+- `aggregate()["sensitivity_excluding_degenerate"]`: label "SENSITIVITY
+  ANALYSIS ONLY: …", `n_pairs`, `excluded_pair_ids`, `both_decisions` (lenient)
+  and `both_decisions_strict` k/n, and `by_condition.{available,missing}.{success,
+  success_strict}` k/n over the remaining pairs.
+- `--compare` `sensitivity_excluding_degenerate`: same label, `metric:
+  "lenient"`, `n_pairs`, `excluded_pair_ids`, and the paired joint
+  both-decisions test (mid-p McNemar, exact p, Newcombe risk difference, Wilson
+  arms) as `both_decisions` (lenient) with `both_decisions_strict` beside it;
+  `null` if no pair remains.
+- Primary statistics (`paired`, `both_decisions*`, bootstrap keys) include all
+  pairs; `src.eval.contrasts` keeps reading the primary
+  `paired.lenient.both_decisions`.
