@@ -93,6 +93,8 @@ Run spend: `python -m src.eval.cost <results.jsonl...>`. Each row's
 must never be summed.
 `python -m src.eval.closed_book --pairs <frozen files>` is the per-pair
 closed-book memorization covariate (explicit untracked diagnostic; spends cents).
+`python -m src.eval.analysis --results <runs...> --pairs <frozen files> [--closed-book <files>]`
+writes the offline E5.1 error taxonomy and E5.2 feature-outcome tables (descriptive).
 `python -m src.pairs.inspect` is an offline duplicate/difficulty/manual-review aid.
 It does not perform the human audit or demonstrate model capability.
 
