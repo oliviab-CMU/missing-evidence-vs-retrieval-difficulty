@@ -86,6 +86,8 @@ Calibration supports confidence thresholds or evidence patience, on dev only.
 Run spend: `python -m src.eval.cost <results.jsonl...>`. Each row's
 `episode_cost_usd` is that episode's own spend; `total_cost_usd` is a running total and
 must never be summed.
+`python -m src.eval.closed_book --pairs <frozen files>` is the per-pair
+closed-book memorization covariate (explicit untracked diagnostic; spends cents).
 `python -m src.pairs.inspect` is an offline duplicate/difficulty/manual-review aid.
 It does not perform the human audit or demonstrate model capability.
 
