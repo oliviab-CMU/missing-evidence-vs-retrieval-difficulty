@@ -11,7 +11,8 @@ wins.
 
 - Frozen pair set: 350 pairs (100 dev, 250 held-out; 88 hard).
 - The trial-pair pilot is done.
-- Pre-calibration decisions are recorded but pending sign-off.
+- Pre-calibration decisions are accepted and implemented (PRs #12–#15, merged
+  2026-11-22).
 - **No calibration or held-out results exist yet.**
 - Nothing below is an estimate of the research hypothesis.
 
@@ -136,17 +137,18 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 | Decision | Status | Source |
 |---|---|---|
 | Turn cap 15 (8 as a probe only) | Frozen | trial-pair pilot; Nov 18 spec amendment |
-| Keep the frozen set despite judge truncation | Recommended 2026-11-22, pending teammate sign-off | [production-audit](pilot_results/production-audit-2026-11-22.md) |
-| Agent output cap 8192; truncated episodes stay failures, with a `truncated` column | Pending sign-off; **not yet implemented** | [decisions/truncation-handling](decisions/truncation-handling.md) |
-| Lenient scoring primary, strict secondary, evidence-quote check under both | Pending sign-off; **not yet implemented** | [decisions/scoring-rule](decisions/scoring-rule.md) |
-| Forced abstains count as their own coverage-loss category; keep the evidence contrast | Pending sign-off | [decisions/evidence-policy-forced-abstains](decisions/evidence-policy-forced-abstains.md) |
-| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Pending sign-off; **statistics not yet implemented** | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md) |
+| Keep the frozen set despite judge truncation | Accepted 2026-11-22 | [production-audit](pilot_results/production-audit-2026-11-22.md) |
+| Agent output cap 8192; truncated episodes stay failures, with a `truncated` column | Accepted; implemented (#15) | [decisions/truncation-handling](decisions/truncation-handling.md) |
+| Lenient scoring primary, strict secondary; support (all supporting paragraphs read) as a separate axis | Accepted; implemented (#15) | [decisions/scoring-rule](decisions/scoring-rule.md) |
+| Forced abstains count as their own coverage-loss category; keep the evidence contrast | Accepted; implemented (#15); render-controlled re-run not built | [decisions/evidence-policy-forced-abstains](decisions/evidence-policy-forced-abstains.md) |
+| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15); Holm family is per model (open question) | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md) |
 
 ## 5. Still missing for the paper (minimal-publishable order)
 
 1. 30-pair manual audit on the new dev set (proposal gate: at least 27/30 clean).
-2. Implement the pending decisions (section 4) before calibration.
-3. Full-context control and retrieval-off probe on the frozen dev set.
+2. ~~Implement the pending decisions~~ (done 2026-11-22).
+3. Full-context control and closed-book probe (`src.eval.closed_book`) on the
+   frozen set.
 4. Calibration on 100 dev pairs per model, then freeze the selected values.
 5. Held-out matrix: 3 core policies × 2 models; the 2 ablations on the primary
    model. Then error taxonomy and feature–outcome analysis.
