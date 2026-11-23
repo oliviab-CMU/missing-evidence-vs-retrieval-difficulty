@@ -12,7 +12,8 @@ def _is_refusal(text: str) -> bool:
             "UNABLE TO ANSWER", "CANNOT ANSWER"))
 
 
-def run_full_context(pairs: list[Pair], llm) -> list[dict]:
+def run_full_context(pairs: list[Pair], llm, progress=None) -> list[dict]:
+    """``progress`` (optional ProgressCounter) is display only."""
     results = []
     for pair in pairs:
         for condition in ("available", "missing"):
@@ -38,6 +39,9 @@ def run_full_context(pairs: list[Pair], llm) -> list[dict]:
             results.append({"pair_id": pair.pair_id, "condition": condition,
                             "answered_with": answered, "leakage": leakage,
                             "status": status, "raw_response": content})
+            if progress is not None:
+                progress.update(available_matched=int(matched and condition == "available"),
+                                missing_leak=int(leakage))
     return results
 
 

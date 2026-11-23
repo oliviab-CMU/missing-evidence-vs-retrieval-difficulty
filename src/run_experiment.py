@@ -23,6 +23,7 @@ from src.eval.cross_policy import (cross_policy_ci, joint_policy_ci, paired_infe
                                    degenerate_sensitivity)
 from src.eval.annotations import annotation_report, annotations_sha256
 from src.eval.full_context import run_full_context, summarize_full_context
+from src.eval.progress import ProgressCounter
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, code_digest, confirm_untracked,
                                       sanitize_model, write_meta,
@@ -390,7 +391,7 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  confidence_threshold: float = 0.3,
                  evidence_patience: int = 2, conf_patience: int = 2,
                  max_turns: int = 15, run_config: dict | None = None,
-                 workers: int = 1):
+                 workers: int = 1, progress: ProgressCounter | None = None):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path, --pilot and --calibrate. ``out_path=None``
@@ -406,6 +407,8 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     an unloaded model makes *every* episode fail. After
     ``_MAX_CONSECUTIVE_ERRORS`` failures in a row (in output order), raise
     ``EpisodeErrorStreak`` and cancel episodes that have not started.
+
+    ``progress`` (optional ProgressCounter over episodes) is display only.
     """
     if workers < 1:
         raise ValueError("workers must be positive")
@@ -460,6 +463,9 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                     f.flush()
                 outcomes.append(classify_episode(pair, condition, result))
                 episode_idx += 1
+                if progress is not None:
+                    progress.update(errors=int(is_infrastructure_error(result)),
+                                    truncated=int(is_truncation(result)))
                 tracker.log_episode(episode_idx, _episode_counts(outcomes))
                 if error_streak >= _MAX_CONSECUTIVE_ERRORS:
                     # Rows already written stay on disk for diagnosis; the run
@@ -484,7 +490,15 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     finally:
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
+        if progress is not None:
+            progress.close()
     return outcomes, episode_results
+
+
+def _episode_progress(pairs, label: str, client) -> ProgressCounter:
+    """stderr episode counter (2 twins per pair) for CLI runs; display only."""
+    return ProgressCounter(2 * len(pairs), f"episodes [{label}]",
+                           cost_fn=lambda: getattr(client, "total_cost_usd", 0.0))
 
 
 def _build_progress_printer(every: int = 100):
@@ -532,7 +546,8 @@ def _pilot(args, cfg, client) -> int:
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
             conf_patience=args.conf_patience, max_turns=args.max_turns,
-            run_config=_run_config(args, cfg, pairs), workers=args.workers)
+            run_config=_run_config(args, cfg, pairs), workers=args.workers,
+            progress=_episode_progress(pairs, args.policy, client))
     except EpisodeErrorStreak as e:
         raise SystemExit(f"pilot ABORTED: {e}")
     summary = aggregate(outcomes, pairs)
@@ -599,7 +614,8 @@ def _calibrate(args, cfg, client) -> int:
                 out_path=directory / f"{stem}_{value:g}.jsonl", tracker=NullTracker(),
                 run_id=f"{stem}_{value:g}", confidence_threshold=variant.confidence_threshold,
                 evidence_patience=variant.evidence_patience, conf_patience=args.conf_patience,
-                max_turns=args.max_turns, run_config=config, workers=args.workers)
+                max_turns=args.max_turns, run_config=config, workers=args.workers,
+                progress=_episode_progress(pairs, f"{args.policy} {knob}={value:g}", client))
         except EpisodeErrorStreak as e:
             raise SystemExit(f"calibration ABORTED at {knob}={value:g}: {e}")
         # Infrastructure errors invalidate calibration; truncated episodes do
@@ -1131,7 +1147,9 @@ def main_parsed(argv: list[str], env: dict) -> int:
         fc_target = Path(args.out or f"results/{stem}_fullcontext.jsonl")
         if fc_target.exists():
             raise SystemExit(f"refusing to overwrite {fc_target}")
-        fc = run_full_context(pairs, client)
+        fc = run_full_context(pairs, client, progress=ProgressCounter(
+            2 * len(pairs), f"full-context {cfg.model}",
+            cost_fn=lambda: client.total_cost_usd))
         fc_path = Path(args.out or f"results/{stem}_fullcontext.jsonl")
         fc_path.parent.mkdir(parents=True, exist_ok=True)
         with open(fc_path, "x", encoding="utf-8") as f:
@@ -1162,7 +1180,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
             conf_patience=args.conf_patience, max_turns=args.max_turns,
-            run_config=_run_config(args, cfg, pairs), workers=args.workers)
+            run_config=_run_config(args, cfg, pairs), workers=args.workers,
+            progress=_episode_progress(pairs, args.policy, client))
         summary = aggregate(outcomes, pairs)
         engagement = engagement_summary(episode_results)
         summary["policy_engagement"] = engagement
