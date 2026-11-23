@@ -12,6 +12,7 @@ before anything here was frozen. Course constraints
 | [truncation-handling.md](truncation-handling.md) | Raise output cap to 8192; truncated episodes stay failures with a `truncated` status column | Frozen, pending team sign-off |
 | [scoring-rule.md](scoring-rule.md) | Lenient primary + strict secondary + mandatory evidence-quote support gate under both | Frozen, pending team sign-off |
 | [evidence-policy-forced-abstains.md](evidence-policy-forced-abstains.md) | Keep evidence/evidence_record contrast; report forced-abstain rate as its own axis; re-run render-controlled before attribution | Frozen, pending team sign-off |
+| [../pilot_results/production-audit-2026-11-22.md](../pilot_results/production-audit-2026-11-22.md#decision-keep-the-frozen-set-recommended-2026-11-22) | Keep `audit_20261122-035722` despite 1024-token judge truncation; report selection effect; fix cache/config before any future audit | Recommended 2026-11-22, pending team sign-off |
 | [thresholds-and-statistics.md](thresholds-and-statistics.md) | Keep 0.5/0.8 engagement floors, reframed as pre-registered bounds (claim at pooled level); Wilson CIs, mid-p McNemar on twin pairs, Holm correction, stated MDE | Frozen, pending team sign-off |
 
 Each doc records the decision, the rationale, the citations it rests on, and
