@@ -115,3 +115,28 @@ bridge) because stated reasoning can be unfaithful (Turpin et al., NeurIPS
   state one.
 - All zero-failure lower bounds and power/MDE numbers in this doc are
   computed (Clopper–Pearson / exact McNemar), not quoted from a paper.
+
+## Erratum 2026-11-22 (power figure)
+
+Recomputed with `src/eval/stats.mcnemar_power` (exact enumeration) and
+checked by an independent script. The 85%-favoring figures reproduce:
+mid-p 0.235 at 16 pairs and 0.601 at 32; exact 0.123 and 0.491. **The
+"~65% favoring needs n≈100 for 80% power" figure does not.** At the same
+π_d = 0.30, 80% mid-p power needs **287 pairs** (exact test: 306). About 100
+holds only if n counts *discordant* pairs (82 at π_d = 1) or if π_d ≈ 0.85.
+
+Mid-p power at the held-out size of **250 pairs per cell**:
+
+| Discordant share favoring | π_d = 0.2 | π_d = 0.3 |
+|---|---|---|
+| 65% | 0.57 | 0.74 |
+| 75% | 0.96 | 0.99 |
+
+For the hard stratum (63 pairs), power is 0.17–0.24 at 65% favoring and
+0.42–0.59 at 75%.
+
+**Consequence.** The held-out matrix is adequately powered for moderate
+directional effects (75/25), not for modest ones (65/35). The hard stratum is
+powered only for large effects. A null result on the hard stratum must not be
+read as equivalence. State the MDE this way in the paper. The decision itself
+is unchanged.
