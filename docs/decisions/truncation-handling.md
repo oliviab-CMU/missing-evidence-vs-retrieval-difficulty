@@ -96,6 +96,10 @@ amendment 2026-11-22 §A).
   `error` rows with a `finish_reason='length'` reason the same way.
 - It is not an infrastructure error: no abort streak, and `--compare` /
   `--calibrate` accept it. Real `error`s are still refused.
+- A separate cost guard aborts a run after 10 consecutive truncated episodes
+  (pilot maximum: 2), as a likely misconfigured cap. It writes
+  `<results>.jsonl.invalid.json`, which `--compare` refuses. Individual
+  truncated episodes are scored the same either way.
 - Per cell: `status_counts` (`correct / incorrect / truncated / error`).
   The non-truncated subset is `sensitivity_non_truncated`, labelled as a
   sensitivity analysis.

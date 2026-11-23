@@ -318,9 +318,61 @@ Rates stay as reported, with no exclusion. `engagement_summary` adds k/n counts
 (`relation_engaged`, `report_turns`, `forced_abstain`); `pool_engagement` pools them
 across cells. The pooled level is where the claim is made.
 
-### Intervals (pending integration)
+### Intervals
 Every rate a decision wants an interval for is a `{"k", "n", "rate",
-"interval_method", "interval"}` count (`src/eval/report.py: count()`).
-`interval` is `None` until `src/eval/stats.py` (branch `feat/paired-statistics`)
-is merged. The **single integration point** is `src/eval/report.py: _interval()`:
-`wilson_95` for rates, `clopper_pearson_one_sided_lower_95` for the engagement floors.
+"interval_method", "interval"}` count (`src/eval/report.py: count()`). The
+single integration point `src/eval/report.py: _interval()` calls
+`src/eval/stats.py` (merged from `feat/paired-statistics`): `wilson_95` gives
+`{"lo", "hi"}` for rates, and `clopper_pearson_one_sided_lower_95` gives
+`{"lower"}` for the engagement floors, per cell and pooled. `interval` is
+`None` only when n = 0.
+
+### Paired inference in `--compare` (Decision B)
+`--compare` adds, aligned by `pair_id` (and refusing unequal coverage rather
+than dropping pairs):
+- `paired.{lenient,strict}.{both_decisions,available,missing}`. Each block
+  gives the 2×2 `table` (`a_success_b_success`, `a_success_b_failure`,
+  `a_failure_b_success`, `a_failure_b_failure`); `mcnemar_midp_p`, which leads;
+  `mcnemar_exact_p`; `risk_difference` (A − B) with its
+  `risk_difference_ci` (Newcombe method 10, 95%); and `arm_a` / `arm_b` with
+  `k`, `n`, `rate` and `wilson_95`.
+- `provenance.{a,b}`: policy, model, run_id, `pairs_sha256`, `code_sha256`,
+  `max_tokens`, `max_turns`.
+- `inference`: labels. The exact paired test is primary. The existing bootstrap
+  keys (`joint_cross_policy*`, `cross_policy*`) are kept as the
+  **robustness line**.
+- `--compare --out <path>` also saves the JSON. An existing path is refused.
+
+The confirmatory p-value of a contrast is the **lenient joint both-decisions
+mid-p**.
+
+### Holm across contrasts
+`python -m src.eval.contrasts results/compare/*.json [--baseline standard]
+[--family single|per-contrast] [--out PATH]` collects that p-value from the
+saved comparisons and applies `stats.holm` within a family. Strict mid-p values
+get a separate, secondary Holm adjustment.
+- **Refusals.** In the default single family it refuses contrasts that differ in
+  model, `pairs_sha256` or `code_sha256`; a B arm that is not the baseline; a
+  repeated policy; legacy (descriptive) comparisons; and files without paired
+  inference.
+- **Families.** One family per model is the intended use: run the command once
+  per model. `--family per-contrast` makes each contrast explicitly its own
+  family (no adjustment).
+- **Output.** Default `results/contrasts/holm_<timestamp>.json`; an existing
+  `--out` is refused.
+
+### Truncation cost guard
+Truncation is no longer in the 5-consecutive-error abort, so a separate guard
+aborts after **10 consecutive truncated episodes** in output order
+(`_MAX_CONSECUTIVE_TRUNCATIONS`, `TruncationStreak`).
+- **Why 10.** The longest run in the 2026-11-20 pilot (cap 1024, 25/384
+  truncated) was 2. Ten is five times that, equal to five pairs truncated on
+  both twins. A mis-set cap trips it within about 10 episodes; a real cap
+  should essentially never do so.
+- **On abort.** The run exits as ABORTED. The message names the likely cause:
+  the output cap is misconfigured (`<PREFIX>_MAX_TOKENS`). Partial rows are kept
+  and scored as before; individual truncated episodes are still ordinary
+  failures.
+- **Invalid marker.** It writes `<results>.jsonl.invalid.json`, which
+  `--compare` refuses. The infrastructure-error streak now writes the same
+  marker.

@@ -51,8 +51,10 @@ def test_aggregate_lenient_primary_strict_secondary():
     assert agg["by_condition"]["available"]["success_rate_lenient"] == 1.0  # alias
     assert agg["both_decisions_rate"] == 1.0
     assert agg["both_decisions_rate_strict"] == 0.0
-    assert agg["both_decisions"] == {"k": 1, "n": 1, "rate": 1.0,
-                                     "interval_method": "wilson_95", "interval": None}
+    both = agg["both_decisions"]
+    assert (both["k"], both["n"], both["rate"], both["interval_method"]) == (
+        1, 1, 1.0, "wilson_95")
+    assert both["interval"]["hi"] == 1.0 and 0.0 < both["interval"]["lo"] < 1.0
     assert agg["both_decisions_strict"]["k"] == 0
 
 
@@ -138,6 +140,31 @@ def test_engagement_counts_and_pooling_for_clopper_pearson():
     assert (pooled["forced_abstain"]["k"], pooled["forced_abstain"]["n"]) == (1, 5)
     # Reported, not used to exclude: rates stay as observed.
     assert a["relation_engaged_rate"] == 0.5
+
+
+def test_interval_integration_point_uses_stats_module():
+    from src.eval.report import count, pool_counts, _interval
+    from src.eval.stats import clopper_pearson_lower, wilson_ci
+    w = count(3, 4)
+    assert (w["interval"]["lo"], w["interval"]["hi"]) == wilson_ci(3, 4)
+    # Decision A: 16/16 per cell -> one-sided lower bound 0.829 (feasibility,
+    # not certification); pooled 160/160 -> 0.981.
+    cell = count(16, 16, "clopper_pearson_one_sided_lower_95")
+    assert abs(cell["interval"]["lower"] - 0.05 ** (1 / 16)) < 1e-12
+    pooled = pool_counts([cell] * 10)
+    assert pooled["n"] == 160
+    assert pooled["interval"]["lower"] == clopper_pearson_lower(160, 160)
+    assert round(pooled["interval"]["lower"], 3) == 0.981
+    assert count(0, 0)["interval"] is None
+    import pytest
+    with pytest.raises(ValueError):
+        _interval(1, 2, "wald")
+
+
+def test_engagement_counts_carry_clopper_pearson_lower_bounds():
+    s = engagement_summary([_ep_result({"reports_made": 4, "unreported_turns": 0,
+                                        "forced_abstain": False})])
+    assert abs(s["report_turns"]["interval"]["lower"] - 0.05 ** (1 / 4)) < 1e-12
 
 
 def test_within_condition_paired_ci_is_order_independent():

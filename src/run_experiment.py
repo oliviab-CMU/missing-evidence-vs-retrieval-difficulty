@@ -16,9 +16,10 @@ from src.agents.llm import (LLMConfig, LLMClient, LLMTruncationError,
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
 from src.agents.harness import Harness
 from src.agents.llm import AGENT_MAX_TOKENS
-from src.eval.metrics import classify_episode, is_infrastructure_error, PRIMARY_METRIC
+from src.eval.metrics import (classify_episode, is_infrastructure_error, is_truncation,
+                              PRIMARY_METRIC)
 from src.eval.report import aggregate, engagement_summary
-from src.eval.cross_policy import cross_policy_ci, joint_policy_ci
+from src.eval.cross_policy import cross_policy_ci, joint_policy_ci, paired_inference
 from src.eval.full_context import run_full_context, summarize_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, code_digest, confirm_untracked,
@@ -287,6 +288,42 @@ class EpisodeErrorStreak(RuntimeError):
 _MAX_CONSECUTIVE_ERRORS = 5
 
 
+class TruncationStreak(EpisodeErrorStreak):
+    """Raised after many consecutive truncated episodes: a cost guard.
+
+    Each truncated episode is still scored as an ordinary failure; this only
+    stops a run whose output cap is very likely misconfigured.
+    """
+
+
+# Cost guard (spec amendment 2026-11-22). Truncation is a scored failure and no
+# longer feeds the infrastructure-error streak, so a too-small cap would
+# otherwise spend the whole run. In the 2026-11-20 pilot (cap 1024, 25/384
+# truncated) the longest run of consecutive truncated episodes in output order
+# was 2; at the 8192 default it should be shorter still. 10 in a row (five
+# pairs with both twins cut off) is 5x that worst case: a mis-set cap trips it
+# within ~10 episodes, while genuine long episodes essentially never do.
+_MAX_CONSECUTIVE_TRUNCATIONS = 10
+
+# Written next to a results file when a streak guard aborts it: the partial
+# rows stay for diagnosis, and --compare refuses the file.
+INVALID_SUFFIX = ".invalid.json"
+
+
+def invalid_marker(out_path) -> Path:
+    out_path = Path(out_path)
+    return out_path.with_name(out_path.name + INVALID_SUFFIX)
+
+
+def _mark_invalid(out_path, reason: str, exc: Exception) -> None:
+    """Record next to the results file that a streak guard aborted the run."""
+    if out_path is None:
+        return
+    invalid_marker(out_path).write_text(json.dumps(
+        {"invalid": True, "reason": reason, "message": str(exc)}, indent=2),
+        encoding="utf-8")
+
+
 def _run_one_episode(pair, condition: str, client, policy: str, model: str, seed: int,
                      harness_kwargs: dict) -> dict:
     """One isolated episode; a crash becomes an "error" result, never an abort."""
@@ -353,6 +390,7 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     jobs = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
     episode_idx = 0
     error_streak = 0
+    truncation_streak = 0
     last_error = None
     # Optional in-memory seam for callers; CLI runs always persist rows.
     handle = (open(out_path, "x", encoding="utf-8") if out_path is not None
@@ -376,6 +414,8 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                     last_error = result.get("reason")
                 else:
                     error_streak = 0
+                # Separate cost guard for truncation; scoring is unaffected.
+                truncation_streak = truncation_streak + 1 if is_truncation(result) else 0
                 episode_results.append(result)
                 if f is not None:
                     f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
@@ -398,10 +438,22 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                     # Rows already written stay on disk for diagnosis; the run
                     # itself stops rather than reporting a whole set of errors
                     # as a 0%-success result.
-                    raise EpisodeErrorStreak(
+                    streak = EpisodeErrorStreak(
                         f"{error_streak} consecutive episode errors; last: "
                         f"{last_error}. Check the provider credentials, base "
                         f"URL, and model id before re-running.")
+                    _mark_invalid(out_path, "infrastructure_error_streak", streak)
+                    raise streak
+                if truncation_streak >= _MAX_CONSECUTIVE_TRUNCATIONS:
+                    streak = TruncationStreak(
+                        f"run INVALID: {truncation_streak} consecutive episodes "
+                        f"truncated at the output cap (finish_reason='length', "
+                        f"max_tokens={(run_config or {}).get('max_tokens')}). "
+                        f"Likely cause: the output cap is misconfigured; check "
+                        f"<PREFIX>_MAX_TOKENS (default {AGENT_MAX_TOKENS}) before "
+                        f"re-running.")
+                    _mark_invalid(out_path, "truncation_streak", streak)
+                    raise streak
     finally:
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
@@ -589,6 +641,10 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
     """
     by_id = {p.pair_id: p for p in pairs}
     outs = {}
+    for path in (path_a, path_b):
+        if invalid_marker(path).exists():
+            raise SystemExit(f"{path} was aborted by a streak guard and is marked "
+                             f"invalid ({invalid_marker(path).name}); re-run it")
     file_records = {path: _read_results(path) for path in (path_a, path_b)}
     for records in file_records.values():
         for rec in records:
@@ -640,10 +696,30 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
             if configurations[0].get(key) != configurations[1].get(key):
                 raise SystemExit(f"incompatible comparison configurations: {key}")
     a_out, b_out = outs[path_a], outs[path_b]
+
+    def provenance(path, config):
+        records = file_records[path]
+        config = config or {}
+        return {"file": str(path), "policy": records[0].get("policy"),
+                "model": config.get("model", records[0].get("model")),
+                "run_id": records[0].get("run_id"),
+                "pairs_sha256": config.get("pairs_sha256"),
+                "code_sha256": config.get("code_sha256"),
+                "max_tokens": config.get("max_tokens"),
+                "max_turns": config.get("max_turns")}
     # Primary = lenient (amendment 2026-11-22); strict is the secondary,
-    # always reported beside it.
+    # always reported beside it. Primary inference is the exact paired test
+    # (`paired`); the bootstrap keys are kept as the robustness line.
     return {"legacy_descriptive": not all(configurations),
             "primary_metric": PRIMARY_METRIC,
+            "provenance": {"a": provenance(path_a, configurations[0]),
+                           "b": provenance(path_b, configurations[1])},
+            "paired": paired_inference(a_out, b_out),
+            "inference": {
+                "primary": "paired: mid-p McNemar (exact p beside it), Newcombe "
+                           "paired risk difference, per-arm Wilson 95%",
+                "robustness": "paired bootstrap: joint_cross_policy*, cross_policy*",
+                "multiplicity": "Holm across contrasts: python -m src.eval.contrasts"},
             "joint_cross_policy": joint_policy_ci(a_out, b_out),
             "cross_policy": [cross_policy_ci(a_out, b_out, cond)
                              for cond in ("available", "missing")],
@@ -874,8 +950,17 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # never require re-running the audit or wandb).
         if not args.compare_a or not args.compare_b:
             raise SystemExit("--compare requires both --compare-a and --compare-b")
-        print(json.dumps(_compare(args.compare_a, args.compare_b,
-                                  load_pairs(args.pairs), allow_legacy=args.allow_legacy_results)))
+        if args.out and Path(args.out).exists():
+            raise SystemExit(f"refusing to overwrite {args.out}")
+        payload = json.dumps(_compare(args.compare_a, args.compare_b,
+                                      load_pairs(args.pairs),
+                                      allow_legacy=args.allow_legacy_results))
+        if args.out:
+            # Saved comparisons feed `python -m src.eval.contrasts` (Holm).
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            with open(args.out, "x", encoding="utf-8") as f:
+                f.write(payload + "\n")
+        print(payload)
         return 0
 
     cfg = LLMConfig.from_env(args.model_config)

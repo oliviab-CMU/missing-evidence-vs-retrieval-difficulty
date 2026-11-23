@@ -4,28 +4,35 @@ from collections import defaultdict
 from src.pairs.schema import Pair
 from src.eval.metrics import Outcome, PRIMARY_METRIC
 from src.eval.paired_ci import paired_bootstrap_ci
+from src.eval.stats import clopper_pearson_lower, wilson_ci
 
 # --- counts for interval estimation ------------------------------------------
-# Rates the decisions want with intervals are reported as k/n here. The
-# statistics themselves (Wilson, Clopper-Pearson, ...) live in
-# src/eval/stats.py on branch feat/paired-statistics; `_interval` below is the
-# SINGLE integration point that will call them. Until then `interval` is None.
+# Rates the decisions want with intervals are reported as k/n here, and
+# `_interval` is the SINGLE place that turns a count into an interval
+# (docs/decisions/thresholds-and-statistics.md: Wilson 95% for rates,
+# one-sided 95% Clopper-Pearson lower bound for the engagement floors).
 WILSON = "wilson_95"
 CLOPPER_PEARSON_LOWER = "clopper_pearson_one_sided_lower_95"
 
 
-def _interval(k: int, n: int, method: str):
-    """INTEGRATION POINT (feat/paired-statistics): return the interval for k/n.
+def _interval(k: int, n: int, method: str) -> dict | None:
+    """The interval for k/n under ``method``; None when n == 0.
 
-    Wire ``WILSON`` to the Wilson CI and ``CLOPPER_PEARSON_LOWER`` to the
-    one-sided Clopper-Pearson lower bound from src/eval/stats.py. Returns None
-    until that module is merged; every count in a report flows through here.
+    ``WILSON`` -> ``{"lo", "hi"}`` (two-sided 95%);
+    ``CLOPPER_PEARSON_LOWER`` -> ``{"lower"}`` (one-sided 95% lower bound).
     """
-    return None
+    if n == 0:
+        return None
+    if method == WILSON:
+        lo, hi = wilson_ci(int(k), int(n), alpha=0.05)
+        return {"lo": lo, "hi": hi}
+    if method == CLOPPER_PEARSON_LOWER:
+        return {"lower": clopper_pearson_lower(int(k), int(n), alpha=0.05)}
+    raise ValueError(f"unknown interval method {method!r}")
 
 
 def count(k: int, n: int, method: str = WILSON) -> dict:
-    """A rate as k/n plus its (pending) interval; ``rate`` is None when n == 0."""
+    """A rate as k/n plus its interval; ``rate``/``interval`` are None when n == 0."""
     return {"k": int(k), "n": int(n), "rate": (k / n) if n else None,
             "interval_method": method, "interval": _interval(k, n, method)}
 

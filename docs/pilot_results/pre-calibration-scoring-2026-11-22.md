@@ -119,9 +119,10 @@ The strict column of the new table equals the original headline in every cell.
   11/16 against 15–16/16 elsewhere. evidence_record has no misfires, but per
   the decision this is an observed contrast, not yet a mechanism claim.
 - **Engagement floors hold at the pooled level.** `relation_engaged` is
-  128/128 and `report_turns` 443/443. Per-cell 16/16 counts are feasibility,
-  not certification (Decision A). The Clopper–Pearson bounds attach once
-  `feat/paired-statistics` merges.
+  128/128 (one-sided 95% Clopper–Pearson lower bound 0.977; per policy 64/64,
+  0.954) and `report_turns` 443/443 (0.993). Both clear the 0.5 / 0.8 floors.
+  Per-cell 16/16 counts (bound 0.829) are feasibility, not certification
+  (Decision A). Bounds from `--json`, added after merging `feat/paired-statistics`.
 
 ## Spend
 $0. Offline re-score of committed artifacts; no API calls, no containers.

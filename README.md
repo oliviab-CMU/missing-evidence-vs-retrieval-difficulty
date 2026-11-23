@@ -106,7 +106,10 @@ not infrastructure errors). Old files without provenance require
 lenient answer matching is primary and strict is secondary (`*_strict` keys). A
 matching available answer is not itself proof that the model grounded it in
 evidence; support-read telemetry is a separate axis. `python -m src.eval.rescore`
-re-scores existing result files offline.
+re-scores existing result files offline. Primary inference is `paired`
+(mid-p McNemar, Newcombe paired difference, Wilson per arm); the bootstrap is
+the robustness line. Save comparisons with `--out results/compare/<name>.json` and
+apply Holm per model with `python -m src.eval.contrasts results/compare/*.json`.
 
 `--workers N` parallelizes episodes and audit candidates; outputs keep sequential
 order. Comparisons require equal `code_sha256` (harness/prompt/tool sources), not
