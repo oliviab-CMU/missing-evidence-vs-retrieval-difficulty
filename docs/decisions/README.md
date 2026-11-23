@@ -13,6 +13,7 @@ before anything here was frozen. Course constraints
 | [scoring-rule.md](scoring-rule.md) | Lenient primary + strict secondary; support (all supporting paragraphs read) reported as a separate axis, never folded into the headline | Accepted 2026-11-22; implemented (see Implementation note) |
 | [evidence-policy-forced-abstains.md](evidence-policy-forced-abstains.md) | Keep evidence/evidence_record contrast; report forced-abstain rate as its own axis; re-run render-controlled before attribution | Accepted 2026-11-22; implemented (see Implementation note) |
 | [../pilot_results/production-audit-2026-11-22.md](../pilot_results/production-audit-2026-11-22.md#decision-keep-the-frozen-set-recommended-2026-11-22) | Keep `audit_20261122-035722` despite 1024-token judge truncation; report selection effect; fix cache/config before any future audit | Accepted 2026-11-22 |
+| [../pilot_results/manual-audit-2026-11-23.md](../pilot_results/manual-audit-2026-11-23.md#decisions-accepted-2026-11-23) | Manual-audit gate on validity (Q1, Q2, Q4); Q3 descriptive; ignore reviewed contaminated aliases at scoring; keep degenerate pairs + sensitivity analysis | Accepted 2026-11-23 |
 | [thresholds-and-statistics.md](thresholds-and-statistics.md) | Keep 0.5/0.8 engagement floors, reframed as pre-registered bounds (claim at pooled level); Wilson CIs, mid-p McNemar on twin pairs, Holm correction, stated MDE | Accepted 2026-11-22; implemented (see Implementation note) |
 
 Each doc records the decision, the rationale, the citations it rests on, and
