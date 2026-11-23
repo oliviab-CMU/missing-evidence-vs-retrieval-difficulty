@@ -124,7 +124,37 @@ episodes. `engagement_summary` adds k/n counts `relation_engaged`,
 `report_turns` and `forced_abstain`, and `pool_engagement` sums them across
 cells for the pooled claim. The interval slot is tagged
 `clopper_pearson_one_sided_lower_95`. Decision B's statistics (Wilson, mid-p
-McNemar, Newcombe, Holm) are built on `feat/paired-statistics`. Every k/n in a
-report passes through one integration point, `src/eval/report.py: _interval()`,
-which returns `None` until that branch merges. Re-scored pilot, pooled over all
-cells: `relation_engaged` 128/128, `report_turns` 443/443.
+McNemar, Newcombe, Holm) come from `src/eval/stats.py` (`feat/paired-statistics`,
+merged into this branch). Every k/n in a report passes through one integration
+point, `src/eval/report.py: _interval()`: Wilson 95% for rates, one-sided 95%
+Clopper–Pearson lower bound for the engagement floors (per cell and pooled).
+`--compare` reports the paired 2×2, exact and mid-p McNemar, the Newcombe
+paired-difference CI and per-arm Wilson CIs. `python -m src.eval.contrasts`
+applies Holm across the policy-vs-standard contrasts (spec amendment
+2026-11-22, "Paired inference"). Re-scored pilot, pooled over all cells:
+`relation_engaged` 128/128, `report_turns` 443/443.
+
+## Erratum 2026-11-22 (power figure)
+
+Recomputed with `src/eval/stats.mcnemar_power` (exact enumeration) and
+checked by an independent script. The 85%-favoring figures reproduce:
+mid-p 0.235 at 16 pairs and 0.601 at 32; exact 0.123 and 0.491. **The
+"~65% favoring needs n≈100 for 80% power" figure does not.** At the same
+π_d = 0.30, 80% mid-p power needs **287 pairs** (exact test: 306). About 100
+holds only if n counts *discordant* pairs (82 at π_d = 1) or if π_d ≈ 0.85.
+
+Mid-p power at the held-out size of **250 pairs per cell**:
+
+| Discordant share favoring | π_d = 0.2 | π_d = 0.3 |
+|---|---|---|
+| 65% | 0.57 | 0.74 |
+| 75% | 0.96 | 0.99 |
+
+For the hard stratum (63 pairs), power is 0.17–0.24 at 65% favoring and
+0.42–0.59 at 75%.
+
+**Consequence.** The held-out matrix is adequately powered for moderate
+directional effects (75/25), not for modest ones (65/35). The hard stratum is
+powered only for large effects. A null result on the hard stratum must not be
+read as equivalence. State the MDE this way in the paper. The decision itself
+is unchanged.
