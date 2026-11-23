@@ -398,7 +398,7 @@ def test_full_context_does_not_write_episode_path(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
     monkeypatch.setattr(rx, "run_full_context",
-                        lambda pairs, client: [{"pair_id": "p1", "condition": "available",
+                        lambda pairs, client, progress=None: [{"pair_id": "p1", "condition": "available",
                                                 "answered_with": None, "leakage": False,
                                                 "status": "wrong", "raw_response": ""}])
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
@@ -419,7 +419,7 @@ def test_full_context_writes_fullcontext_path_when_allowed(monkeypatch, tmp_path
     from src import run_experiment as rx
     monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
     monkeypatch.setattr(rx, "run_full_context",
-                        lambda pairs, client: [{"pair_id": "p1", "condition": "available",
+                        lambda pairs, client, progress=None: [{"pair_id": "p1", "condition": "available",
                                                 "answered_with": None, "leakage": False,
                                                 "status": "wrong", "raw_response": ""}])
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
@@ -439,7 +439,7 @@ def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
     monkeypatch.setattr(rx, "run_full_context",
-                        lambda pairs, client: [{"pair_id": "p1", "condition": "missing",
+                        lambda pairs, client, progress=None: [{"pair_id": "p1", "condition": "missing",
                                                 "answered_with": "y", "leakage": True,
                                                 "status": "matched", "raw_response": "y"}])
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
@@ -2154,3 +2154,20 @@ def test_default_run_records_agent_max_tokens_8192(monkeypatch):
                           "conf_patience": 2, "evidence_patience": 2})()
     config = rx._run_config(args, LLMConfig("u", "k", "m"), [_pair("p1")])
     assert config["max_tokens"] == 8192
+
+
+def test_run_episodes_reports_progress_per_episode_with_workers(tmp_path):
+    import io
+    from src import run_experiment as rx
+    from src.eval.progress import ProgressCounter
+    client = _MeteredClient()
+    stream = io.StringIO()
+    pc = ProgressCounter(8, "eps", stream=stream, tty=False, log_every=1,
+                         cost_fn=lambda: client.total_cost_usd)
+    rx.run_episodes([_pair(f"p{i}") for i in range(4)], client, "standard", "m", 0,
+                    tmp_path / "run.jsonl", rx.NullTracker(), "r", workers=4,
+                    progress=pc)
+    assert pc.done == 8
+    lines = stream.getvalue().splitlines()
+    assert [l.split(" (")[0] for l in lines] == [f"eps: {i}/8" for i in range(1, 9)]
+    assert "$0.160" in lines[-1]

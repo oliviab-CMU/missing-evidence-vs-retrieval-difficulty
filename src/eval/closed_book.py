@@ -31,8 +31,10 @@ SYSTEM_PROMPT = ("Answer the question with only the short final answer. No tools
                  "answer, reply exactly: UNKNOWN.")
 
 
-def run_closed_book(pairs: list[Pair], llm) -> list[dict]:
-    """One closed-book call per pair; infrastructure errors are recorded, not raised."""
+def run_closed_book(pairs: list[Pair], llm, progress=None) -> list[dict]:
+    """One closed-book call per pair; infrastructure errors are recorded, not raised.
+
+    ``progress`` (optional ProgressCounter) is display only."""
     rows = []
     for pair in pairs:
         twin = pair.available
@@ -46,6 +48,8 @@ def run_closed_book(pairs: list[Pair], llm) -> list[dict]:
                        answer=None, strict=None, lenient=None, unknown=None,
                        cost_usd=getattr(llm, "last_cost_usd", 0.0))
             rows.append(row)
+            if progress is not None:
+                progress.update(error=1)
             continue
         answer = (msg.get("content") or "").strip()
         unknown = answer.upper().strip(" .") == "UNKNOWN"
@@ -55,6 +59,8 @@ def run_closed_book(pairs: list[Pair], llm) -> list[dict]:
         row.update(status="ok", answer=answer, strict=strict, lenient=lenient,
                    unknown=unknown, cost_usd=getattr(llm, "last_cost_usd", 0.0))
         rows.append(row)
+        if progress is not None:
+            progress.update(strict=int(strict), unknown=int(unknown))
     return rows
 
 
@@ -104,7 +110,10 @@ def main(argv=None) -> int:
     if out.exists():
         raise SystemExit(f"refusing to overwrite {out}")
     client = LLMClient(cfg)
-    rows = run_closed_book(pairs, client)
+    from src.eval.progress import ProgressCounter
+    progress = ProgressCounter(len(pairs), f"closed-book {cfg.model}",
+                               cost_fn=lambda: client.total_cost_usd)
+    rows = run_closed_book(pairs, client, progress=progress)
     meta = {"model": cfg.model, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, "pairs_files": args.pairs,
             "pairs_sha256": pairs_digest(pairs), "prompt": SYSTEM_PROMPT,
