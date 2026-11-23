@@ -2,8 +2,8 @@
 
 **Status:** complete. The frozen set is `src/data/audit_20261122-035722` (active in
 `src/data/CURRENT_AUDIT`). **Decision:** keep this set and report the truncation
-effect as a limitation. See *Decision* below; accepted by jbermud2 on 2026-11-22,
-pending teammate sign-off.
+effect as a limitation. See *Decision* below; accepted 2026-11-22 (PR #11
+merged).
 **Spend:** about **$28** of Kimi judge calls over two runs (reconstructed; see *Spend*).
 **Reproduction:** [execution_docs/production-audit.md](../execution_docs/production-audit.md).
 

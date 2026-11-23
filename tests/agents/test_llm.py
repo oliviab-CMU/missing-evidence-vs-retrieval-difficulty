@@ -268,8 +268,10 @@ def test_judge_config_from_env_separate(monkeypatch):
     assert separate is True
     # Judge temperature defaults to OMITTED (None): Kimi K3.1-Pro fixes
     # temperature at 1.0 and its docs say not to pass it explicitly.
+    # The judge keeps its own 1024 default (JUDGE_MAX_TOKENS); the agent's
+    # 8192 default (decision truncation-handling.md) must not leak into it.
     assert cfg == LLMConfig("https://j.example/v1", "k", "judge-m", 0.5, 2.0,
-                            temperature=None)
+                            temperature=None, max_tokens=1024)
 
 
 def test_judge_temperature_unset_omits_explicit_none_keeps_value(monkeypatch):
@@ -488,10 +490,44 @@ def test_from_env_sampling_defaults(monkeypatch):
     monkeypatch.setenv("SAIL_BASE_URL", "https://x/v1")
     monkeypatch.setenv("SAIL_API_KEY", "k")
     monkeypatch.setenv("SAIL_MODEL", "m")
+    monkeypatch.delenv("SAIL_MAX_TOKENS", raising=False)
     cfg = LLMConfig.from_env("SAIL")
     assert cfg.temperature == 0.0
-    assert cfg.max_tokens == 1024
+    # Agent output cap raised 1024 -> 8192 (decision truncation-handling.md).
+    assert cfg.max_tokens == 8192
     assert cfg.api_seed is None
+
+
+def test_agent_max_tokens_default_does_not_change_judge_default(monkeypatch):
+    from src.agents.llm import judge_config_from_env
+    for key in ("SAIL_MAX_TOKENS", "JUDGE_MAX_TOKENS"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SAIL_BASE_URL", "https://x/v1")
+    monkeypatch.setenv("SAIL_API_KEY", "k")
+    monkeypatch.setenv("SAIL_MODEL", "m")
+    monkeypatch.setenv("JUDGE_BASE_URL", "https://j/v1")
+    monkeypatch.setenv("JUDGE_API_KEY", "jk")
+    monkeypatch.setenv("JUDGE_MODEL", "judge-m")
+    agent = LLMConfig.from_env("SAIL")
+    judge, separate = judge_config_from_env(agent)
+    assert separate is True
+    assert agent.max_tokens == 8192 and judge.max_tokens == 1024
+
+
+def test_agent_max_tokens_is_sent_to_the_provider(monkeypatch):
+    captured = {}
+
+    class _Completions:
+        def create(self, **kw):
+            captured.update(kw)
+            raise RuntimeError("stop")  # capture only; never a network call
+
+    client = LLMClient.__new__(LLMClient)
+    client.cfg = LLMConfig("http://x", "k", "m")
+    client.client = type("C", (), {"chat": type("Ch", (), {"completions": _Completions()})()})()
+    with pytest.raises(RuntimeError):
+        client._raw_chat([{"role": "user", "content": "hi"}])
+    assert captured["max_tokens"] == 8192
 
 
 def test_from_env_sampling_overrides(monkeypatch):

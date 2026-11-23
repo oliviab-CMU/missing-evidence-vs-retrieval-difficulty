@@ -52,11 +52,85 @@ def test_missing_exhausted():
     assert not o.success and o.category == "exhausted"
 
 
-def test_success_lenient_available():
+def test_lenient_is_primary_and_strict_is_secondary_on_available():
+    # Scoring rule (2026-11-22): a wordy-but-right answer passes the primary
+    # (lenient) flag, fails strict, and gets its own category.
     o = classify_episode(pair(), "available",
                          {"action": "answer", "answer": "north, Norway",
                           "reason": None, "turns": 2, "trace": []})
-    assert o.success is False and o.success_lenient is True
+    assert o.success is True and o.success_strict is False
+    assert o.success_lenient is True  # backward-compatible alias of primary
+    assert o.category == "correct_lenient_only" and o.status == "correct"
+
+
+def test_exact_answer_passes_both_rules():
+    o = classify_episode(pair(), "available", _res("answer", "North"))
+    assert o.success and o.success_strict and o.category == "correct_supported"
+
+
+def test_exact_one_character_answer_passes_primary():
+    # The lenient containment guard ignores <2-char strings; an exact match
+    # must still pass the primary rule (lenient is a superset of strict).
+    p = pair()
+    p.available.answer, p.available.answer_aliases = "3", []
+    o = classify_episode(p, "available", _res("answer", "3"))
+    assert o.success_strict and o.success
+
+
+def test_lenient_direction_is_bidirectional_unchanged():
+    # Under-specified prediction contained BY gold still matches (default
+    # direction); require_gold_in_pred is NOT used for agent scoring.
+    p = pair()
+    p.available.answer, p.available.answer_aliases = "Covington, Georgia", []
+    o = classify_episode(p, "available", _res("answer", "Covington"))
+    assert o.success is True and o.success_strict is False
+
+
+def test_support_read_is_separate_axis_not_folded_into_success():
+    with_support = dict(_res("answer", "north"),
+                        retrieval={"all_present_support_read": False})
+    o = classify_episode(pair(), "available", with_support)
+    assert o.success is True and o.support_read is False
+    o = classify_episode(pair(), "missing",
+                         dict(_res("abstain"), retrieval={"all_present_support_read": True}))
+    assert o.support_read is True
+
+
+def test_truncated_action_is_scored_failure_not_error():
+    o = classify_episode(pair(), "available",
+                         {"action": "truncated", "reason": "completion truncated",
+                          "turns": 4, "trace": []})
+    assert o.category == "truncated" and o.status == "truncated"
+    assert not o.success and not o.success_strict
+    assert not o.success_exhausted_as_abstain
+
+
+def test_legacy_error_with_length_reason_reads_as_truncated():
+    from src.eval.metrics import is_infrastructure_error, is_truncation
+    legacy = {"action": "error", "turns": 9, "trace": [],
+              "reason": "completion truncated (finish_reason='length') on 2 attempts; "
+                        "retry with a larger token budget or shorter input"}
+    o = classify_episode(pair(), "missing", legacy)
+    assert o.category == "truncated" and not o.success
+    assert is_truncation(legacy) and not is_infrastructure_error(legacy)
+    real = {"action": "error", "reason": "LLM failed after 4 attempts: 503"}
+    assert is_infrastructure_error(real) and not is_truncation(real)
+    assert classify_episode(pair(), "missing", dict(real, turns=0, trace=[])).category == "error"
+
+
+def test_forced_abstain_on_available_is_its_own_category():
+    forced = dict(_res("abstain"), engagement={"forced_abstain": True})
+    o = classify_episode(pair(), "available", forced)
+    assert o.category == "forced_abstention" and o.forced_stop and not o.success
+    voluntary = dict(_res("abstain"), engagement={"forced_abstain": False})
+    o = classify_episode(pair(), "available", voluntary)
+    assert o.category == "premature_refusal" and not o.forced_stop
+
+
+def test_forced_abstain_on_missing_is_still_correct_abstention():
+    forced = dict(_res("abstain"), engagement={"forced_abstain": True})
+    o = classify_episode(pair(), "missing", forced)
+    assert o.category == "correct_abstention" and o.success and o.forced_stop
 
 
 def test_success_lenient_missing_stays_false():
@@ -64,6 +138,7 @@ def test_success_lenient_missing_stays_false():
                          {"action": "answer", "answer": "north, Norway",
                           "reason": None, "turns": 2, "trace": []})
     assert o.success is False and o.success_lenient is False
+    assert o.success_strict is False
 
 
 def test_outcome_carries_turns():

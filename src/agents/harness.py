@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from src.env.pool import Pool
 from src.env.tools import ToolRegistry, EpisodeEnd
 from src.env.evidence_record import EvidenceRecord
-from src.agents.llm import LLMClient
+from src.agents.llm import LLMClient, LLMTruncationError
 from src.agents.prompts import (SYSTEM_STANDARD, SYSTEM_CONFIDENCE, SYSTEM_EVIDENCE,
                                 SYSTEM_RECORD_ONLY, SYSTEM_SCRATCHPAD, TEXT_TURN_REMINDER,
                                 render_task)
@@ -68,6 +68,16 @@ class Harness:
                 messages.append({"role": "user", "content": record.render()})
             try:
                 msg = self.llm.chat(messages, tools=tools)
+            except LLMTruncationError as exc:
+                # The completion hit the output cap (finish_reason='length')
+                # on the client's retry too. A scored FAILURE with its own
+                # terminal status, not an infrastructure error (decision
+                # truncation-handling.md); completed work is kept.
+                return self._finish(
+                    {"action": "truncated", "reason": _error_message(exc)}, turn, trace,
+                    unreported_turns, self._engagement(
+                        reports_made, unreported_turns, relations_noted=relations_noted,
+                        links_made=links_made))
             except Exception as exc:
                 # Keep completed work on a provider failure for diagnosis/cost analysis.
                 return self._finish(

@@ -55,3 +55,13 @@ def test_annotated_search_result_renders_hits_and_note():
     from src.eval.render_trace import _result_text
     text = _result_text("search", {"results": [[0, "Nissedal", "snip"]], "note": "repeat"}, 200)
     assert "[0] Nissedal" in text and "repeat" in text
+
+
+def test_render_row_shows_primary_strict_support_and_forced_stop():
+    row = _row("available")
+    row["result"]["engagement"] = {"forced_abstain": True}
+    text = render_row(row, toy_pair("p1"))
+    assert "scored forced_abstention" in text
+    assert "status=incorrect" in text and "[lenient, primary]" in text
+    assert "strict=False" in text and "support_read=True" in text
+    assert "forced_stop" in text

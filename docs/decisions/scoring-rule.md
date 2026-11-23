@@ -1,6 +1,6 @@
 # Decision: scoring rule (strict vs lenient) — 2026-11-22
 
-**Status:** frozen, pending team sign-off
+**Status:** frozen; accepted by the team 2026-11-22 (see Implementation note)
 **Question.** Freeze the scoring rule before calibration. The pilot found a
 strict-vs-lenient gap on available (answerable) twins only for GLM (~19% in
 3 of 5 policies; `unsupported_answer` 2–3 per run), while DeepSeek is ≤6% in
@@ -76,3 +76,34 @@ Correctness and support are scored as **separate axes**:
   "quasi exact match" description is cited.
 - The Judge Reliability Harness citation (arXiv:2603.05399) was verified via
   the arXiv API as a 2026 workshop preprint only.
+
+## Implementation note 2026-11-22
+
+Implemented on `feat/pre-calibration-scoring` (spec amendment 2026-11-22 §C).
+**Team interpretation (decided 2026-11-22):** the evidence-quote validator in
+this decision belongs to the audit judge. Agent episodes produce no evidence
+quote, so for agent scoring the "support gate" is the **separate support axis**
+given by the existing evaluation-only telemetry `retrieval.all_present_support_read`
+(the agent read every support paragraph present in its pool). The team chose
+this interpretation. Support is reported beside correctness and is never folded
+into headline success.
+- **Primary = lenient:** `Outcome.success` = `answers_match` OR
+  `answers_match_lenient` with the default bidirectional direction (unchanged).
+  The OR only keeps exact one-character answers, which the containment guard
+  skips, passing; it affects 0 pilot episodes.
+- **Secondary = strict:** `Outcome.success_strict`, with `*_strict` keys in
+  `aggregate`, `--compare`, calibration tables and wandb. Unsuffixed keys are
+  lenient. Available answers that match only leniently get category
+  `correct_lenient_only`.
+- **Support axis:** `support.correct_and_support_read` and `..._strict` (k/n)
+  and `correct_with_support_read_rate(_strict)`. Evaluation-only; never enters
+  a prompt.
+- Defaults switched: `cross_policy_ci` / `joint_policy_ci` default metric,
+  `--compare` headline keys, the calibration selection objective
+  (`selection.json: primary_metric`), wandb summary and `render_trace`.
+- Lenient direction: 0 of 176 answered available pilot episodes change outcome
+  under `require_gold_in_pred=True`, so the direction does not matter on the
+  pilot.
+- Re-scored pilot (lenient vs strict joint rate): GLM gains 0.06–0.19 in 5 of 6
+  cells; DeepSeek gains 0–0.06. See
+  `docs/pilot_results/pre-calibration-scoring-2026-11-22.md`.

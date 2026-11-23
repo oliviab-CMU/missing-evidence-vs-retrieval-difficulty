@@ -24,6 +24,7 @@ section updated whenever something was changed for a stated reason.
 | [production-audit-2026-11-22.md](production-audit-2026-11-22.md) | Production audit: 350 frozen (88 hard), 49% yield, ~$28; judge truncation selects against hard pairs; keep-set decision | 2026-11-22 |
 | [judge-cache-provenance-fix-2026-11-22.md](judge-cache-provenance-fix-2026-11-22.md) | Judge cache: no truncations cached, config in key; full judge provenance; resume-wide summary | 2026-11-22 |
 | [closed-book-probe-tool-2026-11-22.md](closed-book-probe-tool-2026-11-22.md) | Per-pair closed-book (memorization) probe tool on frozen sets; not yet run | 2026-11-22 |
+| [pre-calibration-scoring-2026-11-22.md](pre-calibration-scoring-2026-11-22.md) | Four decisions implemented (8192 cap, `truncated`, `forced_abstention`, lenient primary + support axis); pilot re-scored offline, $0 | 2026-11-22 |
 
 Cross-experiment digest for the poster/report: [../findings.md](../findings.md).
 

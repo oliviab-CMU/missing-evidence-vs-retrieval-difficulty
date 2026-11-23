@@ -1,6 +1,6 @@
 # Decision: engagement thresholds & statistics — 2026-11-22
 
-**Status:** frozen, pending team sign-off
+**Status:** frozen; accepted by the team 2026-11-22 (see Implementation note)
 **Two questions.** (A) Freeze engagement floors (`relation_engaged_rate`
 ≥ 0.5, `report_turn_rate` ≥ 0.8)? (B) What statistical reporting is
 appropriate at our scale (workshop-level, ~16–200 pairs/cell)?
@@ -115,6 +115,24 @@ bridge) because stated reasoning can be unfaithful (Turpin et al., NeurIPS
   state one.
 - All zero-failure lower bounds and power/MDE numbers in this doc are
   computed (Clopper–Pearson / exact McNemar), not quoted from a paper.
+
+## Implementation note 2026-11-22
+
+Decision A is implemented on `feat/pre-calibration-scoring` (spec amendment
+2026-11-22 §D). Engagement rates are reported unchanged and never exclude
+episodes. `engagement_summary` adds k/n counts `relation_engaged`,
+`report_turns` and `forced_abstain`, and `pool_engagement` sums them across
+cells for the pooled claim. The interval slot is tagged
+`clopper_pearson_one_sided_lower_95`. Decision B's statistics (Wilson, mid-p
+McNemar, Newcombe, Holm) come from `src/eval/stats.py` (`feat/paired-statistics`,
+merged into this branch). Every k/n in a report passes through one integration
+point, `src/eval/report.py: _interval()`: Wilson 95% for rates, one-sided 95%
+Clopper–Pearson lower bound for the engagement floors (per cell and pooled).
+`--compare` reports the paired 2×2, exact and mid-p McNemar, the Newcombe
+paired-difference CI and per-arm Wilson CIs. `python -m src.eval.contrasts`
+applies Holm across the policy-vs-standard contrasts (spec amendment
+2026-11-22, "Paired inference"). Re-scored pilot, pooled over all cells:
+`relation_engaged` 128/128, `report_turns` 443/443.
 
 ## Erratum 2026-11-22 (power figure)
 

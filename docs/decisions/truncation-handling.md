@@ -1,6 +1,6 @@
 # Decision: truncation handling — 2026-11-22
 
-**Status:** frozen, pending team sign-off
+**Status:** frozen; accepted by the team 2026-11-22 (see Implementation note)
 **Question.** All 25 `error` episodes in the pilot are
 `finish_reason='length'` on both attempts, concentrated in GLM's long
 missing-twin episodes (mean 12.6 turns). Options were (a) bump the per-call
@@ -79,3 +79,29 @@ now measurable).
 - Whether GLM's long episodes are *caused* by the 4096 cap or merely
   correlated is empirically undetermined by any source read; only the
   diagnostic re-run can answer it.
+
+## Implementation note 2026-11-22
+
+Accepted by the team and implemented on `feat/pre-calibration-scoring` (spec
+amendment 2026-11-22 §A).
+- **Correction to the question above:** the pilot ran at **1024** output tokens
+  (`run_config.max_tokens` in every `results/pilot/*.jsonl` row; `SAIL_MAX_TOKENS`
+  was unset and the code default was 1024), not 4096. The bump is 1024 → 8192.
+- `AGENT_MAX_TOKENS = 8192` in `src/agents/llm.py` is the default for
+  `LLMConfig` and `<PREFIX>_MAX_TOKENS`; the judge builder keeps its own default.
+  The value is recorded in `run_config.max_tokens` and run metadata.
+- The harness ends an episode whose completion is cut off twice
+  (`LLMTruncationError`) with action `truncated`. `classify_episode` scores it
+  as category/status `truncated`, a failure under every rule, and reads legacy
+  `error` rows with a `finish_reason='length'` reason the same way.
+- It is not an infrastructure error: no abort streak, and `--compare` /
+  `--calibrate` accept it. Real `error`s are still refused.
+- A separate cost guard aborts a run after 10 consecutive truncated episodes
+  (pilot maximum: 2), as a likely misconfigured cap. It writes
+  `<results>.jsonl.invalid.json`, which `--compare` refuses. Individual
+  truncated episodes are scored the same either way.
+- Per cell: `status_counts` (`correct / incorrect / truncated / error`).
+  The non-truncated subset is `sensitivity_non_truncated`, labelled as a
+  sensitivity analysis.
+- Re-scored pilot: 25 truncated episodes (22 on missing twins, 3 on available
+  twins). See `docs/pilot_results/pre-calibration-scoring-2026-11-22.md`.

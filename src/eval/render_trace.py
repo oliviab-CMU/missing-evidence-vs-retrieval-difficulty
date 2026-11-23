@@ -54,7 +54,10 @@ def render_row(row: dict, pair=None, max_chars: int = 240) -> str:
         out.append(f"Question: {twin.question}")
         supports = [s.paragraph_support_idx for s in twin.decomposition]
         line = (f"[evaluator only] gold={twin.answer!r} aliases={twin.answer_aliases} "
-                f"supports={supports} -> scored {outcome.category} (success={outcome.success})")
+                f"supports={supports} -> scored {outcome.category} "
+                f"(status={outcome.status}, success={outcome.success} [lenient, primary], "
+                f"strict={outcome.success_strict}, support_read={outcome.support_read}"
+                f"{', forced_stop' if outcome.forced_stop else ''})")
         if twin.removed_paragraph_idx is not None:
             line += (f"\n[evaluator only] bridge idx {twin.removed_paragraph_idx} REPLACED by "
                      f"distractor titled {twin.distractor.title!r}")

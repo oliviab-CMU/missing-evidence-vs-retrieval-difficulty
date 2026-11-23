@@ -101,10 +101,16 @@ python -m src.run_experiment --compare --pairs src/data/heldout_pairs.jsonl \
 
 Comparison emits per-condition paired CIs and `joint_cross_policy` for
 `both_decisions_rate`. It rejects duplicate/incomplete twins, dataset/configuration
-mismatches, and infrastructure errors. Old files without provenance require
-`--allow-legacy-results`, marking the comparison descriptive. Strict answer matching
-is primary; lenient matching is descriptive. A matching available answer is not
-itself proof that the model grounded it in evidence; support-read telemetry is separate.
+mismatches, and infrastructure errors (output-cap truncations are scored failures,
+not infrastructure errors). Old files without provenance require
+`--allow-legacy-results`, marking the comparison descriptive. Since 2026-11-22
+lenient answer matching is primary and strict is secondary (`*_strict` keys). A
+matching available answer is not itself proof that the model grounded it in
+evidence; support-read telemetry is a separate axis. `python -m src.eval.rescore`
+re-scores existing result files offline. Primary inference is `paired`
+(mid-p McNemar, Newcombe paired difference, Wilson per arm); the bootstrap is
+the robustness line. Save comparisons with `--out results/compare/<name>.json` and
+apply Holm per model with `python -m src.eval.contrasts results/compare/*.json`.
 
 `--workers N` parallelizes episodes and audit candidates; outputs keep sequential
 order. Comparisons require equal `code_sha256` (harness/prompt/tool sources), not

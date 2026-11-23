@@ -37,6 +37,12 @@ def _env_int(prefix, name, default):
         return default
 
 
+# Agent per-call output cap (decision truncation-handling.md, 2026-11-22). The
+# 2026-11-20 pilot ran at 1024 and 25 episodes ended truncated. The judge has
+# its own builder and keeps its own default (JUDGE_MAX_TOKENS).
+AGENT_MAX_TOKENS = 8192
+
+
 @dataclass
 class LLMConfig:
     base_url: str
@@ -47,7 +53,7 @@ class LLMConfig:
     # None = omit the parameter entirely (some reasoning models fix temperature
     # server-side and reject an explicit value; Kimi K3.1-Pro is one).
     temperature: float | None = 0.0
-    max_tokens: int = 1024
+    max_tokens: int = AGENT_MAX_TOKENS
     api_seed: int | None = None
     service_tier: str | None = None  # provider-specific (e.g. Sail flex-only models)
     reasoning_effort: str | None = None  # e.g. 'high' to bound reasoning-model thinking
@@ -64,7 +70,7 @@ class LLMConfig:
             price_in=_env_float(prefix, "PRICE_IN", None),
             price_out=_env_float(prefix, "PRICE_OUT", None),
             temperature=_env_float(prefix, "TEMPERATURE", 0.0),
-            max_tokens=_env_int(prefix, "MAX_TOKENS", 1024),
+            max_tokens=_env_int(prefix, "MAX_TOKENS", AGENT_MAX_TOKENS),
             api_seed=_env_int(prefix, "SEED", None),
             service_tier=(os.environ.get(f"{prefix}_SERVICE_TIER") or None),
             reasoning_effort=(os.environ.get(f"{prefix}_REASONING_EFFORT") or None),

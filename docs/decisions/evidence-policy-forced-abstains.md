@@ -1,6 +1,6 @@
 # Decision: evidence-policy forced abstains — 2026-11-22
 
-**Status:** frozen, pending team sign-off
+**Status:** frozen; accepted by the team 2026-11-22 (see Implementation note)
 **Question.** The evidence policy's forced stop fires prematurely on
 answerable twins (~4/16, both models); `evidence_record` showed zero forced
 abstains on DeepSeek, suggesting the record rendering matters. Keep, fix, or
@@ -96,3 +96,24 @@ abstains be scored?
 - Sato et al. (arXiv:2609.01687) — the closest paper to our setting
   (MuSiQue, selective answering) — reports unsupported-answer rate but no
   misfire number; cited as a gap, not a template.
+
+## Implementation note 2026-11-22
+
+Accepted by the team and implemented on `feat/pre-calibration-scoring` (spec
+amendment 2026-11-22 §B). Point 1 (keep the contrast) needs no code change.
+- The harness already recorded forced stops as `engagement.forced_abstain`.
+  New tests confirm that the agent's own terminal action on the same turn still
+  wins, for both the evidence and the confidence stop.
+- `classify_episode`: a forced abstention on an available twin is category
+  `forced_abstention`; a voluntary one stays `premature_refusal`
+  (`premature_abstention` in wandb). A forced abstention on a missing twin stays
+  `correct_abstention`, flagged `Outcome.forced_stop`.
+- `aggregate()["selective"]` reports (i) `answer_accuracy` (lenient,
+  in-denominator, plus `_strict`), (ii) `correct_abstain`, (iii) `forced_abstain`,
+  and (iv) `selective_prediction_recall`, each as k/n with an `interval` slot for
+  the Wilson CI, plus (v) `joint_harmonic_mean` (RA-F1-style; plus `_strict`)
+  alongside the split.
+- Point 3 (render-controlled re-run before crediting evidence_record) is a run
+  design item and is not implemented here.
+- Re-scored pilot: `forced_abstention` is 4/16 on both evidence cells and 0 on
+  every other cell.

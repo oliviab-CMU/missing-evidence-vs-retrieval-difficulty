@@ -15,9 +15,11 @@ from src.agents.llm import (LLMConfig, LLMClient, LLMTruncationError,
                             TRUNCATION_MARKER, judge_config_from_env)
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
 from src.agents.harness import Harness
-from src.eval.metrics import classify_episode
+from src.agents.llm import AGENT_MAX_TOKENS
+from src.eval.metrics import (classify_episode, is_infrastructure_error, is_truncation,
+                              PRIMARY_METRIC)
 from src.eval.report import aggregate, engagement_summary
-from src.eval.cross_policy import cross_policy_ci, joint_policy_ci
+from src.eval.cross_policy import cross_policy_ci, joint_policy_ci, paired_inference
 from src.eval.full_context import run_full_context, summarize_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, code_digest, confirm_untracked,
@@ -156,7 +158,9 @@ def _episode_counts(outcomes) -> dict:
     counts = Counter(CATEGORY_RENAMES.get(o.category, o.category)
                      for o in outcomes)
     acts = Counter(o.action for o in outcomes)
+    statuses = Counter(o.status for o in outcomes)
     return {"episode": len(outcomes),
+            **{f"status/{k}": v for k, v in statuses.items()},
             **{f"categories/{k}": v for k, v in counts.items()},
             **{f"action/{k}": v for k, v in acts.items()}}
 
@@ -176,7 +180,7 @@ def resolve_tracking(args, cfg, fingerprint_seed, provenance=None):
                 "seed": 0,
                 # Sampling defaults mirror LLMConfig; at default there is no
                 # tag, matching the seed convention above.
-                "temperature": 0.0, "max_tokens": 1024, "api_seed": None,
+                "temperature": 0.0, "max_tokens": AGENT_MAX_TOKENS, "api_seed": None,
                 # cost_known is derived, not tunable; mirroring it in defaults
                 # keeps it out of the variant tags in the run name.
                 "cost_known": cost_known, "n": None, "max_tool_result_chars": 8000}
@@ -306,6 +310,42 @@ class EpisodeErrorStreak(RuntimeError):
 _MAX_CONSECUTIVE_ERRORS = 5
 
 
+class TruncationStreak(EpisodeErrorStreak):
+    """Raised after many consecutive truncated episodes: a cost guard.
+
+    Each truncated episode is still scored as an ordinary failure; this only
+    stops a run whose output cap is very likely misconfigured.
+    """
+
+
+# Cost guard (spec amendment 2026-11-22). Truncation is a scored failure and no
+# longer feeds the infrastructure-error streak, so a too-small cap would
+# otherwise spend the whole run. In the 2026-11-20 pilot (cap 1024, 25/384
+# truncated) the longest run of consecutive truncated episodes in output order
+# was 2; at the 8192 default it should be shorter still. 10 in a row (five
+# pairs with both twins cut off) is 5x that worst case: a mis-set cap trips it
+# within ~10 episodes, while genuine long episodes essentially never do.
+_MAX_CONSECUTIVE_TRUNCATIONS = 10
+
+# Written next to a results file when a streak guard aborts it: the partial
+# rows stay for diagnosis, and --compare refuses the file.
+INVALID_SUFFIX = ".invalid.json"
+
+
+def invalid_marker(out_path) -> Path:
+    out_path = Path(out_path)
+    return out_path.with_name(out_path.name + INVALID_SUFFIX)
+
+
+def _mark_invalid(out_path, reason: str, exc: Exception) -> None:
+    """Record next to the results file that a streak guard aborted the run."""
+    if out_path is None:
+        return
+    invalid_marker(out_path).write_text(json.dumps(
+        {"invalid": True, "reason": reason, "message": str(exc)}, indent=2),
+        encoding="utf-8")
+
+
 def _run_one_episode(pair, condition: str, client, policy: str, model: str, seed: int,
                      harness_kwargs: dict) -> dict:
     """One isolated episode; a crash becomes an "error" result, never an abort."""
@@ -372,6 +412,7 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     jobs = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
     episode_idx = 0
     error_streak = 0
+    truncation_streak = 0
     last_error = None
     # Optional in-memory seam for callers; CLI runs always persist rows.
     handle = (open(out_path, "x", encoding="utf-8") if out_path is not None
@@ -387,11 +428,16 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
             results = (f.result() for f in futures)
         with handle as f:
             for (pair, condition), result in zip(jobs, results):
-                if result.get("action") == "error":
+                # Only infrastructure errors count toward the abort streak:
+                # an output-cap truncation is a scored failure (decision
+                # truncation-handling.md), not a broken run.
+                if is_infrastructure_error(result):
                     error_streak += 1
                     last_error = result.get("reason")
                 else:
                     error_streak = 0
+                # Separate cost guard for truncation; scoring is unaffected.
+                truncation_streak = truncation_streak + 1 if is_truncation(result) else 0
                 episode_results.append(result)
                 if f is not None:
                     f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
@@ -414,10 +460,22 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                     # Rows already written stay on disk for diagnosis; the run
                     # itself stops rather than reporting a whole set of errors
                     # as a 0%-success result.
-                    raise EpisodeErrorStreak(
+                    streak = EpisodeErrorStreak(
                         f"{error_streak} consecutive episode errors; last: "
                         f"{last_error}. Check the provider credentials, base "
                         f"URL, and model id before re-running.")
+                    _mark_invalid(out_path, "infrastructure_error_streak", streak)
+                    raise streak
+                if truncation_streak >= _MAX_CONSECUTIVE_TRUNCATIONS:
+                    streak = TruncationStreak(
+                        f"run INVALID: {truncation_streak} consecutive episodes "
+                        f"truncated at the output cap (finish_reason='length', "
+                        f"max_tokens={(run_config or {}).get('max_tokens')}). "
+                        f"Likely cause: the output cap is misconfigured; check "
+                        f"<PREFIX>_MAX_TOKENS (default {AGENT_MAX_TOKENS}) before "
+                        f"re-running.")
+                    _mark_invalid(out_path, "truncation_streak", streak)
+                    raise streak
     finally:
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
@@ -539,20 +597,28 @@ def _calibrate(args, cfg, client) -> int:
                 max_turns=args.max_turns, run_config=config, workers=args.workers)
         except EpisodeErrorStreak as e:
             raise SystemExit(f"calibration ABORTED at {knob}={value:g}: {e}")
-        if any(o.action == "error" for o in outcomes):
+        # Infrastructure errors invalidate calibration; truncated episodes do
+        # not (they are scored failures, decision truncation-handling.md).
+        if any(o.category == "error" for o in outcomes):
             raise SystemExit("calibration contains episode errors; repair and rerun before selection")
         summary = aggregate(outcomes, pairs)
         table[f"{value:g}"] = {"available": summary["by_condition"]["available"],
                               "missing": summary["by_condition"]["missing"],
+                              # Primary (lenient) first; strict reported beside it.
                               "both_decisions_rate": summary["both_decisions_rate"],
+                              "both_decisions_rate_strict": summary["both_decisions_rate_strict"],
+                              "selective": summary["selective"],
+                              "support": summary["support"],
                               "config": config, "engagement": engagement_summary(episode_results)}
-    # Predeclared objective: joint success, then available success, then fewer turns.
+    # Predeclared objective (primary = lenient since 2026-11-22): joint
+    # success, then available success, then fewer turns.
     selected = max(table, key=lambda k: (table[k]["both_decisions_rate"],
         table[k]["available"]["success_rate"],
         -table[k]["available"]["mean_turns"] - table[k]["missing"]["mean_turns"]))
     (directory / f"{stem}.json").write_text(json.dumps(table, indent=2), encoding="utf-8")
     (directory / f"{stem}.selection.json").write_text(json.dumps({
-        "objective": "joint_success_then_available_success_then_fewer_turns", "knob": knob,
+        "objective": "joint_success_then_available_success_then_fewer_turns",
+        "primary_metric": PRIMARY_METRIC, "knob": knob,
         "selected": selected, "config": table[selected]["config"]}, indent=2), encoding="utf-8")
     print(json.dumps(table))
     return 0
@@ -597,6 +663,10 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
     """
     by_id = {p.pair_id: p for p in pairs}
     outs = {}
+    for path in (path_a, path_b):
+        if invalid_marker(path).exists():
+            raise SystemExit(f"{path} was aborted by a streak guard and is marked "
+                             f"invalid ({invalid_marker(path).name}); re-run it")
     file_records = {path: _read_results(path) for path in (path_a, path_b)}
     for records in file_records.values():
         for rec in records:
@@ -620,7 +690,10 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                 raise SystemExit("results dataset fingerprint does not match --pairs")
         configurations.append(config)
         for rec in records:
-            if rec["result"].get("action") == "error":
+            # Truncated episodes (incl. legacy action "error" with a
+            # finish_reason='length' reason) are scored failures, not
+            # infrastructure errors (decision truncation-handling.md).
+            if is_infrastructure_error(rec["result"]):
                 raise SystemExit("comparison contains infrastructure errors; repair and rerun")
             pair = by_id.get(rec["pair_id"])
             if pair is None:
@@ -645,13 +718,36 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
             if configurations[0].get(key) != configurations[1].get(key):
                 raise SystemExit(f"incompatible comparison configurations: {key}")
     a_out, b_out = outs[path_a], outs[path_b]
+
+    def provenance(path, config):
+        records = file_records[path]
+        config = config or {}
+        return {"file": str(path), "policy": records[0].get("policy"),
+                "model": config.get("model", records[0].get("model")),
+                "run_id": records[0].get("run_id"),
+                "pairs_sha256": config.get("pairs_sha256"),
+                "code_sha256": config.get("code_sha256"),
+                "max_tokens": config.get("max_tokens"),
+                "max_turns": config.get("max_turns")}
+    # Primary = lenient (amendment 2026-11-22); strict is the secondary,
+    # always reported beside it. Primary inference is the exact paired test
+    # (`paired`); the bootstrap keys are kept as the robustness line.
     return {"legacy_descriptive": not all(configurations),
+            "primary_metric": PRIMARY_METRIC,
+            "provenance": {"a": provenance(path_a, configurations[0]),
+                           "b": provenance(path_b, configurations[1])},
+            "paired": paired_inference(a_out, b_out),
+            "inference": {
+                "primary": "paired: mid-p McNemar (exact p beside it), Newcombe "
+                           "paired risk difference, per-arm Wilson 95%",
+                "robustness": "paired bootstrap: joint_cross_policy*, cross_policy*",
+                "multiplicity": "Holm across contrasts: python -m src.eval.contrasts"},
             "joint_cross_policy": joint_policy_ci(a_out, b_out),
             "cross_policy": [cross_policy_ci(a_out, b_out, cond)
                              for cond in ("available", "missing")],
-            "cross_policy_lenient": [cross_policy_ci(a_out, b_out, cond,
-                                                     metric="lenient")
-                                     for cond in ("available", "missing")],
+            "joint_cross_policy_strict": joint_policy_ci(a_out, b_out, metric="strict"),
+            "cross_policy_strict": [cross_policy_ci(a_out, b_out, cond, metric="strict")
+                                    for cond in ("available", "missing")],
             # Descriptive sensitivity: does a forced-stop policy beat one that
             # just abstains when the turn budget runs out?
             "joint_cross_policy_exhausted_as_abstain": joint_policy_ci(
@@ -876,8 +972,17 @@ def main_parsed(argv: list[str], env: dict) -> int:
         # never require re-running the audit or wandb).
         if not args.compare_a or not args.compare_b:
             raise SystemExit("--compare requires both --compare-a and --compare-b")
-        print(json.dumps(_compare(args.compare_a, args.compare_b,
-                                  load_pairs(args.pairs), allow_legacy=args.allow_legacy_results)))
+        if args.out and Path(args.out).exists():
+            raise SystemExit(f"refusing to overwrite {args.out}")
+        payload = json.dumps(_compare(args.compare_a, args.compare_b,
+                                      load_pairs(args.pairs),
+                                      allow_legacy=args.allow_legacy_results))
+        if args.out:
+            # Saved comparisons feed `python -m src.eval.contrasts` (Holm).
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            with open(args.out, "x", encoding="utf-8") as f:
+                f.write(payload + "\n")
+        print(payload)
         return 0
 
     cfg = LLMConfig.from_env(args.model_config)
