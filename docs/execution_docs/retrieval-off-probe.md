@@ -56,3 +56,25 @@ Notes:
   needs re-running (e.g. for a new model family), copy the script and update
   `docs/pilot_results/retrieval-off-probe-2026-11-17.md` with the new date
   and results.
+
+## Per-pair probe on a frozen set (added 2026-11-22)
+
+The 2026-11-17 probe sampled 30 random MuSiQue questions, which makes it a
+screen. The paper's memorization covariate (ablation plan E1.5) needs a flag
+for each *frozen* pair. `src/eval/closed_book.py` runs the same system prompt
+once per pair; both twins share the question and gold answer. It writes
+per-pair rows and a summary under `results/closed_book/`. Run it once per
+agent model:
+
+```sh
+A=src/data/audit_20261122-035722
+python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl
+SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=<glm in> SAIL_PRICE_OUT=<glm out> \
+  python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl
+```
+
+**Cost (projected):** 350 short calls per model. At the 2026-11-17 measured
+rate (~$0.0035 per 30 calls) that is about $0.05 per model.
+
+**Prerequisite:** the exit status must be 0. Any infrastructure error leaves
+pairs unscored, and those pairs must not be read as "not memorized".

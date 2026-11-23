@@ -1,0 +1,96 @@
+import dataclasses
+import json
+
+import pytest
+
+from src.agents.llm import LLMError
+from src.eval import closed_book
+from src.eval.closed_book import SYSTEM_PROMPT, run_closed_book, summarize_closed_book
+from tests.eval.test_metrics import pair as make_pair
+from tests.fakes import FakeLLM
+
+
+def _reply(text):
+    return {"role": "assistant", "content": text}
+
+
+def test_one_call_per_pair_with_no_documents_and_no_tools():
+    llm = FakeLLM([_reply("north")])
+    rows = run_closed_book([make_pair()], llm)
+    assert len(rows) == 1 and len(llm.calls) == 1
+    call = llm.calls[0]
+    assert call["tools"] is None
+    assert call["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
+    # Only the question is sent: no paragraph text may leak into a closed-book call.
+    user = call["messages"][1]["content"]
+    assert user == "Question: q?" and "Norway" not in user
+
+
+def test_classifies_match_unknown_and_wrong():
+    llm = FakeLLM([_reply("North"), _reply("UNKNOWN."), _reply("south")])
+    rows = run_closed_book([make_pair(), make_pair(), make_pair()], llm)
+    assert [(r["strict"], r["unknown"]) for r in rows] == [(True, False), (False, True),
+                                                           (False, False)]
+    assert all(r["status"] == "ok" for r in rows)
+
+
+def test_unknown_never_counts_as_lenient_match():
+    # Containment matching must not credit the refusal token as an answer.
+    p = make_pair()
+    p = dataclasses.replace(p, available=dataclasses.replace(
+        p.available, answer="Unknown Soldier", answer_aliases=[]))
+    rows = run_closed_book([p], FakeLLM([_reply("UNKNOWN")]))
+    assert rows[0]["unknown"] is True and rows[0]["lenient"] is False
+
+
+def test_infrastructure_error_is_recorded_not_scored_as_not_memorized():
+    class Boom(FakeLLM):
+        def chat(self, *a, **k):
+            raise LLMError("503")
+    rows = run_closed_book([make_pair()], Boom([]))
+    assert rows[0]["status"] == "error" and rows[0]["strict"] is None
+    s = summarize_closed_book(rows)
+    assert s["n_error"] == 1 and s["n_ok"] == 0 and s["strict"]["rate"] is None
+
+
+def test_summary_rates_and_difficulty_split():
+    hard = dataclasses.replace(make_pair(), pair_id="p2", hard=True)
+    easy = dataclasses.replace(make_pair(), pair_id="p3", hard=False)
+    rows = run_closed_book([hard, easy], FakeLLM([_reply("north"), _reply("south")]))
+    s = summarize_closed_book(rows)
+    assert s["strict"] == {"k": 1, "n": 2, "rate": 0.5}
+    assert s["strict_by_difficulty"]["hard"] == {"k": 1, "n": 1, "rate": 1.0}
+    assert s["strict_by_difficulty"]["easy"] == {"k": 0, "n": 1, "rate": 0.0}
+
+
+def test_cli_refuses_existing_out(tmp_path, monkeypatch):
+    pairs_file = tmp_path / "dev_pairs.jsonl"
+    from src.pairs.schema import to_jsonl
+    pairs_file.write_text(to_jsonl(make_pair()) + "\n")
+    out = tmp_path / "cb.jsonl"
+    out.write_text("x")
+    monkeypatch.setenv("SAIL_BASE_URL", "http://fake.invalid")
+    monkeypatch.setenv("SAIL_API_KEY", "fake")
+    monkeypatch.setenv("SAIL_MODEL", "fake/model")
+    monkeypatch.setattr("src.tracking.dotenv.load_dotenv", lambda *a, **k: None)
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        closed_book.main(["--pairs", str(pairs_file), "--out", str(out)])
+
+
+def test_cli_writes_rows_and_summary_with_provenance(tmp_path, monkeypatch):
+    from src.pairs.schema import to_jsonl
+    pairs_file = tmp_path / "dev_pairs.jsonl"
+    pairs_file.write_text(to_jsonl(make_pair()) + "\n")
+    out = tmp_path / "cb.jsonl"
+    monkeypatch.setenv("SAIL_BASE_URL", "http://fake.invalid")
+    monkeypatch.setenv("SAIL_API_KEY", "fake")
+    monkeypatch.setenv("SAIL_MODEL", "fake/model")
+    monkeypatch.setattr("src.tracking.dotenv.load_dotenv", lambda *a, **k: None)
+    fake = FakeLLM([_reply("north")])
+    monkeypatch.setattr("src.agents.llm.LLMClient", lambda cfg: fake)
+    assert closed_book.main(["--pairs", str(pairs_file), "--out", str(out)]) == 0
+    row = json.loads(out.read_text().splitlines()[0])
+    assert row["strict"] is True and row["run_config"]["model"] == "fake/model"
+    assert len(row["run_config"]["pairs_sha256"]) == 64
+    summary = json.loads(out.with_suffix(".summary.json").read_text())
+    assert summary["strict"]["rate"] == 1.0 and summary["n_error"] == 0
