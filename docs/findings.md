@@ -156,5 +156,6 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
   episode that is about $10 (*projected*; longer held-out episodes could cost
   more).
 - `model-fit-review` gives the turn cap as 8. It was superseded by 15.
-- The judge configuration "2048 tokens, high effort" in the postmortem was
-  **not** what the production audit used (1024, effort unset).
+- The judge configuration "2048 tokens, high effort" in the postmortem (and in
+  `.env_template`) was **not** what the production audit used: it ran at 1024
+  tokens with effort unset, because the local `.env` lacked those lines.

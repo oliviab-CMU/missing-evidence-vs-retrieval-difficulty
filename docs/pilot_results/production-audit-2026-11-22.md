@@ -213,9 +213,11 @@ the numbers above.** Reasons:
 
 - **2026-11-22.** The audit ran with the 1024-token judge default instead of the
   2048/high-effort configuration chosen in
-  `trial-audit-postmortem-2026-11-17.md`. The runbook's audit step never set
-  these variables. Kept as-is per the decision above; runbook fix listed in
-  follow-ups.
+  `trial-audit-postmortem-2026-11-17.md`. `.env_template` sets both, but the
+  `.env` used for the run lacked those lines, and the runbook's audit step did
+  not mention them. Kept as-is per the decision above; the runbook fix and
+  start-of-audit config warning are in PR #12. Copy the `JUDGE_*` lines from
+  `.env_template` into `.env` before any future audit.
 - **2026-11-22.** The run was stopped by spend and resumed with
   `--resume-audit` under the same judge configuration, deliberately unchanged
   so the frozen set has one configuration.
