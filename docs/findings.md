@@ -123,6 +123,11 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 - **[projected]** **Power.** The paired CI half-width is about ±7 pp at 250
   held-out pairs and about ±13 pp for the hard stratum. At 16 pairs, power is
   about 0.24, so the pilot cannot rank policies.
+  - **Corrected 2026-11-22 (PR #14 erratum).** At 250 held-out pairs, mid-p
+    McNemar power is 0.96–0.99 for a 75/25 discordant split but only
+    0.57–0.74 for 65/35. A 65/35 effect needs 287 pairs, not the ~100 the
+    decision doc stated. The hard stratum (63 pairs) is powered only for
+    large effects, so a null result there is not equivalence.
   - Sources: [pilot-readiness-review](pilot_results/pilot-readiness-review-2026-11-19.md),
     [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md).
 
