@@ -49,11 +49,49 @@ def _usage_tokens(usage) -> int | None:
     return (prompt or 0) + (completion or 0)
 
 
-def _judge_summary(judge: JudgeClient, gate_stats: dict) -> dict:
+def _whole_audit_by_gate(audit_log: list[dict]) -> dict:
+    """Per-gate judge verdicts/tokens over the WHOLE verdict log.
+
+    The log of a resumed audit includes the entries replayed from earlier
+    invocations, so this covers every finished candidate, unlike the
+    per-invocation `by_gate`. Gate 1 is counted once per pair_id: a retried
+    distractor attempt replays attempt 1's gate-1 verdict, usage included.
+    `billed_calls` counts verdicts carrying usage (a cache hit carries none).
+    Candidates in flight when an invocation crashed never reached the log, so
+    this is a lower bound on calls actually made.
+    """
+    stats: dict[str, dict] = {}
+    gate1_seen: set = set()
+    for entry in audit_log:
+        for verdict in entry.get("verdicts") or []:
+            gate = verdict.get("gate")
+            if gate is None or gate in _OFFLINE_GATES:
+                continue
+            if gate == "gate1_available_answerable":
+                pid = verdict.get("pair_id", entry.get("pair_id"))
+                if pid in gate1_seen:
+                    continue
+                gate1_seen.add(pid)
+            s = stats.setdefault(gate, {"verdicts": 0, "billed_calls": 0,
+                                        "total_tokens": 0})
+            s["verdicts"] += 1
+            tokens = _usage_tokens(verdict.get("judge_usage"))
+            if verdict.get("judge_usage") is not None:
+                s["billed_calls"] += 1
+            if tokens is not None:
+                s["total_tokens"] += tokens
+    return dict(sorted(stats.items()))
+
+
+def _judge_summary(judge: JudgeClient, gate_stats: dict,
+                   audit_log: list[dict] | None = None,
+                   resumed: bool = False) -> dict:
     """Run-level judge metadata; never raises on a judge that lacks accounting.
 
     Fakes and alternate clients may omit `cfg`/`total_tokens` entirely; those
     fields degrade to None rather than aborting the audit over logging.
+    `judge_calls`/`total_tokens`/`by_gate` cover THIS invocation only (named by
+    `scope`); `whole_audit` aggregates the full verdict log across resumes.
     """
     cfg = getattr(judge, "cfg", None)
     config = ({name: getattr(cfg, name) for name in _JUDGE_CONFIG_FIELDS
@@ -61,12 +99,22 @@ def _judge_summary(judge: JudgeClient, gate_stats: dict) -> dict:
     by_gate = {gate: {"calls": stats["calls"],
                       "total_tokens": stats["total_tokens"]}
                for gate, stats in sorted(gate_stats.items())}
+    whole = _whole_audit_by_gate(audit_log or [])
     return {
         "model": getattr(cfg, "model", None),
         "config": config,
+        "scope": "this_invocation",
+        "resumed": resumed,
         "judge_calls": sum(s["calls"] for s in by_gate.values()),
         "total_tokens": getattr(judge, "total_tokens", None),
         "by_gate": by_gate,
+        "whole_audit": {
+            "scope": "whole_audit_from_verdict_log",
+            "judge_verdicts": sum(s["verdicts"] for s in whole.values()),
+            "billed_calls": sum(s["billed_calls"] for s in whole.values()),
+            "total_tokens": sum(s["total_tokens"] for s in whole.values()),
+            "by_gate": whole,
+        },
     }
 
 
@@ -495,7 +543,8 @@ def audit_and_freeze(pairs_with_cands, judge: JudgeClient,
     if fingerprint["undersized"]:
         print(_undersized_warning(fingerprint))
     return FreezeResult(dev, heldout, rejected, fingerprint, audit_log,
-                        judge_summary=_judge_summary(judge, gate_stats))
+                        judge_summary=_judge_summary(judge, gate_stats, audit_log,
+                                                     resumed=bool(done_ids)))
 
 
 def _hard_split_counts(hard_total: int, dev_n: int, heldout_n: int) -> tuple[int, int]:

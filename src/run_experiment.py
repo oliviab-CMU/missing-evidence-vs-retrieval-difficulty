@@ -10,7 +10,7 @@ from src.pairs.load_musique import load_examples, filter_2hop
 from src.pairs.freeze import (build_candidates, audit_and_freeze, pairs_digest,
                               write_sets, load_progress, progress_path_for)
 from src.pairs.audit import JudgeClient
-from src.pairs.judge_cache import CachedJudge
+from src.pairs.judge_cache import CachedJudge, key_config
 from src.agents.llm import (LLMConfig, LLMClient, LLMTruncationError,
                             TRUNCATION_MARKER, judge_config_from_env)
 from src.agents.model_registry import models_from_env, resolve, ModelRegistryError
@@ -99,6 +99,28 @@ class LLMJudge(JudgeClient):
         except LLMTruncationError:
             return TRUNCATION_MARKER
         return msg.get("content") or ""
+
+# Smallest judge completion budget the team validated for Kimi-K3.1-Pro at
+# high effort (trial-audit-postmortem-2026-11-17). The 2026-11-22 production
+# audit ran at the 1024 default and lost 353 verdicts to truncation.
+MIN_JUDGE_MAX_TOKENS = 2048
+
+
+def _announce_judge_config(judge_cfg) -> None:
+    """Print the effective judge config before any judge spend (never keys)."""
+    print(f"audit judge: model={judge_cfg.model} "
+          f"max_tokens={judge_cfg.max_tokens} "
+          f"reasoning_effort={judge_cfg.reasoning_effort} "
+          f"temperature={judge_cfg.temperature} "
+          f"use_max_completion_tokens={judge_cfg.use_max_completion_tokens}",
+          file=sys.stderr, flush=True)
+    if judge_cfg.max_tokens < MIN_JUDGE_MAX_TOKENS:
+        print(f"WARNING: judge max_tokens={judge_cfg.max_tokens} is below "
+              f"{MIN_JUDGE_MAX_TOKENS}; reasoning judges truncate and fail "
+              f"closed as llm_truncated. Set JUDGE_MAX_TOKENS={MIN_JUDGE_MAX_TOKENS} "
+              f"and JUDGE_REASONING_EFFORT=high (see .env_template).",
+              file=sys.stderr, flush=True)
+
 
 # Category renamed at the logging boundary (code term -> proposal term); the
 # summary uses the same rename, so per-episode and summary keys stay aligned.
@@ -877,8 +899,10 @@ def main_parsed(argv: list[str], env: dict) -> int:
                     "--allow-shared-judge (records judge_shared=true).")
             print("WARNING: auditing with the agent's own model family — "
                   "gate verdicts share its blindspots", file=sys.stderr)
+        _announce_judge_config(judge_cfg)
         judge_client = LLMClient(judge_cfg)
-        judge = CachedJudge(LLMJudge(judge_client), args.judge_cache, judge_cfg.model)
+        judge = CachedJudge(LLMJudge(judge_client), args.judge_cache, judge_cfg.model,
+                            config=key_config(judge_cfg))
         examples = filter_2hop(load_examples())
         # Offline, CPU-bound and silent until done (~0.6 s per question, so
         # ~40 min for 4000): report progress so it does not look stuck.
@@ -927,7 +951,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
                     pass
             raise
         result.fingerprint["judge_cache"] = {"path": args.judge_cache,
-                                             "hits": judge.hits, "misses": judge.misses}
+                                             **judge.stats()}
         # Provenance: a shared-model gate must be visible in the frozen set.
         result.fingerprint["judge_shared"] = judge_shared
         # v3: offline gate 3 first, short-circuit gates, punctuation-free BM25
@@ -935,7 +959,9 @@ def main_parsed(argv: list[str], env: dict) -> int:
         result.fingerprint["audit_version"] = "3"
         result.fingerprint["judge"] = {"model": judge_cfg.model, "base_url": judge_cfg.base_url,
             "temperature": judge_cfg.temperature, "max_tokens": judge_cfg.max_tokens,
-            "api_seed": judge_cfg.api_seed}
+            "api_seed": judge_cfg.api_seed,
+            "reasoning_effort": judge_cfg.reasoning_effort,
+            "use_max_completion_tokens": judge_cfg.use_max_completion_tokens}
         # Versioned write: fresh directory, then repoint CURRENT_AUDIT. The
         # pointer update is the last step so a crash mid-audit leaves the
         # previous version active and intact.
