@@ -8,7 +8,8 @@ decisions live in `docs/pilot_results/` and the specs.
 |---|---|---|
 | [retrieval-off-probe.md](retrieval-off-probe.md) | Closed-book memorization probe (30 Qs, 2 models) | Run 2026-11-17 |
 | [trial-audit.md](trial-audit.md) | Trial `--audit` run + judge-config diagnostics | Run 2026-11-17 |
-| [trial-pair-pilot.md](trial-pair-pilot.md) | Early 5-policy × 2-model pilot on the 16 trial pairs | Not yet run |
+| [trial-pair-pilot.md](trial-pair-pilot.md) | Early 5-policy × 2-model pilot on the 16 trial pairs | Run 2026-11-20 |
+| [production-audit.md](production-audit.md) | Production `--audit` (+ `--resume-audit`) → frozen dev/held-out sets | Run 2026-11-21/22 |
 
 ## Conventions
 
