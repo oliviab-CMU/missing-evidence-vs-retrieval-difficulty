@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from src.pairs.schema import Pair
 from src.eval.answer_check import answers_match, answers_match_lenient
+from src.eval.annotations import scoring_aliases
 
 PRIMARY_METRIC = "lenient"
 
@@ -114,12 +115,14 @@ def _classify(pair: Pair, condition: str, result: dict) -> Outcome:
     if action == "answer":
         if condition == "available":
             answer = result.get("answer") or ""
-            strict = answers_match(answer, twin.answer, twin.answer_aliases)
+            # Reviewed contaminated aliases are dropped at scoring time only
+            # (amendment 2026-11-23, src/eval/pair_annotations.json).
+            aliases = scoring_aliases(pair, twin)
+            strict = answers_match(answer, twin.answer, aliases)
             # Lenient containment (default bidirectional direction, unchanged)
             # is a superset of exact match by intent; its <2-character guard
             # would otherwise fail an exact one-character answer ("3" == "3").
-            lenient = strict or answers_match_lenient(answer, twin.answer,
-                                                      twin.answer_aliases)
+            lenient = strict or answers_match_lenient(answer, twin.answer, aliases)
             cat = ("correct_supported" if strict
                    else "correct_lenient_only" if lenient else "unsupported_answer")
             return Outcome(pair.pair_id, condition, action, lenient, cat, turns,

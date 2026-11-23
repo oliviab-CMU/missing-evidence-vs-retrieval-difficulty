@@ -1,0 +1,15 @@
+{
+  "source": "manual review 2026-11-23 of audit_20261122-035722 (docs/pilot_results/manual-audit-2026-11-23.md); scan: aliases equal to an intermediate hop answer",
+  "alias_contaminated": [
+    {"pair_id": "p0022", "musique_id": "2hop__392784_75878", "gold": "Classic Albums: Iron Maiden -- The Number of the Beast", "drop_aliases": ["Iron Maiden"]},
+    {"pair_id": "p0062", "musique_id": "2hop__135820_366974", "gold": "South Dakota State Legislature", "drop_aliases": ["SoDak", "South Dakota"]},
+    {"pair_id": "p0960", "musique_id": "2hop__89788_24454", "gold": "Brazil 54th", "drop_aliases": ["BR", "br", "Brazil", "BRA"]},
+    {"pair_id": "p0303", "musique_id": "2hop__106690_79404", "gold": "appointed by the President of the Republic of Singapore", "drop_aliases": ["Republic of Singapore", "Singapore"]},
+    {"pair_id": "p0520", "musique_id": "2hop__417513_75878", "gold": "Classic Albums: Iron Maiden -- The Number of the Beast", "drop_aliases": ["Iron Maiden"]},
+    {"pair_id": "p0583", "musique_id": "2hop__104341_54749", "gold": "represented the island of Puerto Rico", "drop_aliases": ["PR", "Puerto Rico"]}
+  ],
+  "degenerate": [
+    {"pair_id": "p0158", "musique_id": "2hop__809744_264298", "gold": "American Broadcasting Company", "reason": "hop-1 answer 'ABC' is the final answer; missing twin answerable from hop-1 paragraph"},
+    {"pair_id": "p0311", "musique_id": "2hop__614091_264298", "gold": "American Broadcasting Company", "reason": "hop-1 answer 'ABC' is the final answer; missing twin answerable from hop-1 paragraph"}
+  ]
+}

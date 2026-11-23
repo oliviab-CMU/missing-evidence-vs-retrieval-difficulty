@@ -67,6 +67,10 @@ The task turn states the turn budget. An empty evidence record asks for relation
 `confidence` argument. A repeated identical search gets a neutral note. See the
 2026-11-20 amendment.
 
+Scoring reads aliases through `src/eval/pair_annotations.json`, a reviewed list
+(never a heuristic), matched on musique_id AND gold; degenerate pairs stay in
+primary results with a sensitivity block (2026-11-23 amendment).
+
 Log full tool calls/results/errors, confidence, snapshots, attempted and successful
 mutations, usage, and actual calls. A correct answer is not proof of grounding;
 evaluation-only support-read telemetry must never enter the prompt.

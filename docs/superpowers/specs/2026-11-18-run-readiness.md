@@ -376,3 +376,62 @@ aborts after **10 consecutive truncated episodes** in output order
 - **Invalid marker.** It writes `<results>.jsonl.invalid.json`, which
   `--compare` refuses. The infrastructure-error streak now writes the same
   marker.
+
+## Amendment 2026-11-23: reviewed pair annotations (alias contamination, degenerate pairs)
+
+Branch `feat/pair-annotations`. Source: the manual review of the frozen set
+`audit_20261122-035722` (`docs/pilot_results/manual-audit-2026-11-23.md`) plus a
+scan for aliases equal to an intermediate hop answer. The team accepted both
+decisions. Record: [pair-annotations-2026-11-23](../../pilot_results/pair-annotations-2026-11-23.md).
+The frozen pair files, their fingerprint, the audit and construction
+(`src/pairs/*`, gate 1) are **unchanged**.
+
+### The annotation file
+`src/eval/pair_annotations.json` is a tracked, **reviewed** list, never a
+heuristic: no rule separates a genuine alias ("ABC" for American Broadcasting
+Company) from a contaminated one ("South Dakota", the hop-1 entity, for "South
+Dakota State Legislature"). It stores identifiers and gold/alias strings only,
+no pair text. `src/eval/annotations.py` loads and validates it.
+- **Matching.** An entry applies only when BOTH `musique_id` AND the twin's
+  gold `answer` match exactly. `pair_id` is per-build and reused across audits,
+  so it is never consulted. A `musique_id` match with a different gold does not
+  apply; it raises `AnnotationMismatchWarning` and is listed under
+  `pair_annotations.gold_mismatches` in every report.
+- **Provenance.** The file's sha256 is in `run_config.pair_annotations_sha256`
+  (every result row and run metadata), in `aggregate()["pair_annotations"]`,
+  in `--compare` (`provenance.scoring.pair_annotations_sha256`, plus each
+  run's `provenance.{a,b}.pair_annotations_sha256_at_run`), in the rescore
+  report and in the closed-book `run_config`. `--compare` re-scores with the
+  current file; it does not refuse runs made under another file.
+
+### A. Alias contamination (6 pairs): dropped at scoring time
+`scoring_aliases(pair, twin)` returns the twin's aliases minus the reviewed
+`drop_aliases`. It is used wherever answers are **scored**: `metrics.classify_episode`
+(strict and lenient), `full_context`, `closed_book`, `rescore` (direction check)
+and `render_trace` (which shows both lists when they differ).
+- **Known limit (not changed here).** In all six pairs the gold itself contains
+  the hop-1 entity (e.g. "Iron Maiden" ⊂ "Classic Albums: Iron Maiden -- The
+  Number of the Beast"). The lenient primary's bidirectional containment credits
+  a prediction contained BY gold, so a bare hop-1 answer still scores
+  lenient-correct on these pairs; 11 of the 12 dropped strings still match
+  leniently via gold alone ("SoDak" is the exception). The annotation fixes
+  strict scoring and lenient matches that arose only through a dropped alias
+  (e.g. "the state of South Dakota"). Changing the lenient direction is a
+  scoring-rule decision for the team (2026-11-22 §C kept it bidirectional).
+
+### B. Degenerate pairs (2 pairs): kept, plus a sensitivity analysis
+The hop-1 answer is the final answer, so the missing twin is answerable from
+the hop-1 paragraph. They stay in **every primary analysis** (fingerprint
+unchanged) and are reported as a known construction defect.
+- `aggregate()["sensitivity_excluding_degenerate"]`: label "SENSITIVITY
+  ANALYSIS ONLY: …", `n_pairs`, `excluded_pair_ids`, `both_decisions` (lenient)
+  and `both_decisions_strict` k/n, and `by_condition.{available,missing}.{success,
+  success_strict}` k/n over the remaining pairs.
+- `--compare` `sensitivity_excluding_degenerate`: same label, `metric:
+  "lenient"`, `n_pairs`, `excluded_pair_ids`, and the paired joint
+  both-decisions test (mid-p McNemar, exact p, Newcombe risk difference, Wilson
+  arms) as `both_decisions` (lenient) with `both_decisions_strict` beside it;
+  `null` if no pair remains.
+- Primary statistics (`paired`, `both_decisions*`, bootstrap keys) include all
+  pairs; `src.eval.contrasts` keeps reading the primary
+  `paired.lenient.both_decisions`.

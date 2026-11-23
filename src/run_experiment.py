@@ -19,7 +19,9 @@ from src.agents.llm import AGENT_MAX_TOKENS
 from src.eval.metrics import (classify_episode, is_infrastructure_error, is_truncation,
                               PRIMARY_METRIC)
 from src.eval.report import aggregate, engagement_summary
-from src.eval.cross_policy import cross_policy_ci, joint_policy_ci, paired_inference
+from src.eval.cross_policy import (cross_policy_ci, joint_policy_ci, paired_inference,
+                                   degenerate_sensitivity)
+from src.eval.annotations import annotation_report, annotations_sha256
 from src.eval.full_context import run_full_context, summarize_full_context
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, code_digest, confirm_untracked,
@@ -36,7 +38,10 @@ def _run_config(args, cfg, pairs):
             "conf_patience": args.conf_patience, "evidence_patience": args.evidence_patience,
             "max_tool_result_chars": int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000")),
             "pairs_sha256": pairs_digest(pairs), "pair_ids": [p.pair_id for p in pairs],
-            "git_commit": _git_commit(), "code_sha256": code_digest(), "n": len(pairs)}
+            "git_commit": _git_commit(), "code_sha256": code_digest(), "n": len(pairs),
+            # Scoring provenance (amendment 2026-11-23): the reviewed
+            # pair-annotation file the episodes are scored with.
+            "pair_annotations_sha256": annotations_sha256()}
 
 
 def load_pairs(path: str):
@@ -728,14 +733,23 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                 "pairs_sha256": config.get("pairs_sha256"),
                 "code_sha256": config.get("code_sha256"),
                 "max_tokens": config.get("max_tokens"),
-                "max_turns": config.get("max_turns")}
+                "max_turns": config.get("max_turns"),
+                # Annotation file in force when the run was made (None for
+                # runs that predate amendment 2026-11-23); --compare re-scores
+                # with the current file, recorded in provenance.scoring.
+                "pair_annotations_sha256_at_run": config.get("pair_annotations_sha256")}
+    compared = [by_id[pid] for pid in sorted({pid for pid, _ in key_sets[0]})]
+    annotations = annotation_report(compared)
     # Primary = lenient (amendment 2026-11-22); strict is the secondary,
     # always reported beside it. Primary inference is the exact paired test
     # (`paired`); the bootstrap keys are kept as the robustness line.
     return {"legacy_descriptive": not all(configurations),
             "primary_metric": PRIMARY_METRIC,
             "provenance": {"a": provenance(path_a, configurations[0]),
-                           "b": provenance(path_b, configurations[1])},
+                           "b": provenance(path_b, configurations[1]),
+                           "scoring": {"primary_metric": PRIMARY_METRIC,
+                                       "pair_annotations_sha256": annotations["sha256"]}},
+            "pair_annotations": annotations,
             "paired": paired_inference(a_out, b_out),
             "inference": {
                 "primary": "paired: mid-p McNemar (exact p beside it), Newcombe "
@@ -754,7 +768,10 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                 a_out, b_out, metric="exhausted_as_abstain"),
             "cross_policy_exhausted_as_abstain": [
                 cross_policy_ci(a_out, b_out, cond, metric="exhausted_as_abstain")
-                for cond in ("available", "missing")]}
+                for cond in ("available", "missing")],
+            # Amendment 2026-11-23: SENSITIVITY ONLY; `paired` keeps every pair.
+            "sensitivity_excluding_degenerate": degenerate_sensitivity(
+                a_out, b_out, annotations["degenerate_pair_ids"])}
 
 
 def main():

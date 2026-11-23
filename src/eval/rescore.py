@@ -29,14 +29,18 @@ from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
+from src.eval.annotations import annotation_report, scoring_aliases
 from src.eval.answer_check import answers_match, answers_match_lenient
 from src.eval.metrics import classify_episode
 from src.eval.report import aggregate, engagement_summary, pool_engagement
 
 
-def _gold_pair(pair_id: str, answer: str, aliases: list[str]):
+def _gold_pair(pair_id: str, answer: str, aliases: list[str], musique_id: str | None = None):
     twin = SimpleNamespace(answer=answer, answer_aliases=list(aliases))
-    return SimpleNamespace(pair_id=pair_id, available=twin, missing=twin)
+    # musique_id lets the reviewed pair annotations (amendment 2026-11-23)
+    # match; without it no annotation can apply.
+    return SimpleNamespace(pair_id=pair_id, musique_id=musique_id, available=twin,
+                           missing=twin)
 
 
 def trial_gold_pairs(pair_ids, examples=None, seed: int = 0) -> dict:
@@ -49,7 +53,7 @@ def trial_gold_pairs(pair_ids, examples=None, seed: int = 0) -> dict:
     out = {}
     for pid in pair_ids:
         ex = pool[int(pid.lstrip("p"))]
-        out[pid] = _gold_pair(pid, ex.answer, ex.answer_aliases)
+        out[pid] = _gold_pair(pid, ex.answer, ex.answer_aliases, getattr(ex, "id", None))
     return out
 
 
@@ -68,12 +72,14 @@ def direction_changes(rows: list[dict], pairs: dict) -> dict:
         if row["condition"] != "available" or result.get("action") != "answer":
             continue
         answered += 1
-        twin = pairs[row["pair_id"]].available
+        pair = pairs[row["pair_id"]]
+        twin = pair.available
         pred = result.get("answer") or ""
-        strict = answers_match(pred, twin.answer, twin.answer_aliases)
-        both_ways = strict or answers_match_lenient(pred, twin.answer, twin.answer_aliases)
+        aliases = scoring_aliases(pair, twin)
+        strict = answers_match(pred, twin.answer, aliases)
+        both_ways = strict or answers_match_lenient(pred, twin.answer, aliases)
         gold_in_pred = strict or answers_match_lenient(
-            pred, twin.answer, twin.answer_aliases, require_gold_in_pred=True)
+            pred, twin.answer, aliases, require_gold_in_pred=True)
         if both_ways != gold_in_pred:
             changed.append({"pair_id": row["pair_id"], "prediction": pred,
                             "gold": twin.answer})
@@ -99,7 +105,9 @@ def rescore(paths, pairs: dict) -> dict:
     by_policy = defaultdict(list)
     for cell in cells:
         by_policy[cell["policy"]].append(cell["engagement"])
+    used = [pairs[pid] for pid in sorted({r["pair_id"] for p in paths for r in load_rows(p)})]
     return {"cells": cells,
+            "pair_annotations": annotation_report(used),
             "pooled_engagement": {
                 "all_cells": pool_engagement([c["engagement"] for c in cells]),
                 "by_policy": {k: pool_engagement(v) for k, v in sorted(by_policy.items())}},
@@ -144,6 +152,11 @@ def markdown(report: dict) -> str:
         lines.append(f"| {name} | {_kn(block['relation_engaged'])} | "
                      f"{_kn(block['report_turns'])} | {_kn(block['forced_abstain'])} |")
     d = report["lenient_direction_total"]
+    ann = report["pair_annotations"]
+    lines += ["", f"Pair annotations (sha256 {ann['sha256'][:12]}): alias-contaminated "
+                  f"{ann['alias_contaminated_pair_ids'] or 'none'}; degenerate "
+                  f"{ann['degenerate_pair_ids'] or 'none'}; gold mismatches "
+                  f"{len(ann['gold_mismatches'])}."]
     lines += ["", f"Lenient direction: {d['changed']} of {d['answered_available']} answered "
                   f"available episodes change outcome under require_gold_in_pred=True."]
     for cell in report["cells"]:

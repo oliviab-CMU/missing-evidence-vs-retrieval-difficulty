@@ -25,6 +25,7 @@ section updated whenever something was changed for a stated reason.
 | [judge-cache-provenance-fix-2026-11-22.md](judge-cache-provenance-fix-2026-11-22.md) | Judge cache: no truncations cached, config in key; full judge provenance; resume-wide summary | 2026-11-22 |
 | [closed-book-probe-tool-2026-11-22.md](closed-book-probe-tool-2026-11-22.md) | Per-pair closed-book (memorization) probe tool on frozen sets; not yet run | 2026-11-22 |
 | [pre-calibration-scoring-2026-11-22.md](pre-calibration-scoring-2026-11-22.md) | Four decisions implemented (8192 cap, `truncated`, `forced_abstention`, lenient primary + support axis); pilot re-scored offline, $0 | 2026-11-22 |
+| [pair-annotations-2026-11-23.md](pair-annotations-2026-11-23.md) | Reviewed pair annotations: 6 contaminated aliases dropped at scoring, 2 degenerate pairs kept + sensitivity block; pilot re-score unchanged, $0 | 2026-11-23 |
 
 Cross-experiment digest for the poster/report: [../findings.md](../findings.md).
 

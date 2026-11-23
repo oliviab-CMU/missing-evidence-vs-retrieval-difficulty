@@ -23,6 +23,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from src.eval.annotations import annotations_sha256, scoring_aliases
 from src.eval.answer_check import answers_match, answers_match_lenient
 from src.pairs.schema import Pair
 
@@ -36,7 +37,8 @@ def run_closed_book(pairs: list[Pair], llm) -> list[dict]:
     rows = []
     for pair in pairs:
         twin = pair.available
-        aliases = list(twin.answer_aliases or [])
+        # Reviewed contaminated aliases dropped (amendment 2026-11-23).
+        aliases = scoring_aliases(pair, twin)
         row = {"pair_id": pair.pair_id, "musique_id": pair.musique_id,
                "split": pair.split, "hard": pair.hard, "question": twin.question}
         try:
@@ -108,6 +110,7 @@ def main(argv=None) -> int:
     meta = {"model": cfg.model, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, "pairs_files": args.pairs,
             "pairs_sha256": pairs_digest(pairs), "prompt": SYSTEM_PROMPT,
+            "pair_annotations_sha256": annotations_sha256(),
             "diagnostic": "closed_book", "untracked": True}
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "x", encoding="utf-8") as f:
