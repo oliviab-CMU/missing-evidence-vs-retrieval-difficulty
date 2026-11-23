@@ -1,0 +1,124 @@
+"""Closed-book (retrieval-off) probe on a frozen pair set: a per-pair
+memorization covariate (ablation plan E1.5).
+
+Each pair's twins share one question and gold answer, so one call per pair
+asks the model with no tools and no documents. A pair the model answers
+closed-book can be solved from parametric memory, so an agent "answering" its
+missing twin may be recognition, not retrieval. The flag is a covariate for
+feature-outcome analysis (E5.2); it never enters an agent prompt.
+
+The prompt is the 2026-11-17 probe's verbatim (docs/execution_docs/
+retrieval-off-probe.md), so rates stay comparable with that screen.
+
+This is an explicit untracked diagnostic (like --pilot): it writes a local
+JSONL plus summary and spends roughly one short call per pair.
+
+    python -m src.eval.closed_book --pairs src/data/audit_<v>/dev_pairs.jsonl \
+        [--model-config SAIL] [--out results/closed_book/<name>.jsonl]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from src.eval.answer_check import answers_match, answers_match_lenient
+from src.pairs.schema import Pair
+
+SYSTEM_PROMPT = ("Answer the question with only the short final answer. No tools, "
+                 "no documents are available. If you truly cannot determine the "
+                 "answer, reply exactly: UNKNOWN.")
+
+
+def run_closed_book(pairs: list[Pair], llm) -> list[dict]:
+    """One closed-book call per pair; infrastructure errors are recorded, not raised."""
+    rows = []
+    for pair in pairs:
+        twin = pair.available
+        aliases = list(twin.answer_aliases or [])
+        row = {"pair_id": pair.pair_id, "musique_id": pair.musique_id,
+               "split": pair.split, "hard": pair.hard, "question": twin.question}
+        try:
+            msg = llm.chat([{"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user", "content": f"Question: {twin.question}"}])
+        except Exception as exc:  # recorded so one failure cannot pass as "not memorized"
+            row.update(status="error", error=f"{type(exc).__name__}: {exc}",
+                       answer=None, strict=None, lenient=None, unknown=None,
+                       cost_usd=getattr(llm, "last_cost_usd", 0.0))
+            rows.append(row)
+            continue
+        answer = (msg.get("content") or "").strip()
+        unknown = answer.upper().strip(" .") == "UNKNOWN"
+        strict = (not unknown) and answers_match(answer, twin.answer, aliases)
+        lenient = (not unknown) and answers_match_lenient(answer, twin.answer, aliases)
+        row.update(status="ok", answer=answer, strict=strict, lenient=lenient,
+                   unknown=unknown, cost_usd=getattr(llm, "last_cost_usd", 0.0))
+        rows.append(row)
+    return rows
+
+
+def summarize_closed_book(rows: list[dict]) -> dict:
+    """Rates over successful calls only; errors are counted and must be zero
+    before the covariate is used (an error is not evidence of non-memorization)."""
+    ok = [r for r in rows if r["status"] == "ok"]
+    summary = {"n": len(rows), "n_ok": len(ok),
+               "n_error": len(rows) - len(ok),
+               "cost_usd": round(sum(r.get("cost_usd") or 0.0 for r in rows), 6)}
+    for key in ("strict", "lenient", "unknown"):
+        k = sum(1 for r in ok if r[key])
+        summary[key] = {"k": k, "n": len(ok), "rate": (k / len(ok)) if ok else None}
+    by_hard = {}
+    for label, flag in (("hard", True), ("easy", False)):
+        sub = [r for r in ok if r.get("hard") is flag]
+        k = sum(1 for r in sub if r["strict"])
+        by_hard[label] = {"k": k, "n": len(sub), "rate": (k / len(sub)) if sub else None}
+    summary["strict_by_difficulty"] = by_hard
+    return summary
+
+
+def _default_out(model: str) -> Path:
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    safe = model.replace("/", "-").replace(".", "-").lower()
+    return Path("results/closed_book") / f"{ts}_{safe}.jsonl"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--pairs", required=True, nargs="+",
+                    help="frozen pair JSONL file(s), e.g. dev_pairs.jsonl heldout_pairs.jsonl")
+    ap.add_argument("--model-config", default="SAIL",
+                    help="env prefix for the model (<PREFIX>_MODEL etc.)")
+    ap.add_argument("--out", default=None, help="output JSONL; refused if it exists")
+    args = ap.parse_args(argv)
+
+    from src.tracking.dotenv import load_dotenv
+    from src.agents.llm import LLMClient, LLMConfig
+    from src.pairs.freeze import pairs_digest
+    from src.run_experiment import load_pairs
+
+    load_dotenv()
+    pairs = [p for path in args.pairs for p in load_pairs(path)]
+    cfg = LLMConfig.from_env(args.model_config)
+    out = Path(args.out) if args.out else _default_out(cfg.model)
+    if out.exists():
+        raise SystemExit(f"refusing to overwrite {out}")
+    client = LLMClient(cfg)
+    rows = run_closed_book(pairs, client)
+    meta = {"model": cfg.model, "temperature": cfg.temperature,
+            "max_tokens": cfg.max_tokens, "pairs_files": args.pairs,
+            "pairs_sha256": pairs_digest(pairs), "prompt": SYSTEM_PROMPT,
+            "diagnostic": "closed_book", "untracked": True}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "x", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps({**r, "run_config": meta}, ensure_ascii=False) + "\n")
+    summary = {**summarize_closed_book(rows), "run_config": meta}
+    out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
+    print(json.dumps({k: summary[k] for k in ("n", "n_error", "strict", "lenient",
+                                             "strict_by_difficulty", "cost_usd")}))
+    return 1 if summary["n_error"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
