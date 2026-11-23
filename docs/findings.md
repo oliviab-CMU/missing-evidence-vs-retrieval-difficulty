@@ -155,7 +155,8 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 | Agent output cap 8192; truncated episodes stay failures, with a `truncated` column | Accepted; implemented (#15) | [decisions/truncation-handling](decisions/truncation-handling.md) |
 | Lenient scoring primary, strict secondary; support (all supporting paragraphs read) as a separate axis | Accepted; implemented (#15) | [decisions/scoring-rule](decisions/scoring-rule.md) |
 | Forced abstains count as their own coverage-loss category; keep the evidence contrast | Accepted; implemented (#15); render-controlled re-run not built | [decisions/evidence-policy-forced-abstains](decisions/evidence-policy-forced-abstains.md) |
-| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15); Holm family is per model (open question) | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md) |
+| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15); Holm family resolved 2026-11-23: two per-model families of 4 | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md) |
+| Held-out run design: GLM primary model; core = standard/evidence/evidence_record both models; ablations = confidence + cap 8 on GLM; truncation diagnostic folded into calibration; second rater before report | Accepted 2026-11-23 | [decisions/held-out-run-design](decisions/held-out-run-design-2026-11-23.md) |
 
 ## 5. Still missing for the paper (minimal-publishable order)
 

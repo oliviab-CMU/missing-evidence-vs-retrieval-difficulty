@@ -15,6 +15,7 @@ before anything here was frozen. Course constraints
 | [../pilot_results/production-audit-2026-11-22.md](../pilot_results/production-audit-2026-11-22.md#decision-keep-the-frozen-set-recommended-2026-11-22) | Keep `audit_20261122-035722` despite 1024-token judge truncation; report selection effect; fix cache/config before any future audit | Accepted 2026-11-22 |
 | [../pilot_results/manual-audit-2026-11-23.md](../pilot_results/manual-audit-2026-11-23.md#decisions-accepted-2026-11-23) | Manual-audit gate on validity (Q1, Q2, Q4); Q3 descriptive; ignore reviewed contaminated aliases at scoring; keep degenerate pairs + sensitivity analysis | Accepted 2026-11-23 |
 | [thresholds-and-statistics.md](thresholds-and-statistics.md) | Keep 0.5/0.8 engagement floors, reframed as pre-registered bounds (claim at pooled level); Wilson CIs, mid-p McNemar on twin pairs, Holm correction, stated MDE | Accepted 2026-11-22; implemented (see Implementation note) |
+| [held-out-run-design-2026-11-23.md](held-out-run-design-2026-11-23.md) | Holm per model (2 families of 4); GLM primary model; core = standard/evidence/evidence_record, ablations = confidence + cap 8 on GLM; truncation diagnostic folded into calibration; controls now, calibration gated on audit; second rater before report | Accepted 2026-11-23 |
 
 Each doc records the decision, the rationale, the citations it rests on, and
 which citations could not be verified. Sources marked **[preprint]** were not
