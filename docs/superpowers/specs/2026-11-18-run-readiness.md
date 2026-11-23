@@ -246,3 +246,81 @@ penalize the policy's answers. Instead the result carries a "confidence not
 recorded" note, and the turn counts as unreported. The threshold and patience
 logic are unchanged. The smoke test now warns when fewer than 80% of turns carry
 a report (the proposed engagement threshold, §4 of the 2026-11-19 amendment).
+
+## Amendment 2026-11-22: pre-calibration scoring decisions (implemented)
+
+Branch `feat/pre-calibration-scoring`. Decisions: [docs/decisions/](../../decisions/README.md)
+(accepted by the team 2026-11-22). Re-scored pilot and the size of each change:
+[pre-calibration-scoring-2026-11-22](../../pilot_results/pre-calibration-scoring-2026-11-22.md).
+These were fixed before any calibration run. **Supersedes** the 2026-11-19 §5
+(strict primary) and the "unchanged" note on the selection objective's metric.
+The harness and LLM-client edits change `code_sha256`, so pilot episodes are not
+`--compare`-compatible with new runs.
+
+### A. Truncation ([truncation-handling.md](../../decisions/truncation-handling.md))
+- Agent output cap: `<PREFIX>_MAX_TOKENS` now defaults to **8192**
+  (`AGENT_MAX_TOKENS`, `src/agents/llm.py`). The 2026-11-20 pilot ran at **1024**
+  (every row's `run_config.max_tokens`), not 4096 as the decision text says. The
+  judge builder keeps its own default (`JUDGE_MAX_TOKENS`, 1024). In the
+  `--allow-shared-judge` escape hatch the judge reuses the agent config and so
+  gets 8192 too. The effective value is in every row's `run_config.max_tokens`
+  and in run metadata (`params.max_tokens`); 8192 is the new tag-free default.
+- New terminal action/category **`truncated`**: `LLMClient.chat` raises
+  `LLMTruncationError` after its one retry, and the harness now ends the episode
+  as `truncated` (completed trace kept), not `error`. Legacy rows (action `error`
+  with `finish_reason='length'` in the reason) are read back as `truncated`.
+- `truncated` is a **failure** in every success flag. It is **not** an
+  infrastructure error: it does not count toward the 5-consecutive-error abort
+  and does not invalidate `--compare` or `--calibrate`. Real `error`s still do.
+- Per cell: `status_counts` = `correct / incorrect / truncated / error` per
+  condition. `sensitivity_non_truncated` (pairs with no truncated twin) is
+  labelled "SENSITIVITY ANALYSIS ONLY" and is never the headline.
+
+### B. Forced abstentions ([evidence-policy-forced-abstains.md](../../decisions/evidence-policy-forced-abstains.md))
+- The harness already records a forced stop as `engagement.forced_abstain`
+  (evidence progress stop, confidence threshold stop). The agent's own terminal
+  action still wins on the same turn (now tested for both policies).
+- An abstention on an **available** twin caused by a forced stop is category
+  **`forced_abstention`** (coverage loss). A voluntary one stays
+  `premature_refusal` (`premature_abstention` at the tracker boundary). On a
+  missing twin a forced abstention is still `correct_abstention`; `Outcome.forced_stop`
+  marks it.
+- Per cell, `aggregate()["selective"]`: (i) `answer_accuracy` (lenient,
+  in-denominator; `_strict` beside it); (ii) `correct_abstain` on missing twins;
+  (iii) `forced_abstain` on available twins; (iv) `selective_prediction_recall`
+  (available twins answered); (v) `joint_harmonic_mean` of (i) and (ii)
+  (`_strict` beside it), reported alongside the split, never instead of it.
+
+### C. Scoring rule ([scoring-rule.md](../../decisions/scoring-rule.md)), team interpretation
+- **Primary = lenient**: `Outcome.success` is `answers_match` OR
+  `answers_match_lenient` (default bidirectional direction, unchanged). The OR
+  only restores exact one-character answers that the containment guard skips
+  (0 pilot episodes affected). `success_lenient` remains as a read-only alias.
+- **Strict = secondary**, `Outcome.success_strict`, in every table:
+  `success_rate_strict`, `both_decisions_rate_strict`, `--compare`'s
+  `joint_cross_policy_strict` / `cross_policy_strict`. Unsuffixed keys
+  (`success_rate`, `both_decisions_rate`, `joint_cross_policy`, `cross_policy`)
+  are now lenient; `--compare` and summaries carry `"primary_metric": "lenient"`.
+  An available answer matching only leniently has category `correct_lenient_only`.
+- **Support = separate axis.** Agent episodes have no evidence quote (that
+  validator belongs to the audit judge), so support is the existing
+  evaluation-only `retrieval.all_present_support_read`. Reported as
+  `support.correct_and_support_read` and `..._strict` (k/n) and
+  `correct_with_support_read_rate(_strict)`. Never part of `success`, never in a prompt.
+- Calibration selection objective is unchanged in form (joint success, then
+  available success, then fewer turns) but now on the **lenient** rates;
+  `selection.json` records `primary_metric`.
+- Direction check: 0 of 176 answered available pilot episodes change outcome
+  under `require_gold_in_pred=True`. The direction is not changed.
+
+### D. Engagement floors ([thresholds-and-statistics.md](../../decisions/thresholds-and-statistics.md), Decision A)
+Rates stay as reported, with no exclusion. `engagement_summary` adds k/n counts
+(`relation_engaged`, `report_turns`, `forced_abstain`); `pool_engagement` pools them
+across cells. The pooled level is where the claim is made.
+
+### Intervals (pending integration)
+Every rate a decision wants an interval for is a `{"k", "n", "rate",
+"interval_method", "interval"}` count (`src/eval/report.py: count()`).
+`interval` is `None` until `src/eval/stats.py` (branch `feat/paired-statistics`)
+is merged. The **single integration point** is `src/eval/report.py: _interval()`:
+`wilson_95` for rates, `clopper_pearson_one_sided_lower_95` for the engagement floors.

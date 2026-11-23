@@ -116,6 +116,12 @@ def check_policy(policy: str, results: list[dict]) -> list[tuple[str, str]]:
     for reason in dict.fromkeys(str(r.get("reason")) for r in errors):
         n = sum(str(r.get("reason")) == reason for r in errors)
         checks.append((FAIL, f"{policy}: episode error ({n}/{len(results)} twins): {reason}"))
+    # Output-cap truncation is a scored failure, not an infrastructure error
+    # (decision truncation-handling.md); still worth a warning in a smoke test.
+    truncated = sum(r.get("action") == "truncated" for r in results)
+    if truncated:
+        checks.append((WARN, f"{policy}: {truncated}/{len(results)} twins truncated at the "
+                             "output cap (finish_reason='length'); scored as failures"))
     if results and len(errors) == len(results):
         # Nothing ran: tool-call, engagement and usage checks would only
         # restate the error as misleading "inert"/"no tool calls" findings.

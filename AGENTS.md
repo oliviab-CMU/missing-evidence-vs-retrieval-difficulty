@@ -106,7 +106,11 @@ scientific finding. Do not remove engagement or cost telemetry.
 - tests: offline mirror tests and FakeLLM utilities.
 
 Joint cross-policy CI and per-condition CIs evaluate the research hypothesis.
-Within-condition CI and lenient answers are descriptive. Historical category
+Since 2026-11-22 lenient answer matching is primary and strict is secondary,
+reported everywhere; support-read is a separate evaluation-only axis. Truncated
+episodes are failures, not infrastructure errors; forced abstentions on
+available twins are their own category (spec amendment 2026-11-22).
+Within-condition CI is descriptive. Historical category
 premature_refusal is renamed premature_abstention at the tracker boundary.
 Data and results are artifacts: regenerate through the documented pipeline,
 not by hand-editing frozen files. Read the current spec for manual review,

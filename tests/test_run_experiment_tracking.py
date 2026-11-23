@@ -1108,7 +1108,7 @@ def test_calibrate_split_mismatch_with_pairs_is_refused(monkeypatch, tmp_path):
     assert not (tmp_path / "results").exists()
 
 
-def test_compare_emits_lenient_cross_policy(monkeypatch, tmp_path, capsys):
+def test_compare_emits_lenient_primary_and_strict_secondary(monkeypatch, tmp_path, capsys):
     from src import run_experiment as rx
     monkeypatch.chdir(tmp_path)
     pairs_path, a_path, b_path = _write_compare_fixture(tmp_path)
@@ -1121,10 +1121,16 @@ def test_compare_emits_lenient_cross_policy(monkeypatch, tmp_path, capsys):
                              "X_MODEL": "m"})
     assert rc == 0
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert set(payload) == {"cross_policy", "cross_policy_lenient", "joint_cross_policy",
+    # Amendment 2026-11-22: the unsuffixed keys are the lenient primary;
+    # strict is reported beside them under *_strict.
+    assert set(payload) == {"primary_metric", "cross_policy", "joint_cross_policy",
+                            "cross_policy_strict", "joint_cross_policy_strict",
                             "legacy_descriptive", "joint_cross_policy_exhausted_as_abstain",
                             "cross_policy_exhausted_as_abstain"}
-    assert {r["condition"] for r in payload["cross_policy_lenient"]} == {
+    assert payload["primary_metric"] == "lenient"
+    assert payload["joint_cross_policy"]["metric"] == "both_decisions_rate"
+    assert payload["joint_cross_policy_strict"]["metric"] == "both_decisions_rate_strict"
+    assert {r["condition"] for r in payload["cross_policy_strict"]} == {
         "available", "missing"}
 
 
@@ -1860,3 +1866,112 @@ def test_thread_usage_is_isolated_per_thread():
     for t in threads: t.join()
     assert [round(seen[i], 6) for i in range(3)] == [0.01, 0.02, 0.03]
     assert abs(client.total_cost_usd - 0.06) < 1e-9
+
+
+# --- pre-calibration scoring decisions (2026-11-22) ---
+
+class _TruncatedHarness(_FakeHarness):
+    """Every episode ends because the completion hit the output cap."""
+    def run_episode(self, twin):
+        result = _FakeHarness.run_episode(self, twin)
+        result.update(action="truncated", answer=None,
+                      reason="completion truncated (finish_reason='length') on 2 attempts")
+        return result
+
+
+def test_truncated_episodes_do_not_trigger_the_infrastructure_error_streak(tmp_path):
+    from src import run_experiment as rx
+    from src.tracking.wandb_tracker import NullTracker
+    _FakeHarness.calls, _FakeHarness.fail_after = [], None
+    original = rx.Harness
+    rx.Harness = _TruncatedHarness
+    try:
+        outcomes, _ = rx.run_episodes([_pair(f"p{i}") for i in range(5)], _FakeClient(None),
+                                      "standard", "m", 0, tmp_path / "out.jsonl",
+                                      NullTracker(), "r")
+    finally:
+        rx.Harness = original
+    assert len(outcomes) == 10  # 10 truncations in a row: no abort
+    assert {o.category for o in outcomes} == {"truncated"}
+    assert not any(o.success for o in outcomes)  # failures in the headline
+
+
+def test_calibrate_accepts_truncated_but_rejects_infrastructure_errors(
+        monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    _write_default_pairs(tmp_path)
+    _patch_pilot_seams(monkeypatch, [_pair("p1")])
+    _assert_no_tracking(monkeypatch)
+    monkeypatch.setattr(rx, "Harness", _TruncatedHarness)
+    rc = rx.main_parsed(["--calibrate", "--policy", "confidence", "--n", "1",
+                         "--threshold-grid", "0.3", "--split", "dev",
+                         "--model-config", "X", "--no-interactive"], env=_ENV)
+    assert rc == 0
+    row = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["0.3"]
+    assert row["available"]["status_counts"]["truncated"] == 1
+    assert row["both_decisions_rate"] == 0.0 and "both_decisions_rate_strict" in row
+    selection = next((tmp_path / "results" / "pilot").glob("*.selection.json"))
+    assert json.loads(selection.read_text())["primary_metric"] == "lenient"
+
+    class _ErrorHarness(_FakeHarness):
+        def run_episode(self, twin):
+            result = _FakeHarness.run_episode(self, twin)
+            result.update(action="error", reason="LLM failed after 4 attempts: 503")
+            return result
+    monkeypatch.setattr(rx, "Harness", _ErrorHarness)
+    with pytest.raises(SystemExit, match="calibration contains episode errors"):
+        rx.main_parsed(["--calibrate", "--policy", "confidence", "--n", "1",
+                        "--threshold-grid", "0.3", "--split", "dev",
+                        "--model-config", "X", "--no-interactive"], env=_ENV)
+
+
+def test_compare_scores_truncation_but_refuses_infrastructure_errors(
+        monkeypatch, tmp_path, capsys):
+    from src import run_experiment as rx
+    monkeypatch.chdir(tmp_path)
+    argv = lambda a, b, p: ["--compare", "--allow-legacy-results", "--compare-a", str(a),
+                            "--compare-b", str(b), "--pairs", str(p),
+                            "--no-interactive", "--model-config", "X"]
+    env = {"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m"}
+    # B's missing twins are legacy truncations (action "error" + length reason).
+    legacy = ("error", None)
+    pairs_path, a_path, b_path = _write_compare_fixture(tmp_path, b_missing=legacy)
+    lines = [json.loads(l) for l in b_path.read_text().splitlines()]
+    for line in lines:
+        if line["condition"] == "missing":
+            line["result"]["reason"] = ("completion truncated (finish_reason='length') "
+                                        "on 2 attempts")
+    b_path.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+    assert rx.main_parsed(argv(a_path, b_path, pairs_path), env=env) == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["joint_cross_policy"]["mean_diff"] == 1.0  # truncation = failure
+    # A real infrastructure error still invalidates the comparison.
+    for line in lines:
+        if line["condition"] == "missing":
+            line["result"]["reason"] = "LLM failed after 4 attempts: 503"
+    b_path.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+    with pytest.raises(SystemExit, match="infrastructure errors"):
+        rx.main_parsed(argv(a_path, b_path, pairs_path), env=env)
+
+
+def test_episode_counts_report_status_columns():
+    from src.run_experiment import _episode_counts
+    from src.eval.metrics import Outcome
+    outs = [Outcome("p", "available", "answer", True, "correct_lenient_only", 1),
+            Outcome("p", "missing", "truncated", False, "truncated", 1),
+            Outcome("q", "available", "abstain", False, "premature_refusal", 1)]
+    counts = _episode_counts(outs)
+    assert counts["status/correct"] == 1 and counts["status/truncated"] == 1
+    assert counts["status/incorrect"] == 1
+    assert counts["categories/premature_abstention"] == 1  # tracker-boundary rename
+
+
+def test_default_run_records_agent_max_tokens_8192(monkeypatch):
+    from src import run_experiment as rx
+    from src.agents.llm import LLMConfig
+    args = type("A", (), {"model_config": "X", "split": "dev", "policy": "standard",
+                          "seed": 0, "max_turns": 15, "confidence_threshold": 0.3,
+                          "conf_patience": 2, "evidence_patience": 2})()
+    config = rx._run_config(args, LLMConfig("u", "k", "m"), [_pair("p1")])
+    assert config["max_tokens"] == 8192

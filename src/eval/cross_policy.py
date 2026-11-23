@@ -1,10 +1,12 @@
 """Cross-policy paired CI: per-pair success differences between two policies (spec Decision 5)."""
 from src.eval.paired_ci import paired_bootstrap_ci
+from src.eval.metrics import PRIMARY_METRIC
 
-# Per-episode success flag for each metric. "strict" is primary; "lenient"
-# (answer containment) and "exhausted_as_abstain" (turn-cap exhaustion on a
-# missing twin counted as abstaining) are descriptive sensitivities.
-_METRIC_FIELDS = {"strict": "success", "lenient": "success_lenient",
+# Per-episode success flag for each metric. "lenient" is PRIMARY (amendment
+# 2026-11-22: Outcome.success is the lenient flag); "strict" is the secondary
+# reported everywhere; "exhausted_as_abstain" (turn-cap exhaustion on a
+# missing twin counted as abstaining) is a descriptive sensitivity.
+_METRIC_FIELDS = {"lenient": "success", "strict": "success_strict",
                   "exhausted_as_abstain": "success_exhausted_as_abstain"}
 
 
@@ -15,7 +17,7 @@ def _field(metric: str) -> str:
 
 
 def cross_policy_ci(a: list, b: list, condition: str, n_boot: int = 10000,
-                    seed: int = 0, metric: str = "strict") -> dict:
+                    seed: int = 0, metric: str = PRIMARY_METRIC) -> dict:
     """`a` and `b` are Outcome lists for the two policies (any conditions mixed);
     returns the paired CI of per-pair success differences (a - b) on `condition`.
 
@@ -40,7 +42,7 @@ def cross_policy_ci(a: list, b: list, condition: str, n_boot: int = 10000,
             "dropped_pairs": dropped, "mean_diff": mean, "lo": lo, "hi": hi}
 
 
-def joint_policy_ci(a, b, n_boot=10000, seed=0, metric: str = "strict"):
+def joint_policy_ci(a, b, n_boot=10000, seed=0, metric: str = PRIMARY_METRIC):
     """Bootstrap the difference in BOTH-twin success, resampling question pairs."""
     field = _field(metric)
 
@@ -56,7 +58,7 @@ def joint_policy_ci(a, b, n_boot=10000, seed=0, metric: str = "strict"):
     da, db = joint(a), joint(b)
     ids = sorted(da.keys() & db.keys())
     stats = paired_bootstrap_ci([(da[p], db[p]) for p in ids], n_boot=n_boot, seed=seed) if ids else (None, None, None)
-    return {"metric": ("both_decisions_rate" if metric == "strict"
+    return {"metric": ("both_decisions_rate" if metric == PRIMARY_METRIC
                        else f"both_decisions_rate_{metric}"),
             "n_pairs": len(ids),
             "dropped_pairs": len(da.keys() ^ db.keys()),

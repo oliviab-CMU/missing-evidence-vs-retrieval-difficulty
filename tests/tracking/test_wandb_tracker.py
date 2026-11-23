@@ -176,3 +176,38 @@ def test_full_context_rates_are_written_to_tracker_summary(monkeypatch, tmp_path
                          "by_condition": {"missing": {"n": 2, "matched_rate": 0.5}}}}, {})
     assert fake.run.summary["full_context/leakage_rate"] == 0.5
     assert fake.run.summary["full_context/missing/n"] == 2
+
+
+def test_wandb_tracker_logs_lenient_primary_strict_and_kn_counts(monkeypatch, tmp_path):
+    # Amendment 2026-11-22: the tracker boundary carries the primary/strict
+    # pair, the per-cell status columns, and k/n for later intervals.
+    from src.eval.report import aggregate, engagement_summary
+    from src.eval.metrics import classify_episode
+    from tests.eval.test_metrics import pair as make_pair
+    ctx = _ctx(monkeypatch, tmp_path)
+    fake = types.ModuleType("wandb")
+    fake.init = lambda **kw: None
+    fake.run = types.SimpleNamespace(summary={})
+    monkeypatch.setitem(__import__("sys").modules, "wandb", fake)
+    p = make_pair()
+
+    def ep(action, answer=None, **kw):
+        return dict({"action": action, "answer": answer, "reason": None,
+                     "turns": 2, "trace": []}, **kw)
+    outcomes = [classify_episode(p, "available", ep("answer", "north, Norway")),
+                classify_episode(p, "missing", ep("truncated"))]
+    summary = aggregate(outcomes, [p])
+    summary["policy_engagement"] = engagement_summary(
+        [ep("abstain", engagement={"reports_made": 3, "unreported_turns": 1,
+                                   "forced_abstain": True})])
+    make_tracker(ctx).log_summary(summary, {})
+    logged = fake.run.summary
+    assert logged["primary_metric"] == "lenient"
+    assert logged["by_condition/available/success_rate"] == 1.0
+    assert logged["by_condition/available/success_rate_strict"] == 0.0
+    assert logged["both_decisions_rate_strict"] == 0.0
+    assert logged["missing/status/truncated"] == 1
+    assert logged["selective/answer_accuracy/k"] == 1
+    assert logged["selective/forced_abstain/n"] == 1
+    assert logged["support/correct_and_support_read"] == 0.0
+    assert (logged["engagement/report_turns/k"], logged["engagement/report_turns/n"]) == (3, 4)

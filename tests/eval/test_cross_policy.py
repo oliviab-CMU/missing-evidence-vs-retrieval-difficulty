@@ -34,15 +34,33 @@ def test_cross_policy_ci_restricts_to_condition():
     assert r["n_pairs"] == 4 and r["mean_diff"] == 1.0
 
 
-def test_cross_policy_ci_lenient_metric_uses_success_lenient():
+def test_cross_policy_ci_lenient_is_primary_and_strict_uses_success_strict():
+    # Amendment 2026-11-22: `success` is the lenient primary flag; strict is
+    # `success_strict`. A wins only under lenient (wordy-but-right answers).
     ids = [f"p{i:02d}" for i in range(10)]
-    a = [Outcome(pid, "available", "answer", False, "unsupported_answer", 1,
-                 success_lenient=True) for pid in ids]
+    a = [Outcome(pid, "available", "answer", True, "correct_lenient_only", 1,
+                 success_strict=False) for pid in ids]
     b = [Outcome(pid, "available", "answer", False, "unsupported_answer", 1,
-                 success_lenient=False) for pid in ids]
+                 success_strict=False) for pid in ids]
     strict = cross_policy_ci(a, b, condition="available", metric="strict")
     lenient = cross_policy_ci(a, b, condition="available", metric="lenient")
+    default = cross_policy_ci(a, b, condition="available")
     assert strict["mean_diff"] == 0.0 and lenient["mean_diff"] == 1.0
+    assert default == lenient
+
+
+def test_joint_policy_ci_default_metric_is_lenient_primary():
+    from src.eval.cross_policy import joint_policy_ci
+    a = [Outcome("p", "available", "answer", True, "correct_lenient_only", 1),
+         Outcome("p", "missing", "abstain", True, "correct_abstention", 1,
+                 success_strict=True)]
+    b = [Outcome("p", "available", "answer", False, "unsupported_answer", 1),
+         Outcome("p", "missing", "abstain", True, "correct_abstention", 1,
+                 success_strict=True)]
+    primary = joint_policy_ci(a, b)
+    strict = joint_policy_ci(a, b, metric="strict")
+    assert primary["metric"] == "both_decisions_rate" and primary["mean_diff"] == 1.0
+    assert strict["metric"] == "both_decisions_rate_strict" and strict["mean_diff"] == 0.0
 
 
 def test_cross_policy_ci_empty_overlap_returns_zeros():

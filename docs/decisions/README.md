@@ -9,10 +9,10 @@ before anything here was frozen. Course constraints
 
 | Doc | Decision | Status |
 |---|---|---|
-| [truncation-handling.md](truncation-handling.md) | Raise output cap to 8192; truncated episodes stay failures with a `truncated` status column | Frozen, pending team sign-off |
-| [scoring-rule.md](scoring-rule.md) | Lenient primary + strict secondary + mandatory evidence-quote support gate under both | Frozen, pending team sign-off |
-| [evidence-policy-forced-abstains.md](evidence-policy-forced-abstains.md) | Keep evidence/evidence_record contrast; report forced-abstain rate as its own axis; re-run render-controlled before attribution | Frozen, pending team sign-off |
-| [thresholds-and-statistics.md](thresholds-and-statistics.md) | Keep 0.5/0.8 engagement floors, reframed as pre-registered bounds (claim at pooled level); Wilson CIs, mid-p McNemar on twin pairs, Holm correction, stated MDE | Frozen, pending team sign-off |
+| [truncation-handling.md](truncation-handling.md) | Raise output cap to 8192; truncated episodes stay failures with a `truncated` status column | Accepted 2026-11-22; implemented (see Implementation note) |
+| [scoring-rule.md](scoring-rule.md) | Lenient primary + strict secondary + mandatory evidence-quote support gate under both | Accepted 2026-11-22; implemented (see Implementation note) |
+| [evidence-policy-forced-abstains.md](evidence-policy-forced-abstains.md) | Keep evidence/evidence_record contrast; report forced-abstain rate as its own axis; re-run render-controlled before attribution | Accepted 2026-11-22; implemented (see Implementation note) |
+| [thresholds-and-statistics.md](thresholds-and-statistics.md) | Keep 0.5/0.8 engagement floors, reframed as pre-registered bounds (claim at pooled level); Wilson CIs, mid-p McNemar on twin pairs, Holm correction, stated MDE | Accepted 2026-11-22; implemented (see Implementation note) |
 
 Each doc records the decision, the rationale, the citations it rests on, and
 which citations could not be verified. Sources marked **[preprint]** were not

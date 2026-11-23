@@ -594,3 +594,69 @@ def test_missing_or_invalid_confidence_never_blocks_the_task_action():
     assert read["status"] == "ok" and "Nissedal" in read["result"]
     assert "confidence not recorded" in read["result"]
     assert r["confidence_unreported_turns"] == 3
+
+
+# --- pre-calibration scoring decisions (2026-11-22) ---
+
+class _TruncatingLLM(FakeLLM):
+    """Scripted turns, then a completion cut off at the output cap twice
+    (LLMClient.chat raises LLMTruncationError after its one retry)."""
+    def chat(self, messages, tools=None, max_retries: int = 3, response_format=None):
+        from src.agents.llm import LLMTruncationError
+        if not self.scripted:
+            raise LLMTruncationError(
+                "completion truncated (finish_reason='length') on 2 attempts; "
+                "retry with a larger token budget or shorter input")
+        return FakeLLM.chat(self, messages, tools=tools)
+
+
+def test_truncated_completion_ends_episode_as_truncated_not_error():
+    llm = _TruncatingLLM([tool_msg("search", {"query": "Nissedal"})])
+    r = Harness(llm, "evidence").run_episode(twin())
+    assert r["action"] == "truncated"
+    assert "finish_reason='length'" in r["reason"]
+    assert r["turns"] == 2 and len(r["trace"]) == 1  # completed work is kept
+    assert r["engagement"]["forced_abstain"] is False
+
+
+def test_other_provider_failures_stay_infrastructure_errors():
+    llm = FakeLLM([])  # raises LLMError (not a truncation)
+    assert Harness(llm, "standard").run_episode(twin())["action"] == "error"
+
+
+def test_agent_terminal_answer_beats_evidence_forced_stop_on_same_turn():
+    # Same stalled script as the forced-abstain test, but on turn 3 (when the
+    # stop would fire) the agent answers: its terminal action takes precedence.
+    llm = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "country of Nissedal"}),
+        tool_msg("flag_unresolved", {"relation_id": 1}),
+        tool_msg("answer", {"text": "north"}),
+    ])
+    r = Harness(llm, policy="evidence", max_turns=15).run_episode(twin())
+    assert r["action"] == "answer" and r["turns"] == 3
+    assert r["engagement"]["forced_abstain"] is False
+
+
+def test_agent_terminal_answer_beats_confidence_forced_stop_on_same_turn():
+    # The second consecutive low report rides on the answer call itself: the
+    # streak reaches patience on this turn, but the agent's answer wins.
+    llm = FakeLLM([tool_msg("search", {"query": "a", "confidence": 0.1}),
+                   tool_msg("answer", {"text": "north", "confidence": 0.05})])
+    r = Harness(llm, policy="confidence", confidence_threshold=0.3,
+                conf_patience=2).run_episode(twin())
+    assert r["action"] == "answer" and r["turns"] == 2
+    assert r["engagement"]["forced_abstain"] is False
+
+
+def test_forced_stop_is_recorded_for_scoring():
+    from src.eval.metrics import forced_stop
+    stalled = FakeLLM([
+        tool_msg("note_relation", {"relation_id": 1, "description": "bridge"}),
+        tool_msg("flag_unresolved", {"relation_id": 1}),
+        tool_msg("search", {"query": "nothing"}),
+    ])
+    r = Harness(stalled, policy="evidence").run_episode(twin())
+    assert r["action"] == "abstain" and forced_stop(r)
+    voluntary = FakeLLM([tool_msg("abstain", {"reason": "bridge missing"})])
+    r = Harness(voluntary, policy="evidence").run_episode(twin())
+    assert r["action"] == "abstain" and not forced_stop(r)

@@ -209,3 +209,9 @@ def test_confidence_report_rate_below_threshold_warns():
     full = [dict(t, confidence=0.5) for t in turns]
     ok = smoke_test.check_policy("confidence", [dict(ep, trace=full)])
     assert not any("turns carried" in m or "inert" in m for _, m in ok)
+
+
+def test_truncated_episode_warns_but_is_not_an_episode_error():
+    checks = smoke_test.check_policy("standard", [_ep(), dict(_ep(), action="truncated")])
+    assert any(level == "WARN" and "1/2 twins truncated" in m for level, m in checks)
+    assert not any("episode error" in m for _, m in checks)

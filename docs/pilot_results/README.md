@@ -21,6 +21,7 @@ section updated whenever something was changed for a stated reason.
 | [session-summary-2026-11-20.md](session-summary-2026-11-20.md) | Session summary: smoke re-run, PR #8 round-trip fix, pilot, spend | 2026-11-20 |
 | [candidate-building-speedup-2026-11-21.md](candidate-building-speedup-2026-11-21.md) | Audit build phase ~2.3 h → ~45 min, byte-identical; progress lines | 2026-11-21 |
 | [cost-accounting-fix-2026-11-21.md](cost-accounting-fix-2026-11-21.md) | Pilot spend was $0.95, not $23.52 (running total summed); per-episode cost field | 2026-11-21 |
+| [pre-calibration-scoring-2026-11-22.md](pre-calibration-scoring-2026-11-22.md) | Four decisions implemented (8192 cap, `truncated`, `forced_abstention`, lenient primary + support axis); pilot re-scored offline, $0 | 2026-11-22 |
 
 Reproduction instructions for every live procedure live in
 [docs/execution_docs/](../execution_docs/README.md).
