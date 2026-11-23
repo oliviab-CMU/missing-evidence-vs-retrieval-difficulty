@@ -10,7 +10,7 @@ decisions live in `docs/pilot_results/` and the specs.
 | [trial-audit.md](trial-audit.md) | Trial `--audit` run + judge-config diagnostics | Run 2026-11-17 |
 | [trial-pair-pilot.md](trial-pair-pilot.md) | Early 5-policy × 2-model pilot on the 16 trial pairs | Run 2026-11-20 |
 | [production-audit.md](production-audit.md) | Production `--audit` (+ `--resume-audit`) → frozen dev/held-out sets | Run 2026-11-21/22 |
-| [manual-audit.md](manual-audit.md) | 30-pair manual audit: seeded stratified sample, blind and draft review pages | Draft labels 2026-11-23; human review pending |
+| [manual-audit.md](manual-audit.md) | 30-pair manual audit: seeded stratified sample, blind and draft review pages | Run 2026-11-23 (one author-verified rater) |
 
 ## Conventions
 
