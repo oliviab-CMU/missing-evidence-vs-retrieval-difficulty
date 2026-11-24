@@ -45,3 +45,71 @@ def test_missing_leakage_denominator_excludes_available_twins():
     assert summary["leakage_rate"] == 1.0
     assert summary["by_condition"]["available"]["n"] == 1
     assert summarize_full_context([])["leakage_rate"] is None
+
+
+def test_truncation_is_recorded_as_failure_and_run_continues():
+    # Regression (2026-11-23): one LLMTruncationError at call 107/200 aborted the
+    # whole GLM control. Truncation is a failure (2026-11-18 amendment): never
+    # matched or leakage, even if the partial text contains the gold answer.
+    from src.agents.llm import LLMTruncationError
+
+    class TruncatesFirst(FakeLLM):
+        def chat(self, messages, *a, **k):
+            if not self.calls:
+                self.calls.append({"messages": messages})
+                raise LLMTruncationError("completion truncated", partial_content="north is")
+            return super().chat(messages, *a, **k)
+    llm = TruncatesFirst([{"role": "assistant", "content": "north"}])
+    seen = []
+    out = run_full_context([make_pair()], llm, on_row=seen.append)
+    assert [r["status"] for r in out] == ["truncated", "matched"]
+    t = out[0]
+    assert t["answered_with"] is None and t["leakage"] is False
+    assert t["raw_response"] == "north is" and "LLMTruncationError" in t["error"]
+    assert out[1]["error"] is None
+    assert seen == out
+
+
+def test_missing_twin_truncation_containing_gold_is_not_leakage():
+    from src.agents.llm import LLMTruncationError
+
+    class TruncatesMissing(FakeLLM):
+        def chat(self, messages, *a, **k):
+            if len(self.calls) == 1:
+                self.calls.append({"messages": messages})
+                raise LLMTruncationError("cut", partial_content="north")
+            return super().chat(messages, *a, **k)
+    out = run_full_context([make_pair()], TruncatesMissing(
+        [{"role": "assistant", "content": "CANNOT_TELL"}]))
+    missing = [r for r in out if r["condition"] == "missing"][0]
+    assert missing["status"] == "truncated" and missing["leakage"] is False
+
+
+def test_infrastructure_error_recorded_and_excluded_from_rates():
+    from src.agents.llm import LLMError
+    from src.eval.full_context import summarize_full_context
+
+    class FailsFirst(FakeLLM):
+        def chat(self, messages, *a, **k):
+            if not self.calls:
+                self.calls.append({"messages": messages})
+                raise LLMError("503")
+            return super().chat(messages, *a, **k)
+    out = run_full_context([make_pair()], FailsFirst([{"role": "assistant", "content": "CANNOT_TELL"}]))
+    assert [r["status"] for r in out] == ["error", "refused"]
+    s = summarize_full_context(out)
+    assert s["n_error"] == 1 and s["valid"] is False
+    avail = s["by_condition"]["available"]
+    assert avail["n"] == 1 and avail["n_scored"] == 0 and avail["matched_rate"] is None
+    assert s["by_condition"]["missing"]["refused_rate"] == 1.0
+
+
+def test_summary_counts_truncated_as_failure_in_denominator():
+    from src.eval.full_context import summarize_full_context
+    rows = [{"condition": "available", "status": "matched"},
+            {"condition": "available", "status": "truncated"},
+            {"condition": "missing", "status": "refused"}]
+    s = summarize_full_context(rows)
+    avail = s["by_condition"]["available"]
+    assert avail["matched_rate"] == 0.5 and avail["truncated_rate"] == 0.5
+    assert s["valid"] is True and s["n_error"] == 0
