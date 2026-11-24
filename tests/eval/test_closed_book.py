@@ -94,3 +94,46 @@ def test_cli_writes_rows_and_summary_with_provenance(tmp_path, monkeypatch):
     assert len(row["run_config"]["pairs_sha256"]) == 64
     summary = json.loads(out.with_suffix(".summary.json").read_text())
     assert summary["strict"]["rate"] == 1.0 and summary["n_error"] == 0
+
+
+def test_on_row_called_per_pair_including_errors():
+    class FailSecond(FakeLLM):
+        def chat(self, *a, **k):
+            if len(self.calls) == 1:
+                self.calls.append({})
+                raise LLMError("503")
+            return super().chat(*a, **k)
+    seen = []
+    pairs = [dataclasses.replace(make_pair(), pair_id=f"p{i}") for i in range(3)]
+    rows = run_closed_book(pairs, FailSecond([_reply("north"), _reply("south")]),
+                           on_row=lambda r: seen.append((r["pair_id"], r["status"])))
+    assert seen == [("p0", "ok"), ("p1", "error"), ("p2", "ok")]
+    assert [r["pair_id"] for r in rows] == ["p0", "p1", "p2"]
+
+
+def test_cli_interrupted_run_keeps_completed_rows_and_writes_no_summary(tmp_path, monkeypatch):
+    # Rows must be on disk as each call finishes, so a killed run loses only
+    # the in-flight call; the summary (a whole-run statistic) is not written.
+    from src.pairs.schema import to_jsonl
+    pairs_file = tmp_path / "dev_pairs.jsonl"
+    pairs_file.write_text("".join(
+        to_jsonl(dataclasses.replace(make_pair(), pair_id=f"p{i}")) + "\n" for i in range(3)))
+    monkeypatch.setenv("SAIL_BASE_URL", "http://fake.invalid")
+    monkeypatch.setenv("SAIL_API_KEY", "fake")
+    monkeypatch.setenv("SAIL_MODEL", "fake/model")
+    monkeypatch.setattr("src.tracking.dotenv.load_dotenv", lambda *a, **k: None)
+    out = tmp_path / "cb.jsonl"
+
+    class DiesOnThird(FakeLLM):
+        def chat(self, *a, **k):
+            if len(self.calls) == 2:
+                raise KeyboardInterrupt
+            return super().chat(*a, **k)
+    fake = DiesOnThird([_reply("north"), _reply("south")])
+    monkeypatch.setattr("src.agents.llm.LLMClient", lambda cfg: fake)
+    with pytest.raises(KeyboardInterrupt):
+        closed_book.main(["--pairs", str(pairs_file), "--out", str(out)])
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert [r["pair_id"] for r in rows] == ["p0", "p1"]
+    assert rows[0]["run_config"]["model"] == "fake/model"
+    assert not out.with_suffix(".summary.json").exists()
