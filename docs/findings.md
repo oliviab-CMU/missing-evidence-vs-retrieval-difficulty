@@ -217,7 +217,7 @@ Merged PRs are on `main`; each has a dated doc in `pilot_results/` or `decisions
 
 | When | Change | Why |
 |---|---|---|
-| 11-21 | **#9** per-episode cost field; **#10** audit build ~2.3 h → ~45 min | The pilot spend was misreported ($23.52 → $0.95); the build phase was too slow |
+| 11-22 | **#9** per-episode cost field; **#10** audit build ~2.3 h → ~45 min | The pilot spend was misreported ($23.52 → $0.95); the build phase was too slow |
 | 11-22 | Production audit frozen; write-up and this digest (**#11**) | The set needed a record, including the judge-truncation selection effect |
 | 11-22 | **#12** judge cache never stores truncated replies; cache key includes token budget and effort; full judge provenance; `--audit` warns below 2048 tokens | The audit ran at 1024 tokens from a `.env` missing the template's lines, and the cache would have replayed the truncations |
 | 11-22 | **#13** per-pair closed-book probe tool | Ablation plan E1.5 needs a memorization flag per frozen pair |
