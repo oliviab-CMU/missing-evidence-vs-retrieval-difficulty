@@ -11,7 +11,9 @@ The prompt is the 2026-11-17 probe's verbatim (docs/execution_docs/
 retrieval-off-probe.md), so rates stay comparable with that screen.
 
 This is an explicit untracked diagnostic (like --pilot): it writes a local
-JSONL plus summary and spends roughly one short call per pair.
+JSONL plus summary and spends roughly one short call per pair. Rows are written
+and flushed as each call finishes, so an interrupted run keeps its completed
+rows (the summary is written only at the end).
 
     python -m src.eval.closed_book --pairs src/data/audit_<v>/dev_pairs.jsonl \
         [--model-config SAIL] [--out results/closed_book/<name>.jsonl]
@@ -31,10 +33,12 @@ SYSTEM_PROMPT = ("Answer the question with only the short final answer. No tools
                  "answer, reply exactly: UNKNOWN.")
 
 
-def run_closed_book(pairs: list[Pair], llm, progress=None) -> list[dict]:
+def run_closed_book(pairs: list[Pair], llm, progress=None, on_row=None) -> list[dict]:
     """One closed-book call per pair; infrastructure errors are recorded, not raised.
 
-    ``progress`` (optional ProgressCounter) is display only."""
+    ``progress`` (optional ProgressCounter) is display only. ``on_row(row)`` is
+    called as each pair finishes (ok or error) so callers can persist rows
+    incrementally."""
     rows = []
     for pair in pairs:
         twin = pair.available
@@ -48,6 +52,8 @@ def run_closed_book(pairs: list[Pair], llm, progress=None) -> list[dict]:
                        answer=None, strict=None, lenient=None, unknown=None,
                        cost_usd=getattr(llm, "last_cost_usd", 0.0))
             rows.append(row)
+            if on_row is not None:
+                on_row(row)
             if progress is not None:
                 progress.update(error=1)
             continue
@@ -59,6 +65,8 @@ def run_closed_book(pairs: list[Pair], llm, progress=None) -> list[dict]:
         row.update(status="ok", answer=answer, strict=strict, lenient=lenient,
                    unknown=unknown, cost_usd=getattr(llm, "last_cost_usd", 0.0))
         rows.append(row)
+        if on_row is not None:
+            on_row(row)
         if progress is not None:
             progress.update(strict=int(strict), unknown=int(unknown))
     return rows
@@ -113,16 +121,19 @@ def main(argv=None) -> int:
     from src.eval.progress import ProgressCounter
     progress = ProgressCounter(len(pairs), f"closed-book {cfg.model}",
                                cost_fn=lambda: client.total_cost_usd)
-    rows = run_closed_book(pairs, client, progress=progress)
     meta = {"model": cfg.model, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, "pairs_files": args.pairs,
             "pairs_sha256": pairs_digest(pairs), "prompt": SYSTEM_PROMPT,
             "pair_annotations_sha256": annotations_sha256(),
             "diagnostic": "closed_book", "untracked": True}
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Rows are written and flushed as each call finishes, so a crash or kill
+    # keeps completed (paid) calls. A file without a .summary.json is incomplete.
     with open(out, "x", encoding="utf-8") as f:
-        for r in rows:
+        def write_row(r):
             f.write(json.dumps({**r, "run_config": meta}, ensure_ascii=False) + "\n")
+            f.flush()
+        rows = run_closed_book(pairs, client, progress=progress, on_row=write_row)
     summary = {**summarize_closed_book(rows), "run_config": meta}
     out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: summary[k] for k in ("n", "n_error", "strict", "lenient",
