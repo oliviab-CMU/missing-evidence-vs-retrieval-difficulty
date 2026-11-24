@@ -58,6 +58,21 @@ class LLMConfig:
     service_tier: str | None = None  # provider-specific (e.g. Sail flex-only models)
     reasoning_effort: str | None = None  # e.g. 'high' to bound reasoning-model thinking
     use_max_completion_tokens: bool = False  # providers deprecating `max_tokens`
+    # Re-asks after finish_reason='length'. None = automatic: 0 at temperature 0
+    # (an identical greedy request almost always truncates again, so a retry
+    # doubles a looping call's time and cost for ~no gain), 1 otherwise (e.g. the
+    # judge, whose temperature is omitted). Override with <PREFIX>_TRUNCATION_RETRIES.
+    truncation_retries: int | None = None
+    # Per-request HTTP timeout (seconds). The SDK's own retries are disabled
+    # (max_retries=0) so only `_request_with_retries` retries: before, a stalled
+    # call could take 4 x 3 x 600 s. Override with <PREFIX>_TIMEOUT.
+    timeout_s: float = 600.0
+
+    @property
+    def effective_truncation_retries(self) -> int:
+        if self.truncation_retries is not None:
+            return self.truncation_retries
+        return 0 if self.temperature == 0 else 1
 
     @staticmethod
     def from_env(prefix: str) -> "LLMConfig":
@@ -76,7 +91,9 @@ class LLMConfig:
             reasoning_effort=(os.environ.get(f"{prefix}_REASONING_EFFORT") or None),
             use_max_completion_tokens=(
                 (os.environ.get(f"{prefix}_USE_MAX_COMPLETION_TOKENS") or "")
-                .strip().lower() in ("1", "true", "yes")))
+                .strip().lower() in ("1", "true", "yes")),
+            truncation_retries=_env_int(prefix, "TRUNCATION_RETRIES", None),
+            timeout_s=_env_float(prefix, "TIMEOUT", 600.0))
 
 
 def judge_config_from_env(agent_cfg: LLMConfig) -> tuple[LLMConfig, bool]:
@@ -153,7 +170,10 @@ class LLMClient:
     def __init__(self, cfg: LLMConfig):
         import openai
         self.cfg = cfg
-        self.client = openai.OpenAI(base_url=cfg.base_url, api_key=cfg.api_key)
+        # One retry layer only (ours): SDK retries nested inside it multiplied a
+        # stalled call's wall time by 3.
+        self.client = openai.OpenAI(base_url=cfg.base_url, api_key=cfg.api_key,
+                                    timeout=cfg.timeout_s, max_retries=0)
         self.total_tokens = 0
         self.total_tokens_in = 0
         self.total_tokens_out = 0
@@ -277,7 +297,7 @@ class LLMClient:
                 time.sleep((2 ** attempt) + random.random())
 
     def chat(self, messages, tools=None, max_retries: int = 3,
-             response_format=None, truncation_retries: int = 1) -> dict:
+             response_format=None, truncation_retries: int | None = None) -> dict:
         # Truncation is a distinct failure from transient errors: `finish_reason`
         # "length" means the model ran out of budget mid-output (e.g. a judge
         # cut off mid-JSON). Retry once with the same request — transient retry
@@ -285,6 +305,9 @@ class LLMClient:
         # length-truncated completion gets another shot. If it truncates again,
         # raise a distinguishable error rather than silently returning a
         # partial response that callers would fail as an opaque parse error.
+        if truncation_retries is None:
+            cfg = getattr(self, "cfg", None)
+            truncation_retries = (cfg.effective_truncation_retries if cfg is not None else 1)
         truncations = 0
         while True:
             resp = self._request_with_retries(messages, tools, max_retries,

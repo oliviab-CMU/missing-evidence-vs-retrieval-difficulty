@@ -35,6 +35,10 @@ def _run_config(args, cfg, pairs):
     return {"model": cfg.model, "provider": args.model_config, "split": args.split,
             "policy": args.policy, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, "api_seed": cfg.api_seed, "seed": args.seed,
+            # Call-behavior provenance (2026-11-24): a truncated greedy call is
+            # no longer re-asked by default, which can change outcomes.
+            "truncation_retries": cfg.effective_truncation_retries,
+            "timeout_s": cfg.timeout_s, "reasoning_effort": cfg.reasoning_effort,
             "max_turns": args.max_turns, "confidence_threshold": args.confidence_threshold,
             "conf_patience": args.conf_patience, "evidence_patience": args.evidence_patience,
             "max_tool_result_chars": int(os.environ.get("MAX_TOOL_RESULT_CHARS", "8000")),
@@ -735,7 +739,7 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
         # between runs is harmless); older runs fall back to the git commit.
         code_key = ("code_sha256" if all(c.get("code_sha256") for c in configurations)
                     else "git_commit")
-        for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", code_key):
+        for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", "truncation_retries", "reasoning_effort", code_key):
             if configurations[0].get(key) != configurations[1].get(key):
                 raise SystemExit(f"incompatible comparison configurations: {key}")
     a_out, b_out = outs[path_a], outs[path_b]
@@ -1159,7 +1163,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
                 f.flush()
             fc = run_full_context(pairs, client, progress=ProgressCounter(
                 2 * len(pairs), f"full-context {cfg.model}",
-                cost_fn=lambda: client.total_cost_usd), on_row=write_row)
+                cost_fn=lambda: client.total_cost_usd), on_row=write_row,
+                workers=args.workers)
         fc_summary = summarize_full_context(fc)
         fc_path.with_suffix(".summary.json").write_text(json.dumps(fc_summary, indent=2))
         tracker.log_summary(

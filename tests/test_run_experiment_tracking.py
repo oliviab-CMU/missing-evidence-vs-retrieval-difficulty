@@ -2176,7 +2176,7 @@ def test_run_episodes_reports_progress_per_episode_with_workers(tmp_path):
 def _fc_fake(rows):
     """Stand-in for run_full_context that, like the real one, hands each row to
     on_row (the CLI's incremental writer) before returning them all."""
-    def fake(pairs, client, progress=None, on_row=None):
+    def fake(pairs, client, progress=None, on_row=None, workers=1):
         for r in rows:
             if on_row is not None:
                 on_row(r)
@@ -2201,7 +2201,7 @@ def test_full_context_crash_keeps_completed_rows_and_writes_no_summary(monkeypat
     # Regression (2026-11-23): a GLM run died at call 107/200 and lost every row
     # because results were only written after the loop. Rows now hit disk as each
     # call finishes; the whole-run summary is still written only on completion.
-    def crashes_after_one(pairs, client, progress=None, on_row=None):
+    def crashes_after_one(pairs, client, progress=None, on_row=None, workers=1):
         on_row({"pair_id": "p1", "condition": "available", "answered_with": "y",
                 "leakage": False, "status": "matched", "raw_response": "y", "error": None})
         raise KeyboardInterrupt
@@ -2234,3 +2234,16 @@ def test_full_context_infrastructure_error_warns_and_marks_summary_invalid(
     summary = json.loads(out.with_suffix(".summary.json").read_text())
     assert summary["n_error"] == 1 and summary["valid"] is False
     assert "not valid until they are rerun" in capsys.readouterr().out
+
+
+def test_compare_refuses_mismatched_truncation_retries(tmp_path):
+    # Re-asking a truncated call can change outcomes, so runs that differ in it
+    # are not comparable (2026-11-24).
+    from src.run_experiment import _compare
+    pairs, a, b = _provenance_fixture(tmp_path)
+    rows = [json.loads(s) for s in b.read_text().splitlines()]
+    for row in rows:
+        row["run_config"]["truncation_retries"] = 1
+    b.write_text("\n".join(json.dumps(r) for r in rows))
+    with pytest.raises(SystemExit, match="truncation_retries"):
+        _compare(str(a), str(b), pairs)

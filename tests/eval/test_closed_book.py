@@ -137,3 +137,52 @@ def test_cli_interrupted_run_keeps_completed_rows_and_writes_no_summary(tmp_path
     assert [r["pair_id"] for r in rows] == ["p0", "p1"]
     assert rows[0]["run_config"]["model"] == "fake/model"
     assert not out.with_suffix(".summary.json").exists()
+
+
+def test_error_row_cost_includes_every_attempt():
+    # last_cost_usd only saw the final attempt, so a truncated call (two full
+    # generations) was under-counted.
+    class TwoAttemptsThenFail(FakeLLM):
+        def chat(self, *a, **k):
+            self.thread_cost_usd += 0.002   # first attempt
+            self.thread_cost_usd += 0.002   # re-ask
+            self.last_cost_usd = 0.002
+            raise LLMError("truncated twice")
+    rows = run_closed_book([make_pair()], TwoAttemptsThenFail([]))
+    assert rows[0]["status"] == "error" and abs(rows[0]["cost_usd"] - 0.004) < 1e-12
+
+
+def test_workers_return_input_order_and_match_sequential():
+    import time
+    pairs = [dataclasses.replace(make_pair(), pair_id=f"p{i}") for i in range(6)]
+
+    class Slow(FakeLLM):
+        def chat(self, messages, *a, **k):
+            time.sleep(0.01)
+            return _reply("north")
+    seq = run_closed_book(pairs, Slow([]))
+    seen = []
+    par = run_closed_book(pairs, Slow([]), workers=3,
+                          on_row=lambda r: seen.append(r["pair_id"]))
+    assert par == seq
+    assert sorted(seen) == [f"p{i}" for i in range(6)]
+
+
+def test_cli_records_call_settings_and_rejects_bad_workers(tmp_path, monkeypatch):
+    from src.pairs.schema import to_jsonl
+    pairs_file = tmp_path / "dev_pairs.jsonl"
+    pairs_file.write_text(to_jsonl(make_pair()) + "\n")
+    monkeypatch.setenv("SAIL_BASE_URL", "http://fake.invalid")
+    monkeypatch.setenv("SAIL_API_KEY", "fake")
+    monkeypatch.setenv("SAIL_MODEL", "fake/model")
+    monkeypatch.setattr("src.tracking.dotenv.load_dotenv", lambda *a, **k: None)
+    with pytest.raises(SystemExit):
+        closed_book.main(["--pairs", str(pairs_file), "--workers", "0"])
+    fake = FakeLLM([_reply("north")])
+    monkeypatch.setattr("src.agents.llm.LLMClient", lambda cfg: fake)
+    out = tmp_path / "cb.jsonl"
+    assert closed_book.main(["--pairs", str(pairs_file), "--out", str(out),
+                             "--workers", "2"]) == 0
+    rc = json.loads(out.read_text().splitlines()[0])["run_config"]
+    assert rc["workers"] == 2 and rc["truncation_retries"] == 0
+    assert rc["timeout_s"] == 600.0 and rc["reasoning_effort"] is None

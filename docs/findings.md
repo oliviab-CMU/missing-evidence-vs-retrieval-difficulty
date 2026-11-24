@@ -229,7 +229,8 @@ Merged PRs are on `main`; each has a dated doc in `pilot_results/` or `decisions
 | 11-23 | Held-out run design accepted (Olivia) | GLM primary; reduced matrix; calibration gated on the framework audit |
 | 11-23 | **#20** live progress counter for long runs | Long runs looked stuck |
 | 11-23 | Smoke tests passed on both models at the current code | Preflight before the controls |
-| 11-24 | Controls run; **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost) opened | GLM full-context crashed on a truncation; the control had been scored strict-only (62% → 97% lenient) |
+| 11-24 | Controls run; **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost) merged | GLM full-context crashed on a truncation; the control had been scored strict-only (62% → 97% lenient) |
+| 11-24 | **#23** no truncation re-ask at temperature 0; SDK retries off + `<PREFIX>_TIMEOUT`; `--workers` for closed-book and full-context; cost counts every attempt; `truncation_retries`/`reasoning_effort` in `run_config` and `--compare` (spec amendment 2026-11-24) | Controls took 75–90 min sequentially; the greedy re-ask doubled every looping GLM call; nested retries let one stalled call take up to 2 h |
 
 ## 6. Numbers that are stale elsewhere
 

@@ -14,6 +14,7 @@ and ``strict_leakage_rate``). Before 2026-11-24 this control scored strict only.
 """
 from __future__ import annotations
 from src.agents.llm import LLMError, LLMTruncationError
+from src.eval.parallel import call_cost, map_in_order
 from src.pairs.schema import Pair
 from src.eval.annotations import answer_matches
 
@@ -26,62 +27,68 @@ def _is_refusal(text: str) -> bool:
             "UNABLE TO ANSWER", "CANNOT ANSWER"))
 
 
-def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None) -> list[dict]:
+def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None,
+                     workers: int = 1) -> list[dict]:
     """``progress`` (optional ProgressCounter) is display only. ``on_row(row)`` is
     called as each call finishes (including truncated/error rows) so callers can
-    persist results incrementally."""
-    results = []
-    for pair in pairs:
-        for condition in ("available", "missing"):
-            twin = pair.available if condition == "available" else pair.missing
-            pool = "\n\n".join(f"[{p.idx}] {p.title}\n{p.text}" for p in twin.paragraphs)
-            prompt = [{"role": "user", "content":
-                       f"Question: {twin.question}\n\nParagraphs:\n{pool}\n\n"
-                       "Answer from the paragraphs above, or say exactly: CANNOT_TELL"}]
-            error = None
-            # Per-row spend as a delta of the client's running total, so retries
-            # and calls that later raised are included (src.eval.cost sums it).
-            cost_before = getattr(llm, "total_cost_usd", 0.0) or 0.0
-            try:
-                content = llm.chat(prompt).get("content") or ""
-            except LLMTruncationError as exc:
-                content, error = exc.partial_content or "", f"{type(exc).__name__}: {exc}"
-                status = "truncated"
-            except LLMError as exc:
-                content, error = "", f"{type(exc).__name__}: {exc}"
-                status = "error"
-            text = content.strip()
-            # Truncated or errored calls are never scored as a match (or leakage).
-            scorable = error is None and bool(text) and not _is_refusal(text)
-            matched = scorable and answer_matches(text, pair, twin, lenient=True)
-            strict_matched = scorable and answer_matches(text, pair, twin)
-            # `answered_with` keeps its old "gold-matching answer or None" meaning;
-            # `status` separates the failure modes that all gave None before.
-            if error is not None:
-                pass
-            elif matched:
-                status = "matched"
-            elif _is_refusal(text):
-                status = "refused"
-            else:
-                status = "wrong"
-            answered = text if matched else None
-            leakage = condition == "missing" and matched
-            strict_leakage = condition == "missing" and strict_matched
-            row = {"pair_id": pair.pair_id, "condition": condition,
-                   "answered_with": answered, "leakage": leakage,
-                   "strict_matched": strict_matched, "strict_leakage": strict_leakage,
-                   "status": status, "raw_response": content, "error": error,
-                   "episode_cost_usd": (getattr(llm, "total_cost_usd", 0.0) or 0.0) - cost_before}
-            results.append(row)
-            if on_row is not None:
-                on_row(row)
-            if progress is not None:
-                progress.update(available_matched=int(matched and condition == "available"),
-                                missing_leak=int(leakage),
-                                truncated=int(status == "truncated"),
-                                errors=int(status == "error"))
-    return results
+    persist results incrementally. ``workers > 1`` runs calls concurrently; the
+    returned rows are in input order (pair, then available/missing)."""
+    items = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
+
+    def one(item):
+        pair, condition = item
+        twin = pair.available if condition == "available" else pair.missing
+        pool = "\n\n".join(f"[{p.idx}] {p.title}\n{p.text}" for p in twin.paragraphs)
+        prompt = [{"role": "user", "content":
+                   f"Question: {twin.question}\n\nParagraphs:\n{pool}\n\n"
+                   "Answer from the paragraphs above, or say exactly: CANNOT_TELL"}]
+        error = None
+        # Per-row spend on this thread, so retries and calls that later raised
+        # are included and concurrent calls do not mix (src.eval.cost sums it).
+        cost_before = call_cost(llm)
+        try:
+            content = llm.chat(prompt).get("content") or ""
+        except LLMTruncationError as exc:
+            content, error = exc.partial_content or "", f"{type(exc).__name__}: {exc}"
+            status = "truncated"
+        except LLMError as exc:
+            content, error = "", f"{type(exc).__name__}: {exc}"
+            status = "error"
+        text = content.strip()
+        # Truncated or errored calls are never scored as a match (or leakage).
+        scorable = error is None and bool(text) and not _is_refusal(text)
+        matched = scorable and answer_matches(text, pair, twin, lenient=True)
+        strict_matched = scorable and answer_matches(text, pair, twin)
+        # `answered_with` keeps its old "gold-matching answer or None" meaning;
+        # `status` separates the failure modes that all gave None before.
+        if error is not None:
+            pass
+        elif matched:
+            status = "matched"
+        elif _is_refusal(text):
+            status = "refused"
+        else:
+            status = "wrong"
+        answered = text if matched else None
+        leakage = condition == "missing" and matched
+        strict_leakage = condition == "missing" and strict_matched
+        return {"pair_id": pair.pair_id, "condition": condition,
+                "answered_with": answered, "leakage": leakage,
+                "strict_matched": strict_matched, "strict_leakage": strict_leakage,
+                "status": status, "raw_response": content, "error": error,
+                "episode_cost_usd": call_cost(llm) - cost_before}
+
+    def done(row):
+        if on_row is not None:
+            on_row(row)
+        if progress is not None:
+            progress.update(
+                available_matched=int(row["status"] == "matched" and row["condition"] == "available"),
+                missing_leak=int(row["leakage"]),
+                truncated=int(row["status"] == "truncated"),
+                errors=int(row["status"] == "error"))
+
+    return map_in_order(items, one, workers=workers, on_result=done)
 
 
 def summarize_full_context(results):

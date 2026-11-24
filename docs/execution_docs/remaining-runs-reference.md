@@ -41,7 +41,7 @@ Do **not** set `SAIL_MAX_TOKENS`.
 cd ~/CMU/AI_AGENTS/missing-evidence-vs-retrieval-difficulty
 git checkout main && git pull
 source .venv/bin/activate                      # so `python` below is the repo venv
-python -m pytest tests/ -q                     # expect: all passed (669 at 2026-11-24)
+python -m pytest tests/ -q                     # expect: all passed (694 after PR #23)
 cat src/data/CURRENT_AUDIT                     # expect: audit_20261122-035722
 shasum -a 256 src/data/audit_20261122-035722/pairs_fingerprint.json | cut -c1-12   # expect: 9812ef09b184
 env | grep SAIL_MAX_TOKENS                     # expect: no output (agents must use the 8192 default)
@@ -63,17 +63,24 @@ Both models passed: DeepSeek 12/12 OK and GLM 7/7 OK.
 Status 2026-11-24:
 - closed-book is done for both models;
 - full-context is done for DeepSeek;
-- GLM full-context crashed at 107/200 and is rerun after PR #21 merges.
+- GLM full-context crashed at 107/200; rerun it (PR #21 merged: truncation-safe, incremental).
 
 See [controls-findings-2026-11-24](../pilot_results/controls-findings-2026-11-24.md),
-which is on PR #21 until merged.
+(merged with PR #21).
 
 ### 2a. Closed-book probe (about 350 calls per model)
 
 ```sh
-ds  python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl
-glm python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl
+ds  python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl --workers 8
+glm python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl --workers 8
 ```
+
+- **Speed (since 2026-11-24, [llm-call-performance](../pilot_results/llm-call-performance-2026-11-24.md)).**
+  `--workers 8` runs calls concurrently (was strictly sequential, ~75–90 min).
+  A truncated call is no longer re-asked at temperature 0 (the re-ask doubled
+  every looping GLM call). Rows are saved as they finish; the JSONL is in
+  completion order. Use `--workers 4` if another job shares the API key, and
+  watch the `errors=` tally on the progress line (rate limits become errors).
 
 - **Check:** the command exits normally and the summary shows `"n_error": 0`.
   - Truncated calls currently count as errors (3 on DeepSeek, 22 on GLM in the
@@ -87,8 +94,8 @@ glm python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.j
 ### 2b. Full-context control on dev
 
 ```sh
-ds  python -m src.run_experiment --full-context --split dev
-glm python -m src.run_experiment --full-context --split dev    # needs PR #21 merged
+ds  python -m src.run_experiment --full-context --split dev --workers 8
+glm python -m src.run_experiment --full-context --split dev --workers 8
 ```
 
 Each writes `results/<run>_fullcontext.jsonl` plus a `.summary.json`.
