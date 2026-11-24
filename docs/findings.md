@@ -7,14 +7,58 @@ This page collects the results to date for the poster (Dec 1/3) and the report
 and never replaces them. If this page and a source doc disagree, the source doc
 wins.
 
-**Where we are:**
+**Where we are (2026-11-24):**
 
-- Frozen pair set: 350 pairs (100 dev, 250 held-out; 88 hard).
-- The trial-pair pilot is done.
-- Pre-calibration decisions are accepted and implemented (PRs #12–#15, merged
-  2026-11-22).
-- **No calibration or held-out results exist yet.**
-- Nothing below is an estimate of the research hypothesis.
+- **Frozen pair set:** 350 pairs (100 dev, 250 held-out; 88 hard). The manual
+  audit passes on validity (29/30).
+- **Code:** every pre-calibration decision is implemented and merged (PRs
+  #12–#18, #20). #19 and #21 are open.
+- **Live runs done:**
+  - smoke tests on both models (2026-11-23);
+  - the closed-book probe on both models;
+  - the full-context control on DeepSeek only. GLM crashed at 107/200 and must
+    be rerun on #21.
+- **Calibration is blocked** on the team's framework audit (held-out design,
+  Q5).
+- **No calibration or held-out results exist yet.** Nothing below is an
+  estimate of the research hypothesis.
+
+## Next steps (who does what, in order)
+
+Shell setup used by the commands below. Leave `SAIL_MAX_TOKENS` unset so agents
+get the 8192 default.
+
+```sh
+A=src/data/audit_20261122-035722
+ds()  { SAIL_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017 SAIL_PRICE_IN=0.07 SAIL_PRICE_OUT=0.22 "$@"; }
+glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 "$@"; }
+```
+
+| # | Step | Owner | Command or action | After it, tell Claude |
+|---|---|---|---|---|
+| 1 | Review and merge **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost, this digest) | Either | GitHub | — |
+| 2 | Rerun the GLM full-context control (needs #21 merged) | Juliana | `glm python -m src.run_experiment --full-context --split dev` | "GLM full-context done" (controls doc update) |
+| 3 | Decide how a **closed-book truncation** is scored (3 DeepSeek, 22 GLM are currently `error`, so neither covariate is usable). Options: (a) score it as "not answered from memory", consistent with the 2026-11-22 truncation rule; (b) rerun those pairs with a larger budget. **Recommended: (a)**; cheap and consistent. Either option needs a spec update and a small code change. | Team | Decision, then Claude implements | the choice |
+| 4 | Decide on **p0060**: the lenient match credits "North Carolina" via the alias "Catawba County, North Carolina". Add it to `pair_annotations.json` (the reviewed list) or leave it as a known limitation. Also check whether p0089 and p0213 are near-duplicates (`src.pairs.inspect`). | Team / Claude | Decision; Claude runs the offline check | the choice |
+| 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
+| 6 | **Framework audit** verdict, the gate for calibration | Olivia | — | "audit clean" or its findings |
+| 7 | **Calibration** on 100 dev pairs: evidence on both models, confidence on GLM. This also serves as the truncation diagnostic (compare against the pilot's 25/384). | Juliana | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
+| 8 | Read 5–10 traces per policy on the selected values; freeze the values | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
+| 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
+| 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Juliana | runbook steps 6–6b | (included in 9) |
+| 11 | Results docs, figures, poster content | Claude | — | — |
+| 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
+
+**Merge rule:** from the start of calibration (step 7) to the end of the
+held-out runs (step 9), merge nothing that touches the agent code that the run
+fingerprint covers: `src/agents/{harness,prompts,llm}.py`,
+`src/env/{tools,pool,retrieval,evidence_record}.py`. `--compare` refuses runs
+whose fingerprint differs. Docs and `src/eval` changes are safe at any time.
+
+**Deadlines:** poster Dec 1 or 3 (in person), report Dec 4. Targets:
+- calibration by Nov 25 (needs the audit verdict);
+- held-out by Nov 27;
+- poster draft by Nov 30.
 
 Caveat levels used below:
 
@@ -95,7 +139,7 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
     cost was **$0.95**, about $0.0025 per episode.
   - Source: [cost-accounting-fix](pilot_results/cost-accounting-fix-2026-11-21.md).
 
-## 3. Agent behavior (screens only, nothing here is a result)
+## 3. Agent behavior and controls (no hypothesis results yet)
 
 - **[frozen set, 350 pairs, 2026-11-24]** **Memorization is substantial.**
   This supersedes the 30-question screen (17% / 7%, strict).
@@ -164,20 +208,28 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 | Agent output cap 8192; truncated episodes stay failures, with a `truncated` column | Accepted; implemented (#15) | [decisions/truncation-handling](decisions/truncation-handling.md) |
 | Lenient scoring primary, strict secondary; support (all supporting paragraphs read) as a separate axis | Accepted; implemented (#15) | [decisions/scoring-rule](decisions/scoring-rule.md) |
 | Forced abstains count as their own coverage-loss category; keep the evidence contrast | Accepted; implemented (#15); render-controlled re-run not built | [decisions/evidence-policy-forced-abstains](decisions/evidence-policy-forced-abstains.md) |
-| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15); Holm family resolved 2026-11-23: two per-model families of 4 | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md) |
+| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15). Holm runs per model (2026-11-23). **To confirm:** the decision text says "families of 4", but `--compare` refuses runs with different `max_turns`, so the cap-8 probe cannot be a contrast. With the agreed matrix the families are **GLM 3** (evidence, evidence_record, confidence) and **DeepSeek 2**; cap 8 is reported descriptively. | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md), [held-out-run-design](decisions/held-out-run-design-2026-11-23.md) |
 | Held-out run design: GLM primary model; core = standard/evidence/evidence_record both models; ablations = confidence + cap 8 on GLM; truncation diagnostic folded into calibration; second rater before report | Accepted 2026-11-23 | [decisions/held-out-run-design](decisions/held-out-run-design-2026-11-23.md) |
 
-## 5. Still missing for the paper (minimal-publishable order)
+## 5. What changed since 2026-11-20, and why
 
-1. ~~30-pair manual audit~~ (done 2026-11-23: validity 29/30). A blind second
-   rater is still recommended.
-2. ~~Implement the pending decisions~~ (done 2026-11-22).
-3. Full-context control and closed-book probe (`src.eval.closed_book`) on the
-   frozen set. Partly done 2026-11-24: closed-book both models, full-context
-   DeepSeek. Still open: GLM full-context rerun, closed-book truncation decision.
-4. Calibration on 100 dev pairs per model, then freeze the selected values.
-5. Held-out matrix: 3 core policies × 2 models; the 2 ablations on the primary
-   model. Then error taxonomy and feature–outcome analysis.
+Merged PRs are on `main`; each has a dated doc in `pilot_results/` or `decisions/`.
+
+| When | Change | Why |
+|---|---|---|
+| 11-21 | **#9** per-episode cost field; **#10** audit build ~2.3 h → ~45 min | The pilot spend was misreported ($23.52 → $0.95); the build phase was too slow |
+| 11-22 | Production audit frozen; write-up and this digest (**#11**) | The set needed a record, including the judge-truncation selection effect |
+| 11-22 | **#12** judge cache never stores truncated replies; cache key includes token budget and effort; full judge provenance; `--audit` warns below 2048 tokens | The audit ran at 1024 tokens from a `.env` missing the template's lines, and the cache would have replayed the truncations |
+| 11-22 | **#13** per-pair closed-book probe tool | Ablation plan E1.5 needs a memorization flag per frozen pair |
+| 11-22 | **#14** paired statistics (Wilson, Clopper–Pearson, mid-p McNemar, Newcombe, Holm, power), plus an erratum: a 65/35 effect needs 287 pairs, not ~100 | Implements Decision B; the doc's power figure did not reproduce |
+| 11-22 | **#15** lenient primary scoring with strict secondary and support as a separate axis; agent output cap 8192; `truncated` and `forced_abstention` outcome categories; stop after 10 consecutive truncations; paired statistics in `--compare`; `src.eval.contrasts` (Holm) | Implements the four pre-calibration decisions. The pilot had actually run at a 1024 cap. |
+| 11-23 | **#16** manual audit (validity 29/30, literal 24/30); seeded stratified review sample; runbook fix | "First 30 lines" was a biased sample (hard pairs come first). The Q3 wording conflicts with the fallback construction rule. |
+| 11-23 | **#17** reviewed pair annotations: answers naming the hop-1 entity are never credited (6 pairs); 2 degenerate pairs kept, with a sensitivity block | The manual-audit whole-set scan found contaminated aliases and degenerate pairs |
+| 11-23 | **#18** `src.eval.analysis` (E5.1 error taxonomy, E5.2 feature–outcome, descriptive) | Offline analysis ready before results exist |
+| 11-23 | Held-out run design accepted (Olivia) | GLM primary; reduced matrix; calibration gated on the framework audit |
+| 11-23 | **#20** live progress counter for long runs | Long runs looked stuck |
+| 11-23 | Smoke tests passed on both models at the current code | Preflight before the controls |
+| 11-24 | Controls run; **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost) opened | GLM full-context crashed on a truncation; the control had been scored strict-only (62% → 97% lenient) |
 
 ## 6. Numbers that are stale elsewhere
 
