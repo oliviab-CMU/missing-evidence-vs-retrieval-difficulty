@@ -1,0 +1,47 @@
+{
+  "n": 350,
+  "n_ok": 350,
+  "n_error": 0,
+  "cost_usd": 0.077415,
+  "strict": {
+    "k": 93,
+    "n": 350,
+    "rate": 0.26571428571428574
+  },
+  "lenient": {
+    "k": 149,
+    "n": 350,
+    "rate": 0.4257142857142857
+  },
+  "unknown": {
+    "k": 10,
+    "n": 350,
+    "rate": 0.02857142857142857
+  },
+  "strict_by_difficulty": {
+    "hard": {
+      "k": 17,
+      "n": 88,
+      "rate": 0.19318181818181818
+    },
+    "easy": {
+      "k": 76,
+      "n": 262,
+      "rate": 0.2900763358778626
+    }
+  },
+  "run_config": {
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "temperature": 0.0,
+    "max_tokens": 32768,
+    "pairs_files": [
+      "src/data/audit_20261122-035722/dev_pairs.jsonl",
+      "src/data/audit_20261122-035722/heldout_pairs.jsonl"
+    ],
+    "pairs_sha256": "6380280ba9ffb3de71fd5a5e4e1646c0a9df218f5523d97fa6b304fca8211255",
+    "prompt": "Answer the question with only the short final answer. No tools, no documents are available. If you truly cannot determine the answer, reply exactly: UNKNOWN.",
+    "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+    "diagnostic": "closed_book",
+    "untracked": true
+  }
+}

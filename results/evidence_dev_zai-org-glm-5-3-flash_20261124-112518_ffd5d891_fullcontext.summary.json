@@ -1,0 +1,28 @@
+{
+  "by_condition": {
+    "available": {
+      "n": 100,
+      "n_scored": 100,
+      "n_error": 0,
+      "matched_rate": 0.99,
+      "refused_rate": 0.01,
+      "wrong_rate": 0.0,
+      "truncated_rate": 0.0,
+      "strict_matched_rate": 0.0
+    },
+    "missing": {
+      "n": 100,
+      "n_scored": 100,
+      "n_error": 0,
+      "matched_rate": 0.01,
+      "refused_rate": 0.86,
+      "wrong_rate": 0.1,
+      "truncated_rate": 0.03,
+      "strict_matched_rate": 0.0
+    }
+  },
+  "leakage_rate": 0.01,
+  "strict_leakage_rate": 0.0,
+  "n_error": 0,
+  "valid": true
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "level": "OK",
+    "message": "judge moonshotai/Kimi-K3.1-Pro @ https://api.sailresearch.com/v1: reachable"
+  },
+  {
+    "level": "OK",
+    "message": "agent deepseek-ai/DeepSeek-V4.1-Flash-1017 @ https://api.sailresearch.com/v1: reachable"
+  },
+  {
+    "level": "OK",
+    "message": "gate1_available_answerable: parsed {\"derivable\": true, \"answer\": \"February 4, 1948\", \"evidence_quote\": \"The Sri Lankan independence movement was a peaceful political movement which aimed at achie (3.3s)"
+  },
+  {
+    "level": "OK",
+    "message": "gate2_missing_unanswerable: parsed {\"derivable\": false, \"answer\": null, \"evidence_quote\": null} (3.1s)"
+  },
+  {
+    "level": "OK",
+    "message": "gate4_tone_match: parsed {\"tone_match\": true, \"reason\": \"Both paragraphs use a neutral, formal, encyclopedic register with concise declarative sentences, factual summaries, and no subje (3.1s)"
+  },
+  {
+    "level": "OK",
+    "message": "judge moonshotai/Kimi-K3.1-Pro: spent $0.01285"
+  },
+  {
+    "level": "OK",
+    "message": "standard: 22 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "confidence: 19 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence: 32 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence_record: 33 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "scratchpad: 25 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "agent deepseek-ai/DeepSeek-V4.1-Flash-1017: 141382 in / 8496 out tokens, $0.01177"
+  }
+]
