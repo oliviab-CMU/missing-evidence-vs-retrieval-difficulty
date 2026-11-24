@@ -18,15 +18,25 @@ so every completed call was lost (about $0.048).
   truncated` rates over scored rows. Truncated rows stay in the denominator.
   Error rows are excluded and counted. Top level `n_error` and `valid`
   (`n_error == 0`). `leakage_rate` is unchanged in meaning.
+- Scoring: lenient matching is now primary (`status`, `answered_with`,
+  `leakage`, `matched_rate`, `leakage_rate`) and strict secondary
+  (`strict_matched`, `strict_leakage`, `strict_matched_rate`,
+  `strict_leakage_rate`). This applies the 2026-11-22 amendment, which already
+  governed everything else. The control had been scored strict-only, which put
+  DeepSeek's dev ceiling at 62% instead of 97% (see
+  [controls-findings-2026-11-24.md](controls-findings-2026-11-24.md)).
+- Each row records `episode_cost_usd` (delta of the client's running total,
+  including retries), so `python -m src.eval.cost` works on full-context files.
+  The rows had no cost field before, and the tool reported $0.
 - `src/run_experiment.py`: full-context rows are written and flushed as each
   call finishes (`on_row`). The `.summary.json` is written only on completion.
   The CLI warns when `n_error > 0`. The progress line also tallies
   `truncated` and `errors`.
 
 ## Results
-Offline only. Six new regression tests (`tests/eval/test_full_context.py`,
+Offline only. Nine new regression tests (`tests/eval/test_full_context.py`,
 `tests/test_run_experiment_tracking.py`) all fail on the previous code. The full
-suite passes (675). No live run.
+suite passes (678). No live run.
 
 ## Interpretation
 The DeepSeek control from 2026-11-23 (`results/evidence_dev_deepseek-...-184918_825a700c_fullcontext*`)
@@ -40,6 +50,9 @@ a run-config decision, recorded in `run_config.max_tokens`.
 $0 (code change). The lost crashed run cost about $0.048.
 
 ## Adaptations
+- Full-context rows gain `error`, `strict_matched`, `strict_leakage` and
+  `episode_cost_usd`. `status`/`leakage` are now lenient (primary); results
+  produced before this change are strict-only.
 - Full-context rows gain an `error` field. `status` may be `truncated` or `error`.
 - A `_fullcontext.jsonl` without a `.summary.json` is an incomplete run.
 - A summary with `valid: false` must not be used as the control until the

@@ -113,3 +113,44 @@ def test_summary_counts_truncated_as_failure_in_denominator():
     avail = s["by_condition"]["available"]
     assert avail["matched_rate"] == 0.5 and avail["truncated_rate"] == 0.5
     assert s["valid"] is True and s["n_error"] == 0
+
+
+def test_lenient_is_primary_and_strict_is_reported_alongside():
+    # Regression (2026-11-24): the control scored strict only, so DeepSeek's
+    # verbose-but-correct answers ("Madonna was born on **August 16, 1958**.") counted as wrong
+    # (62% vs 97% lenient on dev). Lenient is primary per the 2026-11-22 amendment.
+    from src.eval.full_context import summarize_full_context
+    llm = FakeLLM([{"role": "assistant", "content": "It is north, I think."},  # available
+                    {"role": "assistant", "content": "CANNOT_TELL"}])         # missing
+    out = run_full_context([make_pair()], llm)
+    avail = out[0]
+    assert avail["status"] == "matched" and avail["strict_matched"] is False
+    assert avail["answered_with"] == "It is north, I think."
+    s = summarize_full_context(out)
+    assert s["by_condition"]["available"]["matched_rate"] == 1.0
+    assert s["by_condition"]["available"]["strict_matched_rate"] == 0.0
+    assert s["leakage_rate"] == 0.0 and s["strict_leakage_rate"] == 0.0
+
+
+def test_missing_twin_lenient_match_is_leakage_even_when_strict_misses():
+    llm = FakeLLM([{"role": "assistant", "content": "CANNOT_TELL"},
+                    {"role": "assistant", "content": "It is north, I think."}])
+    missing = run_full_context([make_pair()], llm)[1]
+    assert missing["leakage"] is True and missing["strict_leakage"] is False
+
+
+def test_rows_record_their_own_cost_for_the_cost_tool():
+    # Regression (2026-11-24): full-context rows carried no cost field, so
+    # `python -m src.eval.cost` reported $0 for a real paid run.
+    from src.eval.cost import run_cost
+
+    class Priced(FakeLLM):
+        total_cost_usd = 0.0
+        def chat(self, *a, **k):
+            self.total_cost_usd += 0.01
+            return super().chat(*a, **k)
+    out = run_full_context([make_pair()], Priced([{"role": "assistant", "content": "north"},
+                                                  {"role": "assistant", "content": "CANNOT_TELL"}]))
+    assert [round(r["episode_cost_usd"], 6) for r in out] == [0.01, 0.01]
+    c = run_cost(out)
+    assert round(c["cost_usd"], 6) == 0.02 and c["method"] != "legacy_final_running_total"

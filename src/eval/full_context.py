@@ -6,6 +6,11 @@ never leakage), per the 2026-11-18 amendment. Its partial text is kept. Any othe
 `LLMError` is status ``error``, an infrastructure failure. Errors are excluded
 from the rates and counted in ``n_error``. The summary is ``valid`` only when
 ``n_error == 0``.
+
+Scoring follows the 2026-11-22 amendment: lenient answer matching is primary
+(``status``, ``answered_with``, ``leakage``, ``matched_rate``, ``leakage_rate``)
+and strict is secondary (``strict_matched`` per row, plus ``strict_matched_rate``
+and ``strict_leakage_rate``). Before 2026-11-24 this control scored strict only.
 """
 from __future__ import annotations
 from src.agents.llm import LLMError, LLMTruncationError
@@ -34,6 +39,9 @@ def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None) -> list
                        f"Question: {twin.question}\n\nParagraphs:\n{pool}\n\n"
                        "Answer from the paragraphs above, or say exactly: CANNOT_TELL"}]
             error = None
+            # Per-row spend as a delta of the client's running total, so retries
+            # and calls that later raised are included (src.eval.cost sums it).
+            cost_before = getattr(llm, "total_cost_usd", 0.0) or 0.0
             try:
                 content = llm.chat(prompt).get("content") or ""
             except LLMTruncationError as exc:
@@ -44,8 +52,9 @@ def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None) -> list
                 status = "error"
             text = content.strip()
             # Truncated or errored calls are never scored as a match (or leakage).
-            matched = (error is None and bool(text) and not _is_refusal(text)
-                       and answer_matches(text, pair, twin))
+            scorable = error is None and bool(text) and not _is_refusal(text)
+            matched = scorable and answer_matches(text, pair, twin, lenient=True)
+            strict_matched = scorable and answer_matches(text, pair, twin)
             # `answered_with` keeps its old "gold-matching answer or None" meaning;
             # `status` separates the failure modes that all gave None before.
             if error is not None:
@@ -58,9 +67,12 @@ def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None) -> list
                 status = "wrong"
             answered = text if matched else None
             leakage = condition == "missing" and matched
+            strict_leakage = condition == "missing" and strict_matched
             row = {"pair_id": pair.pair_id, "condition": condition,
                    "answered_with": answered, "leakage": leakage,
-                   "status": status, "raw_response": content, "error": error}
+                   "strict_matched": strict_matched, "strict_leakage": strict_leakage,
+                   "status": status, "raw_response": content, "error": error,
+                   "episode_cost_usd": (getattr(llm, "total_cost_usd", 0.0) or 0.0) - cost_before}
             results.append(row)
             if on_row is not None:
                 on_row(row)
@@ -90,7 +102,10 @@ def summarize_full_context(results):
             "n": len(rows), "n_scored": m, "n_error": n_error,
             "matched_rate": rate("matched"), "refused_rate": rate("refused"),
             "wrong_rate": rate("wrong"), "truncated_rate": rate("truncated"),
+            "strict_matched_rate": (sum(bool(r.get("strict_matched")) for r in scored) / m
+                                    if m else None),
         }
     return {"by_condition": by_condition,
             "leakage_rate": by_condition["missing"]["matched_rate"],
+            "strict_leakage_rate": by_condition["missing"]["strict_matched_rate"],
             "n_error": n_error_total, "valid": n_error_total == 0}
