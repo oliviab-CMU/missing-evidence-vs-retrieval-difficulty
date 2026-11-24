@@ -398,9 +398,9 @@ def test_full_context_does_not_write_episode_path(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
     monkeypatch.setattr(rx, "run_full_context",
-                        lambda pairs, client, progress=None: [{"pair_id": "p1", "condition": "available",
+                        _fc_fake([{"pair_id": "p1", "condition": "available",
                                                 "answered_with": None, "leakage": False,
-                                                "status": "wrong", "raw_response": ""}])
+                                                "status": "wrong", "raw_response": ""}]))
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
     monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
     (tmp_path / "src" / "data").mkdir(parents=True)
@@ -419,9 +419,9 @@ def test_full_context_writes_fullcontext_path_when_allowed(monkeypatch, tmp_path
     from src import run_experiment as rx
     monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
     monkeypatch.setattr(rx, "run_full_context",
-                        lambda pairs, client, progress=None: [{"pair_id": "p1", "condition": "available",
+                        _fc_fake([{"pair_id": "p1", "condition": "available",
                                                 "answered_with": None, "leakage": False,
-                                                "status": "wrong", "raw_response": ""}])
+                                                "status": "wrong", "raw_response": ""}]))
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
     monkeypatch.setattr(rx, "make_tracker", lambda ctx: _SpyTracker())
     (tmp_path / "src" / "data").mkdir(parents=True)
@@ -439,9 +439,9 @@ def test_full_context_honors_explicit_out(monkeypatch, tmp_path):
     from src import run_experiment as rx
     monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
     monkeypatch.setattr(rx, "run_full_context",
-                        lambda pairs, client, progress=None: [{"pair_id": "p1", "condition": "missing",
+                        _fc_fake([{"pair_id": "p1", "condition": "missing",
                                                 "answered_with": "y", "leakage": True,
-                                                "status": "matched", "raw_response": "y"}])
+                                                "status": "matched", "raw_response": "y"}]))
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
     spy = _SpyTracker()
     monkeypatch.setattr(rx, "make_tracker", lambda ctx: spy)
@@ -2171,3 +2171,66 @@ def test_run_episodes_reports_progress_per_episode_with_workers(tmp_path):
     lines = stream.getvalue().splitlines()
     assert [l.split(" (")[0] for l in lines] == [f"eps: {i}/8" for i in range(1, 9)]
     assert "$0.160" in lines[-1]
+
+
+def _fc_fake(rows):
+    """Stand-in for run_full_context that, like the real one, hands each row to
+    on_row (the CLI's incremental writer) before returning them all."""
+    def fake(pairs, client, progress=None, on_row=None):
+        for r in rows:
+            if on_row is not None:
+                on_row(r)
+        return rows
+    return fake
+
+
+def _fc_cli_setup(monkeypatch, tmp_path, fake):
+    from src import run_experiment as rx
+    monkeypatch.setattr(rx, "load_pairs", lambda p: [_pair()])
+    monkeypatch.setattr(rx, "run_full_context", fake)
+    monkeypatch.setattr(rx, "LLMClient", _FakeClient)
+    spy = _SpyTracker()
+    monkeypatch.setattr(rx, "make_tracker", lambda ctx: spy)
+    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    return rx, spy
+
+
+def test_full_context_crash_keeps_completed_rows_and_writes_no_summary(monkeypatch, tmp_path):
+    # Regression (2026-11-23): a GLM run died at call 107/200 and lost every row
+    # because results were only written after the loop. Rows now hit disk as each
+    # call finishes; the whole-run summary is still written only on completion.
+    def crashes_after_one(pairs, client, progress=None, on_row=None):
+        on_row({"pair_id": "p1", "condition": "available", "answered_with": "y",
+                "leakage": False, "status": "matched", "raw_response": "y", "error": None})
+        raise KeyboardInterrupt
+    rx, _ = _fc_cli_setup(monkeypatch, tmp_path, crashes_after_one)
+    out = tmp_path / "fc.jsonl"
+    with pytest.raises(KeyboardInterrupt):
+        rx.main_parsed(["--full-context", "--out", str(out), "--model-config", "X",
+                        "--no-interactive"],
+                       env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                            "ALLOW_UNTRACKED": "1"})
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert [r["pair_id"] for r in rows] == ["p1"]
+    assert rows[0]["run_config"] and rows[0]["run_id"]
+    assert not out.with_suffix(".summary.json").exists()
+
+
+def test_full_context_infrastructure_error_warns_and_marks_summary_invalid(
+        monkeypatch, tmp_path, capsys):
+    rows = [{"pair_id": "p1", "condition": "available", "answered_with": None,
+             "leakage": False, "status": "error", "raw_response": "", "error": "LLMError: 503"},
+            {"pair_id": "p1", "condition": "missing", "answered_with": None,
+             "leakage": False, "status": "refused", "raw_response": "CANNOT_TELL", "error": None}]
+    rx, spy = _fc_cli_setup(monkeypatch, tmp_path, _fc_fake(rows))
+    out = tmp_path / "fc.jsonl"
+    rc = rx.main_parsed(["--full-context", "--out", str(out), "--model-config", "X",
+                         "--no-interactive"],
+                        env={"X_BASE_URL": "u", "X_API_KEY": "k", "X_MODEL": "m",
+                             "ALLOW_UNTRACKED": "1"})
+    assert rc == 0
+    summary = json.loads(out.with_suffix(".summary.json").read_text())
+    assert summary["n_error"] == 1 and summary["valid"] is False
+    assert "not valid until they are rerun" in capsys.readouterr().out

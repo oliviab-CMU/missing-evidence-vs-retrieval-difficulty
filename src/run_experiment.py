@@ -1147,15 +1147,19 @@ def main_parsed(argv: list[str], env: dict) -> int:
         fc_target = Path(args.out or f"results/{stem}_fullcontext.jsonl")
         if fc_target.exists():
             raise SystemExit(f"refusing to overwrite {fc_target}")
-        fc = run_full_context(pairs, client, progress=ProgressCounter(
-            2 * len(pairs), f"full-context {cfg.model}",
-            cost_fn=lambda: client.total_cost_usd))
-        fc_path = Path(args.out or f"results/{stem}_fullcontext.jsonl")
+        fc_path = fc_target
         fc_path.parent.mkdir(parents=True, exist_ok=True)
+        fc_config = _run_config(args, cfg, pairs)
+        # Rows are written and flushed as each call finishes, so a crash or kill
+        # keeps completed (paid) calls. A file without a .summary.json is incomplete.
         with open(fc_path, "x", encoding="utf-8") as f:
-            for r in fc:
-                r.update(run_id=ctx.run_id, run_config=_run_config(args, cfg, pairs))
+            def write_row(r):
+                r.update(run_id=ctx.run_id, run_config=fc_config)
                 f.write(json.dumps(r, default=str) + "\n")
+                f.flush()
+            fc = run_full_context(pairs, client, progress=ProgressCounter(
+                2 * len(pairs), f"full-context {cfg.model}",
+                cost_fn=lambda: client.total_cost_usd), on_row=write_row)
         fc_summary = summarize_full_context(fc)
         fc_path.with_suffix(".summary.json").write_text(json.dumps(fc_summary, indent=2))
         tracker.log_summary(
@@ -1166,6 +1170,9 @@ def main_parsed(argv: list[str], env: dict) -> int:
              "total_tokens_out": client.total_tokens_out})
         tracker.finish([str(fc_path), str(fc_path.with_suffix(".summary.json")), str(ctx.meta_path)])
         print(f"wrote {len(fc)} full-context results to {fc_path}")
+        if fc_summary["n_error"]:
+            print(f"WARNING: {fc_summary['n_error']} full-context call(s) failed with "
+                  "infrastructure errors; this control is not valid until they are rerun.")
         return 0
 
     sp = out_path.with_name(f"summary_{stem}.json")
