@@ -12,14 +12,14 @@ wins.
 - **Frozen pair set:** 350 pairs (100 dev, 250 held-out; 88 hard). The manual
   audit passes on validity (29/30).
 - **Code:** every pre-calibration decision is implemented and merged (PRs
-  #12–#18, #20). #19 and #21 are open.
+  #12–#22). **#23** (LLM call performance; changes `src/agents/llm.py`, so it
+  changes `code_sha256`) is open and should merge **before** calibration.
 - **Live runs done:**
   - smoke tests on both models (2026-11-23);
-  - the closed-book probe on both models;
-  - the full-context control on DeepSeek only. GLM crashed at 107/200 and must
-    be rerun on #21.
-- **Calibration is blocked** on the team's framework audit (held-out design,
-  Q5).
+  - **controls complete on both models (2026-11-24):** the closed-book probe
+    (rerun to clear truncation errors) and the full-context control.
+- **Calibration** was gated on the framework audit; the team chose to start it
+  early (2026-11-24).
 - **No calibration or held-out results exist yet.** Nothing below is an
   estimate of the research hypothesis.
 
@@ -36,12 +36,13 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 
 | # | Step | Owner | Command or action | After it, tell Claude |
 |---|---|---|---|---|
-| 1 | Review and merge **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost, this digest) | Either | GitHub | — |
-| 2 | Rerun the GLM full-context control (needs #21 merged) | Juliana | `glm python -m src.run_experiment --full-context --split dev` | "GLM full-context done" (controls doc update) |
-| 3 | Decide how a **closed-book truncation** is scored (3 DeepSeek, 22 GLM are currently `error`, so neither covariate is usable). Options: (a) score it as "not answered from memory", consistent with the 2026-11-22 truncation rule; (b) rerun those pairs with a larger budget. **Recommended: (a)**; cheap and consistent. Either option needs a spec update and a small code change. | Team | Decision, then Claude implements | the choice |
+| 1 | ~~Merge #19, #21, #22~~ (done 11-24). Review and merge **#23** (no truncation re-ask, timeouts, `--workers` for controls) **before calibration**: it changes `src/agents/llm.py`, so calibration and held-out must both run on it. Both machines pull `main` afterwards. | Either | GitHub | — |
+| 2 | ~~Rerun the GLM full-context control~~ (done 11-24: joint 85%) | Juliana | — | — |
+| 3 | ~~Closed-book truncations~~: reruns cleared them (DeepSeek 0 errors at 32768 tokens; GLM 2 left with effort medium). **Remaining decision:** exclude p0145/p0550 from GLM covariate analyses or score them "not answered from memory"; record it in the spec. | Team | Decision | the choice |
 | 4 | Decide on **p0060**: the lenient match credits "North Carolina" via the alias "Catawba County, North Carolina". Add it to `pair_annotations.json` (the reviewed list) or leave it as a known limitation. Also check whether p0089 and p0213 are near-duplicates (`src.pairs.inspect`). | Team / Claude | Decision; Claude runs the offline check | the choice |
 | 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
-| 6 | **Framework audit** verdict, the gate for calibration | Olivia | — | "audit clean" or its findings |
+| 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
+| 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
 | 7 | **Calibration** on 100 dev pairs: evidence on both models, confidence on GLM. This also serves as the truncation diagnostic (compare against the pilot's 25/384). | Juliana | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
 | 8 | Read 5–10 traces per policy on the selected values; freeze the values | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
 | 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
@@ -143,16 +144,24 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 
 - **[frozen set, 350 pairs, 2026-11-24]** **Memorization is substantial.**
   This supersedes the 30-question screen (17% / 7%, strict).
-  - Closed-book lenient: DeepSeek 158/347 (45.5%), GLM 134/328 (40.9%);
-    strict 28.5% / 11.6%. Either model: 54.0% of pairs.
-  - Hard stratum is less memorized (GLM strict 3.6%).
-  - GLM lenient is inflated by verbosity (median 16-word answers vs 3).
+  - Closed-book lenient (covariate reruns): DeepSeek 149/350 (42.6%), GLM
+    124/348 (35.6%); strict 26.6% / 15.2%. Either model: 47.4% of pairs.
+  - Stable across runs (lenient κ 0.84 DeepSeek, 0.78 GLM). The GLM rerun used
+    `reasoning_effort=medium`: shorter answers and twice the UNKNOWNs, but no
+    significant change in the lenient rate.
+  - Hard stratum is less memorized (GLM strict 3.4%).
   - Source: [controls-findings](pilot_results/controls-findings-2026-11-24.md).
-- **[frozen dev, 100 pairs, DeepSeek, 2026-11-24]** **Full-context ceiling is
-  high; memorized answers did not override abstention.**
-  - Lenient: available 97%, missing abstained 93%, joint 90%, no true leakage.
-    The control had been scored strict-only (62% available) until #21.
-  - Missing twins abstained on 42/43 pairs DeepSeek knows closed-book.
+- **[frozen dev, 100 pairs, both models, 2026-11-24]** **Full-context ceiling is
+  high; memorized answers did not override abstention; no real leakage.**
+  - Lenient joint: DeepSeek 90% (available 97%, missing abstained 93%); GLM
+    85% (available 99%, missing abstained 86%, 3 truncated). Not significantly
+    different (McNemar p = 0.125).
+  - Each model's one missing-twin "match" is a known artefact: p0158 (the
+    degenerate ABC pair) for GLM, p0060 (alias containment) for DeepSeek.
+  - Missing twins abstained on 41/43 (DeepSeek) and 34/38 (GLM) pairs the model
+    knows closed-book.
+  - GLM strict is 0% in this control (markdown-wrapped 44-word replies); use
+    lenient.
   - Source: [controls-findings](pilot_results/controls-findings-2026-11-24.md).
 - **[screen, 1 pair]** **Before the fixes, policy instructions were partly
   inert.**
@@ -231,6 +240,7 @@ Merged PRs are on `main`; each has a dated doc in `pilot_results/` or `decisions
 | 11-23 | Smoke tests passed on both models at the current code | Preflight before the controls |
 | 11-24 | Controls run; **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost) merged | GLM full-context crashed on a truncation; the control had been scored strict-only (62% → 97% lenient) |
 | 11-24 | **#23** no truncation re-ask at temperature 0; SDK retries off + `<PREFIX>_TIMEOUT`; `--workers` for closed-book and full-context; cost counts every attempt; `truncation_retries`/`reasoning_effort` in `run_config` and `--compare` (spec amendment 2026-11-24) | Controls took 75–90 min sequentially; the greedy re-ask doubled every looping GLM call; nested retries let one stalled call take up to 2 h |
+| 11-24 | Controls complete: closed-book rerun on both models (DeepSeek at 32768 tokens; GLM with effort medium), GLM full-context run | The first closed-book runs had truncation errors (3/22), so neither covariate was usable; GLM full-context had crashed |
 
 ## 6. Numbers that are stale elsewhere
 

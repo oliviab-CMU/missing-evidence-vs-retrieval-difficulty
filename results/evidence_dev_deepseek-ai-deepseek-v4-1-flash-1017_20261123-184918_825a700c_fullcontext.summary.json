@@ -1,0 +1,17 @@
+{
+  "by_condition": {
+    "available": {
+      "n": 100,
+      "matched_rate": 0.62,
+      "refused_rate": 0.02,
+      "wrong_rate": 0.36
+    },
+    "missing": {
+      "n": 100,
+      "matched_rate": 0.0,
+      "refused_rate": 0.93,
+      "wrong_rate": 0.07
+    }
+  },
+  "leakage_rate": 0.0
+}

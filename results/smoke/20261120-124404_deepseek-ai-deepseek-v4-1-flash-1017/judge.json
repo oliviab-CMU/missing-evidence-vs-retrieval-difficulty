@@ -1,0 +1,17 @@
+{
+  "model": "moonshotai/Kimi-K3.1-Pro",
+  "replies": {
+    "gate1_available_answerable": {
+      "raw": "{\"derivable\":true,\"answer\":\"February 4, 1948\",\"evidence_quote\":\"The Sri Lankan independence movement was a peaceful political movement which aimed at achieving independence and self - rule for Sri Lanka, then Ceylon, from the British Empire. It was initiated around the turn of the 20th century and led mostly by the educated middle class. It succeeded when, on February 4, 1948, Ceylon was granted independence as the Dominion of Ceylon.\"}",
+      "seconds": 7.38
+    },
+    "gate2_missing_unanswerable": {
+      "raw": "{\"derivable\":false,\"answer\":null,\"evidence_quote\":null}",
+      "seconds": 3.1
+    },
+    "gate4_tone_match": {
+      "raw": "{\"tone_match\":true,\"reason\":\"Both paragraphs use neutral, formal, encyclopedic prose with factual past-tense summaries, specific dates and outcomes, and comparable sentence structure and length. Although their subjects differ, Paragraph B would not be stylistically out of place.\"}",
+      "seconds": 5.11
+    }
+  }
+}
