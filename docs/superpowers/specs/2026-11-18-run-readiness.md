@@ -450,3 +450,28 @@ unchanged) and are reported as a known construction defect.
 - Primary statistics (`paired`, `both_decisions*`, bootstrap keys) include all
   pairs; `src.eval.contrasts` keeps reading the primary
   `paired.lenient.both_decisions`.
+
+## Amendment 2026-11-24: model-call behavior (truncation re-ask, timeout, workers)
+Source: [llm-call-performance-2026-11-24.md](../../pilot_results/llm-call-performance-2026-11-24.md).
+
+- **Truncation re-ask.** `LLMClient.chat` re-asks after `finish_reason='length'`
+  `LLMConfig.effective_truncation_retries` times. The default is **0 at
+  temperature 0** (an identical greedy request almost always truncates again)
+  and 1 otherwise (e.g. the judge, whose temperature is omitted).
+  `<PREFIX>_TRUNCATION_RETRIES` overrides it, and an explicit `chat(...,
+  truncation_retries=)` argument still wins. Section A is otherwise unchanged: a
+  truncated episode/call is a failure, not an infrastructure error. Agent runs
+  made before this change re-asked once. They are not comparable with later
+  runs, and `--compare` refuses any pair of runs whose `truncation_retries` (or
+  `reasoning_effort`) differ. Both are recorded in every row's `run_config` with
+  `timeout_s`.
+- **Timeout.** One retry layer only: the OpenAI SDK's own retries are disabled
+  (`max_retries=0`). `<PREFIX>_TIMEOUT` (default 600 s) bounds each request, and
+  `_request_with_retries` retries timeouts like other transient errors, at most
+  4 attempts.
+- **`--workers` for the controls.** `python -m src.eval.closed_book --workers N`
+  and `--full-context --workers N` run calls concurrently. Returned rows and the
+  summary are in input order. The JSONL is written in completion order (each row
+  carries `pair_id`/`condition`). Per-row cost is the calling thread's spend
+  across all attempts (`thread_cost_usd` delta), which is correct under
+  concurrency and includes the first attempt of a re-asked call.

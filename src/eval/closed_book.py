@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src.eval.annotations import annotations_sha256, answer_matches
+from src.eval.parallel import call_cost, map_in_order
 from src.pairs.schema import Pair
 
 SYSTEM_PROMPT = ("Answer the question with only the short final answer. No tools, "
@@ -33,43 +34,48 @@ SYSTEM_PROMPT = ("Answer the question with only the short final answer. No tools
                  "answer, reply exactly: UNKNOWN.")
 
 
-def run_closed_book(pairs: list[Pair], llm, progress=None, on_row=None) -> list[dict]:
+def run_closed_book(pairs: list[Pair], llm, progress=None, on_row=None,
+                    workers: int = 1) -> list[dict]:
     """One closed-book call per pair; infrastructure errors are recorded, not raised.
 
     ``progress`` (optional ProgressCounter) is display only. ``on_row(row)`` is
     called as each pair finishes (ok or error) so callers can persist rows
-    incrementally."""
-    rows = []
-    for pair in pairs:
+    incrementally. ``workers > 1`` runs calls concurrently; the returned rows
+    are in input order, ``on_row`` sees completion order."""
+    def one(pair):
         twin = pair.available
         row = {"pair_id": pair.pair_id, "musique_id": pair.musique_id,
                "split": pair.split, "hard": pair.hard, "question": twin.question}
+        # Cost of THIS call on this thread, including a truncation retry or an
+        # attempt that later raised (last_cost_usd counted only the final attempt).
+        before = call_cost(llm)
         try:
             msg = llm.chat([{"role": "system", "content": SYSTEM_PROMPT},
                             {"role": "user", "content": f"Question: {twin.question}"}])
         except Exception as exc:  # recorded so one failure cannot pass as "not memorized"
             row.update(status="error", error=f"{type(exc).__name__}: {exc}",
                        answer=None, strict=None, lenient=None, unknown=None,
-                       cost_usd=getattr(llm, "last_cost_usd", 0.0))
-            rows.append(row)
-            if on_row is not None:
-                on_row(row)
-            if progress is not None:
-                progress.update(error=1)
-            continue
+                       cost_usd=call_cost(llm) - before)
+            return row
         answer = (msg.get("content") or "").strip()
         unknown = answer.upper().strip(" .") == "UNKNOWN"
         # Annotation-aware match (amendment 2026-11-23).
         strict = (not unknown) and answer_matches(answer, pair, twin)
         lenient = (not unknown) and answer_matches(answer, pair, twin, lenient=True)
         row.update(status="ok", answer=answer, strict=strict, lenient=lenient,
-                   unknown=unknown, cost_usd=getattr(llm, "last_cost_usd", 0.0))
-        rows.append(row)
+                   unknown=unknown, cost_usd=call_cost(llm) - before)
+        return row
+
+    def done(row):
         if on_row is not None:
             on_row(row)
         if progress is not None:
-            progress.update(strict=int(strict), unknown=int(unknown))
-    return rows
+            if row["status"] == "ok":
+                progress.update(strict=int(row["strict"]), unknown=int(row["unknown"]))
+            else:
+                progress.update(error=1)
+
+    return map_in_order(pairs, one, workers=workers, on_result=done)
 
 
 def summarize_closed_book(rows: list[dict]) -> dict:
@@ -104,7 +110,12 @@ def main(argv=None) -> int:
     ap.add_argument("--model-config", default="SAIL",
                     help="env prefix for the model (<PREFIX>_MODEL etc.)")
     ap.add_argument("--out", default=None, help="output JSONL; refused if it exists")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="concurrent calls (rows keep input order in the return "
+                         "value; the JSONL is in completion order)")
     args = ap.parse_args(argv)
+    if args.workers < 1:
+        ap.error("--workers must be positive")
 
     from src.tracking.dotenv import load_dotenv
     from src.agents.llm import LLMClient, LLMConfig
@@ -123,6 +134,9 @@ def main(argv=None) -> int:
                                cost_fn=lambda: client.total_cost_usd)
     meta = {"model": cfg.model, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, "pairs_files": args.pairs,
+            "truncation_retries": cfg.effective_truncation_retries,
+            "timeout_s": cfg.timeout_s, "reasoning_effort": cfg.reasoning_effort,
+            "workers": args.workers,
             "pairs_sha256": pairs_digest(pairs), "prompt": SYSTEM_PROMPT,
             "pair_annotations_sha256": annotations_sha256(),
             "diagnostic": "closed_book", "untracked": True}
@@ -133,7 +147,8 @@ def main(argv=None) -> int:
         def write_row(r):
             f.write(json.dumps({**r, "run_config": meta}, ensure_ascii=False) + "\n")
             f.flush()
-        rows = run_closed_book(pairs, client, progress=progress, on_row=write_row)
+        rows = run_closed_book(pairs, client, progress=progress, on_row=write_row,
+                               workers=args.workers)
     summary = {**summarize_closed_book(rows), "run_config": meta}
     out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: summary[k] for k in ("n", "n_error", "strict", "lenient",

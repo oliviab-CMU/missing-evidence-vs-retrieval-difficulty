@@ -584,7 +584,9 @@ def _chat_completion_with_reason(content="ok", finish_reason="stop",
 
 def test_truncation_retries_once_then_succeeds():
     """finish_reason='length' means the model ran out of budget mid-output
-    (p0023's judge JSON was cut at 2048 tokens). One retry, then a normal stop."""
+    (p0023's judge JSON was cut at 2048 tokens). One retry, then a normal stop.
+    Applies to non-greedy calls (the judge omits temperature); see the
+    temperature-0 test below."""
     calls = []
 
     def fake_raw(**kw):
@@ -593,7 +595,7 @@ def test_truncation_retries_once_then_succeeds():
             return _chat_completion_with_reason('{"derivable": tr', "length")
         return _chat_completion_with_reason('{"derivable": true}', "stop")
 
-    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client = LLMClient(LLMConfig("http://x", "k", "m", temperature=None))
     client._raw_chat = fake_raw
     msg = client.chat([{"role": "user", "content": "q"}])
     assert msg["content"] == '{"derivable": true}'
@@ -609,7 +611,7 @@ def test_truncation_twice_raises_distinguishable_error(sleeps):
         calls.append(kw)
         return _chat_completion_with_reason('{"derivable": tr', "length")
 
-    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client = LLMClient(LLMConfig("http://x", "k", "m", temperature=None))
     client._raw_chat = fake_raw
     with pytest.raises(LLMTruncationError) as e:
         client.chat([{"role": "user", "content": "q"}])
@@ -658,3 +660,74 @@ def test_last_call_stats_are_per_thread_and_totals_are_exact(monkeypatch):
     assert seen == {n: n for n in range(1, 9)}
     assert client.total_tokens_in == sum(range(1, 9))
     assert client.total_cost_usd == pytest.approx(sum(range(1, 9)) / 1e6)
+
+
+def test_greedy_call_is_not_reasked_after_truncation(sleeps):
+    # 2026-11-24: at temperature 0 an identical re-ask almost always truncates
+    # again; the retry doubled a looping call's wall time and cost (GLM
+    # closed-book: 22/350 calls, an estimated 40-60% of the run's tokens).
+    from src.agents.llm import LLMTruncationError
+    calls = []
+
+    def fake_raw(**kw):
+        calls.append(kw)
+        return _chat_completion_with_reason("thinking...", "length")
+
+    client = LLMClient(LLMConfig("http://x", "k", "m", temperature=0.0))
+    client._raw_chat = fake_raw
+    with pytest.raises(LLMTruncationError):
+        client.chat([{"role": "user", "content": "q"}])
+    assert len(calls) == 1
+
+
+def test_truncation_retries_env_override_and_explicit_argument(monkeypatch):
+    from src.agents.llm import LLMTruncationError
+    monkeypatch.setenv("T_BASE_URL", "http://x")
+    monkeypatch.setenv("T_API_KEY", "k")
+    monkeypatch.setenv("T_MODEL", "m")
+    assert LLMConfig.from_env("T").effective_truncation_retries == 0  # default temp 0
+    monkeypatch.setenv("T_TRUNCATION_RETRIES", "2")
+    cfg = LLMConfig.from_env("T")
+    assert cfg.effective_truncation_retries == 2
+    calls = []
+
+    def fake_raw(**kw):
+        calls.append(kw)
+        return _chat_completion_with_reason("x", "length")
+    client = LLMClient(cfg)
+    client._raw_chat = fake_raw
+    with pytest.raises(LLMTruncationError):
+        client.chat([{"role": "user", "content": "q"}])
+    assert len(calls) == 3
+    calls.clear()
+    with pytest.raises(LLMTruncationError):
+        client.chat([{"role": "user", "content": "q"}], truncation_retries=0)
+    assert len(calls) == 1  # explicit argument (smoke test) still wins
+
+
+def test_http_timeout_configured_and_sdk_retries_disabled(monkeypatch):
+    # Our retry loop is the only one: SDK retries nested inside it made one
+    # stalled call cost up to 4 x 3 x 600 s.
+    monkeypatch.setenv("T_BASE_URL", "http://x")
+    monkeypatch.setenv("T_API_KEY", "k")
+    monkeypatch.setenv("T_MODEL", "m")
+    assert LLMConfig.from_env("T").timeout_s == 600.0
+    monkeypatch.setenv("T_TIMEOUT", "120")
+    client = LLMClient(LLMConfig.from_env("T"))
+    assert client.client.max_retries == 0
+    assert client.client.timeout == 120.0
+
+
+def test_timeout_is_retried_by_our_loop_only(sleeps):
+    import httpx
+    import openai
+    n = []
+
+    def times_out(**kw):
+        n.append(1)
+        raise openai.APITimeoutError(request=httpx.Request("POST", "http://x"))
+    client = LLMClient(LLMConfig("http://x", "k", "m"))
+    client._raw_chat = times_out
+    with pytest.raises(LLMError):
+        client.chat([{"role": "user", "content": "q"}])
+    assert len(n) == 4  # 1 + max_retries=3, bounded

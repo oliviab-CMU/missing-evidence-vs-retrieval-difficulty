@@ -145,12 +145,52 @@ def test_rows_record_their_own_cost_for_the_cost_tool():
     from src.eval.cost import run_cost
 
     class Priced(FakeLLM):
-        total_cost_usd = 0.0
         def chat(self, *a, **k):
-            self.total_cost_usd += 0.01
+            self.thread_cost_usd += 0.01  # per-thread, as LLMClient records it
             return super().chat(*a, **k)
     out = run_full_context([make_pair()], Priced([{"role": "assistant", "content": "north"},
                                                   {"role": "assistant", "content": "CANNOT_TELL"}]))
     assert [round(r["episode_cost_usd"], 6) for r in out] == [0.01, 0.01]
     c = run_cost(out)
     assert round(c["cost_usd"], 6) == 0.02 and c["method"] != "legacy_final_running_total"
+
+
+def test_workers_keep_input_order_and_per_row_cost():
+    import dataclasses
+    import threading
+    import time
+
+    class Concurrent(FakeLLM):
+        """Slower for p0 so completion order differs from input order. Each
+        call costs 0.01 on its own thread."""
+        def __init__(self):
+            super().__init__([])
+            self.lock = threading.Lock()
+            self.live = 0
+            self.max_live = 0
+
+        def chat(self, messages, *a, **k):
+            with self.lock:
+                self.live += 1
+                self.max_live = max(self.max_live, self.live)
+            time.sleep(0.05 if "q0?" in messages[0]["content"] else 0.0)
+            self.thread_cost_usd += 0.01
+            with self.lock:
+                self.live -= 1
+            return {"role": "assistant", "content": "north"}
+
+    pairs = []
+    for i in range(4):
+        p = make_pair()
+        pairs.append(dataclasses.replace(
+            p, pair_id=f"p{i}",
+            available=dataclasses.replace(p.available, question=f"q{i}?"),
+            missing=dataclasses.replace(p.missing, question=f"q{i}?")))
+    llm = Concurrent()
+    seen = []
+    out = run_full_context(pairs, llm, on_row=seen.append, workers=4)
+    assert [(r["pair_id"], r["condition"]) for r in out] == [
+        (f"p{i}", c) for i in range(4) for c in ("available", "missing")]
+    assert llm.max_live > 1
+    assert seen[0]["pair_id"] != "p0"  # rows are persisted in completion order
+    assert all(abs(r["episode_cost_usd"] - 0.01) < 1e-9 for r in out)
