@@ -83,7 +83,10 @@ Keep raw audit attempts and judge provenance. Old datasets require a new audit
 under the changed construction contract; do not silently relabel old data.
 
 CLI: --audit, --pilot, --calibrate, episodes, --full-context, --compare (mutually
-exclusive), plus --workers for parallel episodes/audit. `python -m src.smoke_test`
+exclusive), plus --workers for parallel episodes/audit. --resume <file|calibration
+stem> continues an interrupted run (also on src.eval.closed_book; the audit uses
+--resume-audit): kept rows are never re-bought, error rows are re-run, and the
+recorded run_config must match (src/eval/resume.py). `python -m src.smoke_test`
 is the live pre-audit check (spends cents); `python -m src.eval.render_trace`
 renders trajectories for manual review. Audit gates run cheapest-first and stop
 at the first failure; judge replies are cached in src/data/judge_cache.jsonl.

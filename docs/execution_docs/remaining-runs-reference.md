@@ -54,6 +54,26 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 `ds` and `glm` set the model and prices explicitly for each command, so nothing
 depends on what is in `.env`.
 
+### If any run stops (crash, Ctrl-C, closed laptop, streak abort)
+
+Every run prints `results: <path> (resume with --resume <path>)` when it starts.
+Re-run **the same command, with the same model wrapper (`ds`/`glm`) and flags**, plus `--resume`:
+
+```sh
+glm python -m src.run_experiment --policy evidence $H --resume results/<run_id>.jsonl
+glm python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 \
+    --max-turns <frozen> --workers 8 --resume results/pilot/calibration_<...>      # the stem
+glm python -m src.run_experiment --full-context --split dev --resume results/<run_id>_fullcontext.jsonl
+glm python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.jsonl \
+    --resume results/closed_book/<...>.jsonl
+# audit: --resume-audit (unchanged)
+```
+
+Finished rows are not re-bought. Infrastructure-error rows are re-run (the old rows go to
+`<file>.superseded.jsonl`). Truncated episodes are kept. A flag or model that
+differs from the original is refused, with the differing keys listed. `--workers` may
+change. Details: `docs/pilot_results/resume-runs-2026-11-24.md`.
+
 ## Step 1 – Smoke test ✅ done (2026-11-23)
 
 Both models passed: DeepSeek 12/12 OK and GLM 7/7 OK.
@@ -247,6 +267,10 @@ The results docs, the `findings.md` update, the poster figures and the report
 sections then come as docs PRs.
 
 ## Adaptations
+
+- **2026-11-24.** Added `--resume` for every row-writing mode (see "If any run
+  stops" under Setup). Why: a crash late in a calibration or held-out run used
+  to mean paying for the whole run again.
 
 - **2026-11-24.** The frozen production set (pairs, fingerprint,
   `CURRENT_AUDIT`) is now committed instead of shared out of band.

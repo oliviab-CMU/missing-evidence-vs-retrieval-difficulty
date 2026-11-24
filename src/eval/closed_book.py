@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,13 +36,15 @@ SYSTEM_PROMPT = ("Answer the question with only the short final answer. No tools
 
 
 def run_closed_book(pairs: list[Pair], llm, progress=None, on_row=None,
-                    workers: int = 1) -> list[dict]:
+                    workers: int = 1, done_rows: list[dict] | None = None) -> list[dict]:
     """One closed-book call per pair; infrastructure errors are recorded, not raised.
 
     ``progress`` (optional ProgressCounter) is display only. ``on_row(row)`` is
     called as each pair finishes (ok or error) so callers can persist rows
     incrementally. ``workers > 1`` runs calls concurrently; the returned rows
-    are in input order, ``on_row`` sees completion order."""
+    are in input order, ``on_row`` sees completion order. ``done_rows``
+    (``--resume``) are rows already on disk: those pairs are not re-asked and
+    their rows fill their input-order slots in the return value."""
     def one(pair):
         twin = pair.available
         row = {"pair_id": pair.pair_id, "musique_id": pair.musique_id,
@@ -75,7 +78,10 @@ def run_closed_book(pairs: list[Pair], llm, progress=None, on_row=None,
             else:
                 progress.update(error=1)
 
-    return map_in_order(pairs, one, workers=workers, on_result=done)
+    finished = {r["pair_id"]: r for r in (done_rows or [])}
+    todo = [p for p in pairs if p.pair_id not in finished]
+    new = iter(map_in_order(todo, one, workers=workers, on_result=done))
+    return [finished[p.pair_id] if p.pair_id in finished else next(new) for p in pairs]
 
 
 def summarize_closed_book(rows: list[dict]) -> dict:
@@ -110,12 +116,17 @@ def main(argv=None) -> int:
     ap.add_argument("--model-config", default="SAIL",
                     help="env prefix for the model (<PREFIX>_MODEL etc.)")
     ap.add_argument("--out", default=None, help="output JSONL; refused if it exists")
+    ap.add_argument("--resume", default=None,
+                    help="continue an interrupted run's JSONL: finished pairs are "
+                         "kept, errored ones re-asked (see src.eval.resume)")
     ap.add_argument("--workers", type=int, default=1,
                     help="concurrent calls (rows keep input order in the return "
                          "value; the JSONL is in completion order)")
     args = ap.parse_args(argv)
     if args.workers < 1:
         ap.error("--workers must be positive")
+    if args.resume and args.out:
+        ap.error("--resume continues the given file; do not also pass --out")
 
     from src.tracking.dotenv import load_dotenv
     from src.agents.llm import LLMClient, LLMConfig
@@ -125,13 +136,13 @@ def main(argv=None) -> int:
     load_dotenv()
     pairs = [p for path in args.pairs for p in load_pairs(path)]
     cfg = LLMConfig.from_env(args.model_config)
-    out = Path(args.out) if args.out else _default_out(cfg.model)
-    if out.exists():
+    out = Path(args.resume or args.out or _default_out(cfg.model))
+    if not args.resume and out.exists():
         raise SystemExit(f"refusing to overwrite {out}")
+    if args.resume and out.with_suffix(".summary.json").exists():
+        raise SystemExit(f"--resume: {out} already finished "
+                         f"({out.with_suffix('.summary.json').name} exists)")
     client = LLMClient(cfg)
-    from src.eval.progress import ProgressCounter
-    progress = ProgressCounter(len(pairs), f"closed-book {cfg.model}",
-                               cost_fn=lambda: client.total_cost_usd)
     meta = {"model": cfg.model, "temperature": cfg.temperature,
             "max_tokens": cfg.max_tokens, "pairs_files": args.pairs,
             "truncation_retries": cfg.effective_truncation_retries,
@@ -140,15 +151,33 @@ def main(argv=None) -> int:
             "pairs_sha256": pairs_digest(pairs), "prompt": SYSTEM_PROMPT,
             "pair_annotations_sha256": annotations_sha256(),
             "diagnostic": "closed_book", "untracked": True}
+    resume = None
+    if args.resume:
+        from src.eval.resume import load_resume, commit_resume
+        # `workers` is wall-clock only; it may change between sessions.
+        resume = load_resume(out, key=lambda r: r.get("pair_id"),
+                             needs_retry=lambda r: r.get("status") == "error",
+                             expected_config=meta,
+                             ignored_keys=("git_commit", "workers"))
+        commit_resume(resume)
+        meta = resume.run_config
+        print(f"resuming {out}: {len(resume.kept)} pair(s) kept, "
+              f"{len(resume.retry)} errored pair(s) to re-ask", file=sys.stderr)
+    from src.eval.progress import ProgressCounter
+    progress = ProgressCounter(len(pairs) - (len(resume.kept) if resume else 0),
+                               f"closed-book {cfg.model}",
+                               cost_fn=lambda: client.total_cost_usd)
     out.parent.mkdir(parents=True, exist_ok=True)
+    print(f"results: {out} (resume with --resume {out})", file=sys.stderr)
     # Rows are written and flushed as each call finishes, so a crash or kill
     # keeps completed (paid) calls. A file without a .summary.json is incomplete.
-    with open(out, "x", encoding="utf-8") as f:
+    with open(out, "a" if resume else "x", encoding="utf-8") as f:
         def write_row(r):
             f.write(json.dumps({**r, "run_config": meta}, ensure_ascii=False) + "\n")
             f.flush()
         rows = run_closed_book(pairs, client, progress=progress, on_row=write_row,
-                               workers=args.workers)
+                               workers=args.workers,
+                               done_rows=resume.kept if resume else None)
     summary = {**summarize_closed_book(rows), "run_config": meta}
     out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: summary[k] for k in ("n", "n_error", "strict", "lenient",

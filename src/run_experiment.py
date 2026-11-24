@@ -24,6 +24,7 @@ from src.eval.cross_policy import (cross_policy_ci, joint_policy_ci, paired_infe
 from src.eval.annotations import annotation_report, annotations_sha256
 from src.eval.full_context import run_full_context, summarize_full_context
 from src.eval.progress import ProgressCounter
+from src.eval.resume import load_resume, commit_resume
 from src.tracking.dotenv import load_dotenv
 from src.tracking.run_context import (build_run_context, code_digest, confirm_untracked,
                                       sanitize_model, write_meta,
@@ -390,22 +391,47 @@ def _thread_usage(client) -> tuple[float, int, int]:
             getattr(client, "thread_tokens_out", 0) or 0)
 
 
+def _episode_row(pair, condition, policy, result, run_config, dataset_digest,
+                 model, seed, run_id, client) -> str:
+    return json.dumps({"pair_id": pair.pair_id, "condition": condition,
+                       "policy": policy, "result": result,
+                       "run_config": run_config, "pairs_sha256": dataset_digest,
+                       "model": model, "seed": seed,
+                       "run_id": run_id, "episode_id": result.get("episode_id"),
+                       # This episode's own spend: sum it for a run total.
+                       "episode_cost_usd": result["episode_usage"]["cost_usd"],
+                       # RUNNING total of the whole client at write time.
+                       # Never sum this column (2026-11-21: summing it
+                       # overstated the pilot ~25x); see src.eval.cost.
+                       "total_cost_usd": client.total_cost_usd},
+                      default=str) + "\n"
+
+
 def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  out_path: Path | None, tracker, run_id: str,
                  confidence_threshold: float = 0.3,
                  evidence_patience: int = 2, conf_patience: int = 2,
                  max_turns: int = 15, run_config: dict | None = None,
-                 workers: int = 1, progress: ProgressCounter | None = None):
+                 workers: int = 1, progress: ProgressCounter | None = None,
+                 resume_rows: list[dict] | None = None):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path, --pilot and --calibrate. ``out_path=None``
-    is an in-memory seam. Returns ``(outcomes, episode_results)``; the raw
-    result dicts carry engagement telemetry.
+    is an in-memory seam. Returns ``(outcomes, episode_results)`` over ALL
+    episodes (resumed + new) in pair/condition order; the raw result dicts
+    carry engagement telemetry.
+
+    ``resume_rows`` (see src.eval.resume) are rows already on disk from an
+    interrupted run: their episodes are not re-run, new rows are appended to
+    ``out_path``, and the streak guards count only this session's episodes.
 
     ``workers > 1`` runs episodes concurrently (the client must be thread-safe;
     LLMClient is). Episodes are independent, so this changes wall-clock time
     only: rows are written, classified and logged in the same pair/condition
-    order as a sequential run.
+    order as a sequential run. If the run stops early (crash, Ctrl-C, streak
+    abort), episodes that already finished out of order are still written on
+    the way out, so no paid episode is lost; ``--resume`` keys rows by
+    pair/condition, so their position in the file does not matter.
 
     Per-episode isolation must not launder a systemic failure: a wrong key or
     an unloaded model makes *every* episode fail. After
@@ -416,20 +442,36 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     """
     if workers < 1:
         raise ValueError("workers must be positive")
-    outcomes = []
-    episode_results = []
     dataset_digest = pairs_digest(pairs)
     harness_kwargs = {"max_turns": max_turns, "confidence_threshold": confidence_threshold,
                       "evidence_patience": evidence_patience, "conf_patience": conf_patience}
-    jobs = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
-    episode_idx = 0
+    all_jobs = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
+    stored = {(r["pair_id"], r["condition"]): r["result"] for r in (resume_rows or [])}
+    jobs = [(p, c) for p, c in all_jobs if (p.pair_id, c) not in stored]
+    by_key = {(p.pair_id, c): classify_episode(p, c, stored[(p.pair_id, c)])
+              for p, c in all_jobs if (p.pair_id, c) in stored}
+    new_results: dict = {}
+    running = list(by_key.values())  # cumulative outcomes for tracker logging
+    episode_idx = len(running)
     error_streak = 0
     truncation_streak = 0
     last_error = None
     # Optional in-memory seam for callers; CLI runs always persist rows.
-    handle = (open(out_path, "x", encoding="utf-8") if out_path is not None
-              else contextlib.nullcontext())
+    # A resumed run appends to the file it continues.
+    f = (open(out_path, "a" if resume_rows is not None else "x", encoding="utf-8")
+         if out_path is not None else None)
+    written = set()
+
+    def write(pair, condition, result):
+        if f is None:
+            return
+        f.write(_episode_row(pair, condition, policy, result, run_config,
+                             dataset_digest, model, seed, run_id, client))
+        f.flush()
+        written.add((pair.pair_id, condition))
+
     executor = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    futures = []
     try:
         if executor is None:
             results = (_run_one_episode(p, c, client, policy, model, seed, harness_kwargs)
@@ -437,71 +479,76 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
         else:
             futures = [executor.submit(_run_one_episode, p, c, client, policy, model,
                                        seed, harness_kwargs) for p, c in jobs]
-            results = (f.result() for f in futures)
-        with handle as f:
-            for (pair, condition), result in zip(jobs, results):
-                # Only infrastructure errors count toward the abort streak:
-                # an output-cap truncation is a scored failure (decision
-                # truncation-handling.md), not a broken run.
-                if is_infrastructure_error(result):
-                    error_streak += 1
-                    last_error = result.get("reason")
-                else:
-                    error_streak = 0
-                # Separate cost guard for truncation; scoring is unaffected.
-                truncation_streak = truncation_streak + 1 if is_truncation(result) else 0
-                episode_results.append(result)
-                if f is not None:
-                    f.write(json.dumps({"pair_id": pair.pair_id, "condition": condition,
-                                        "policy": policy, "result": result,
-                                        "run_config": run_config, "pairs_sha256": dataset_digest,
-                                        "model": model, "seed": seed,
-                                        "run_id": run_id, "episode_id": result.get("episode_id"),
-                                        # This episode's own spend: sum it for a run total.
-                                        "episode_cost_usd": result["episode_usage"]["cost_usd"],
-                                        # RUNNING total of the whole client at write time.
-                                        # Never sum this column (2026-11-21: summing it
-                                        # overstated the pilot ~25x); see src.eval.cost.
-                                        "total_cost_usd": client.total_cost_usd},
-                                       default=str) + "\n")
-                    f.flush()
-                outcomes.append(classify_episode(pair, condition, result))
-                episode_idx += 1
-                if progress is not None:
-                    progress.update(errors=int(is_infrastructure_error(result)),
-                                    truncated=int(is_truncation(result)))
-                tracker.log_episode(episode_idx, _episode_counts(outcomes))
-                if error_streak >= _MAX_CONSECUTIVE_ERRORS:
-                    # Rows already written stay on disk for diagnosis; the run
-                    # itself stops rather than reporting a whole set of errors
-                    # as a 0%-success result.
-                    streak = EpisodeErrorStreak(
-                        f"{error_streak} consecutive episode errors; last: "
-                        f"{last_error}. Check the provider credentials, base "
-                        f"URL, and model id before re-running.")
-                    _mark_invalid(out_path, "infrastructure_error_streak", streak)
-                    raise streak
-                if truncation_streak >= _MAX_CONSECUTIVE_TRUNCATIONS:
-                    streak = TruncationStreak(
-                        f"run INVALID: {truncation_streak} consecutive episodes "
-                        f"truncated at the output cap (finish_reason='length', "
-                        f"max_tokens={(run_config or {}).get('max_tokens')}). "
-                        f"Likely cause: the output cap is misconfigured; check "
-                        f"<PREFIX>_MAX_TOKENS (default {AGENT_MAX_TOKENS}) before "
-                        f"re-running.")
-                    _mark_invalid(out_path, "truncation_streak", streak)
-                    raise streak
+            results = (fut.result() for fut in futures)
+        for (pair, condition), result in zip(jobs, results):
+            # Only infrastructure errors count toward the abort streak:
+            # an output-cap truncation is a scored failure (decision
+            # truncation-handling.md), not a broken run.
+            if is_infrastructure_error(result):
+                error_streak += 1
+                last_error = result.get("reason")
+            else:
+                error_streak = 0
+            # Separate cost guard for truncation; scoring is unaffected.
+            truncation_streak = truncation_streak + 1 if is_truncation(result) else 0
+            write(pair, condition, result)
+            new_results[(pair.pair_id, condition)] = result
+            outcome = classify_episode(pair, condition, result)
+            by_key[(pair.pair_id, condition)] = outcome
+            running.append(outcome)
+            episode_idx += 1
+            if progress is not None:
+                progress.update(errors=int(is_infrastructure_error(result)),
+                                truncated=int(is_truncation(result)))
+            tracker.log_episode(episode_idx, _episode_counts(running))
+            if error_streak >= _MAX_CONSECUTIVE_ERRORS:
+                # Rows already written stay on disk for diagnosis; the run
+                # itself stops rather than reporting a whole set of errors
+                # as a 0%-success result.
+                streak = EpisodeErrorStreak(
+                    f"{error_streak} consecutive episode errors; last: "
+                    f"{last_error}. Check the provider credentials, base "
+                    f"URL, and model id before re-running.")
+                _mark_invalid(out_path, "infrastructure_error_streak", streak)
+                raise streak
+            if truncation_streak >= _MAX_CONSECUTIVE_TRUNCATIONS:
+                streak = TruncationStreak(
+                    f"run INVALID: {truncation_streak} consecutive episodes "
+                    f"truncated at the output cap (finish_reason='length', "
+                    f"max_tokens={(run_config or {}).get('max_tokens')}). "
+                    f"Likely cause: the output cap is misconfigured; check "
+                    f"<PREFIX>_MAX_TOKENS (default {AGENT_MAX_TOKENS}) before "
+                    f"re-running.")
+                _mark_invalid(out_path, "truncation_streak", streak)
+                raise streak
     finally:
         if executor is not None:
+            # Running episodes finish (they are already paid for); queued ones
+            # are cancelled.
             executor.shutdown(wait=True, cancel_futures=True)
+            # Early exit: persist episodes that finished out of order so a
+            # resume does not buy them again.
+            for (pair, condition), fut in zip(jobs, futures):
+                if ((pair.pair_id, condition) in written or not fut.done()
+                        or fut.cancelled() or fut.exception() is not None):
+                    continue
+                write(pair, condition, fut.result())
+        if f is not None:
+            f.close()
         if progress is not None:
             progress.close()
+    outcomes, episode_results = [], []
+    for p, c in all_jobs:
+        k = (p.pair_id, c)
+        outcomes.append(by_key[k])
+        episode_results.append(new_results[k] if k in new_results else stored[k])
     return outcomes, episode_results
 
 
-def _episode_progress(pairs, label: str, client) -> ProgressCounter:
-    """stderr episode counter (2 twins per pair) for CLI runs; display only."""
-    return ProgressCounter(2 * len(pairs), f"episodes [{label}]",
+def _episode_progress(pairs, label: str, client, done: int = 0) -> ProgressCounter:
+    """stderr episode counter (2 twins per pair, minus ``done`` resumed
+    episodes) for CLI runs; display only."""
+    return ProgressCounter(2 * len(pairs) - done, f"episodes [{label}]",
                            cost_fn=lambda: getattr(client, "total_cost_usd", 0.0))
 
 
@@ -519,6 +566,40 @@ def _build_progress_printer(every: int = 100):
               f"({elapsed / 60:.1f} min elapsed, ~{left / 60:.0f} min left; "
               f"offline, no judge calls yet)", file=sys.stderr, flush=True)
     return report
+
+
+def _episode_key(row: dict):
+    return (row.get("pair_id"), row.get("condition"))
+
+
+def _load_episode_resume(path, run_config: dict):
+    """Validate a partial episode file for --resume (reads only)."""
+    state = load_resume(path, key=_episode_key,
+                        needs_retry=lambda r: is_infrastructure_error(r.get("result") or {}),
+                        expected_config=run_config)
+    print(f"resuming {path}: {len(state.kept)} episode(s) kept, "
+          f"{len(state.retry)} errored episode(s) to re-run"
+          + (", torn last line dropped" if state.torn is not None else ""),
+          file=sys.stderr, flush=True)
+    return state
+
+
+def _commit_episode_resume(state, session: dict | None = None) -> None:
+    """Archive the streak-abort marker (its error rows are being re-run) and
+    rewrite the file without error rows; see src.eval.resume."""
+    marker = invalid_marker(state.path)
+    if marker.exists():
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        marker.rename(marker.with_name(f"{marker.name}.resumed-{ts}"))
+    commit_resume(state, session)
+
+
+def _resume_cost_note(episode_results, client) -> dict:
+    """Spend over every kept row (all sessions) next to this session's spend."""
+    return {"cost_usd_all_sessions": sum(
+                (r.get("episode_usage") or {}).get("cost_usd") or 0.0
+                for r in episode_results),
+            "cost_usd_this_session": client.total_cost_usd}
 
 
 def _pilot(args, cfg, client) -> int:
@@ -540,18 +621,31 @@ def _pilot(args, cfg, client) -> int:
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     # Model name in the filename: pilots for two models in the same second
     # must not overwrite each other.
-    out_path = Path(f"results/pilot/{args.policy}_{args.split}_"
-                    f"{sanitize_model(cfg.model)}_{timestamp}_{uuid.uuid4().hex[:8]}.jsonl")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    run_config = _run_config(args, cfg, pairs)
+    resume = None
+    if args.resume:
+        out_path = Path(args.resume)
+        resume = _load_episode_resume(out_path, run_config)
+        _commit_episode_resume(resume)
+        run_config, run_id = resume.run_config, resume.run_id or out_path.stem
+    else:
+        out_path = Path(f"results/pilot/{args.policy}_{args.split}_"
+                        f"{sanitize_model(cfg.model)}_{timestamp}_{uuid.uuid4().hex[:8]}.jsonl")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        run_id = out_path.stem
+    print(f"results: {out_path} (resume with --resume {out_path})",
+          file=sys.stderr, flush=True)
     try:
         outcomes, episode_results = run_episodes(
             pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-            out_path=out_path, tracker=NullTracker(), run_id=out_path.stem,
+            out_path=out_path, tracker=NullTracker(), run_id=run_id,
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
             conf_patience=args.conf_patience, max_turns=args.max_turns,
-            run_config=_run_config(args, cfg, pairs), workers=args.workers,
-            progress=_episode_progress(pairs, args.policy, client))
+            run_config=run_config, workers=args.workers,
+            progress=_episode_progress(pairs, args.policy, client,
+                                       done=len(resume.kept) if resume else 0),
+            resume_rows=resume.kept if resume else None)
     except EpisodeErrorStreak as e:
         raise SystemExit(f"pilot ABORTED: {e}")
     summary = aggregate(outcomes, pairs)
@@ -559,9 +653,11 @@ def _pilot(args, cfg, client) -> int:
     # Full aggregate (per-condition success rates, categories incl. exhausted,
     # both-decisions rate and its exhausted-as-abstain sensitivity): the
     # go/no-go criteria need these, not just the within-condition CI.
-    print(json.dumps({"pilot_summary": summary, "max_turns": args.max_turns,
-                      "run_cost_usd": client.total_cost_usd,
-                      "out": str(out_path)}))
+    payload = {"pilot_summary": summary, "max_turns": args.max_turns,
+               "run_cost_usd": client.total_cost_usd, "out": str(out_path)}
+    if resume is not None:
+        payload["resume"] = _resume_cost_note(episode_results, client)
+    print(json.dumps(payload))
     print(json.dumps(engagement))
     return 0
 
@@ -603,23 +699,39 @@ def _calibrate(args, cfg, client) -> int:
             raise SystemExit("evidence patience grid requires positive integers")
         knob = "evidence_patience"
     grid = sorted(set(grid))
-    stem = (f"calibration_{sanitize_model(cfg.model)}_{args.policy}_"
-            f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:8]}")
-    directory = Path("results/pilot")
-    directory.mkdir(parents=True, exist_ok=True)
+    if args.resume:
+        directory, stem = _calibration_stem(args.resume)
+        _check_calibration_resume(directory, stem, grid)
+    else:
+        stem = (f"calibration_{sanitize_model(cfg.model)}_{args.policy}_"
+                f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:8]}")
+        directory = Path("results/pilot")
+        directory.mkdir(parents=True, exist_ok=True)
+    print(f"calibration: {directory / stem} (resume with --resume {directory / stem})",
+          file=sys.stderr, flush=True)
     table = {}
     for value in grid:
         variant = copy.copy(args)
         setattr(variant, knob, value)
         config = _run_config(variant, cfg, pairs)
+        value_path = directory / f"{stem}_{value:g}.jsonl"
+        run_id = f"{stem}_{value:g}"
+        resume = None
+        if args.resume and value_path.exists():
+            # Validate the grid value's file against THIS grid value's config.
+            resume = _load_episode_resume(value_path, config)
+            _commit_episode_resume(resume)
+            config, run_id = resume.run_config, resume.run_id or run_id
         try:
             outcomes, episode_results = run_episodes(
                 pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-                out_path=directory / f"{stem}_{value:g}.jsonl", tracker=NullTracker(),
-                run_id=f"{stem}_{value:g}", confidence_threshold=variant.confidence_threshold,
+                out_path=value_path, tracker=NullTracker(),
+                run_id=run_id, confidence_threshold=variant.confidence_threshold,
                 evidence_patience=variant.evidence_patience, conf_patience=args.conf_patience,
                 max_turns=args.max_turns, run_config=config, workers=args.workers,
-                progress=_episode_progress(pairs, f"{args.policy} {knob}={value:g}", client))
+                progress=_episode_progress(pairs, f"{args.policy} {knob}={value:g}", client,
+                                           done=len(resume.kept) if resume else 0),
+                resume_rows=resume.kept if resume else None)
         except EpisodeErrorStreak as e:
             raise SystemExit(f"calibration ABORTED at {knob}={value:g}: {e}")
         # Infrastructure errors invalidate calibration; truncated episodes do
@@ -647,6 +759,45 @@ def _calibrate(args, cfg, client) -> int:
         "selected": selected, "config": table[selected]["config"]}, indent=2), encoding="utf-8")
     print(json.dumps(table))
     return 0
+
+
+def _load_full_context_resume(path, run_config: dict):
+    state = load_resume(path, key=_episode_key,
+                        needs_retry=lambda r: r.get("status") == "error",
+                        expected_config=run_config)
+    print(f"resuming {path}: {len(state.kept)} call(s) kept, "
+          f"{len(state.retry)} errored call(s) to re-run", file=sys.stderr, flush=True)
+    return state
+
+
+def _calibration_stem(raw: str) -> tuple[Path, str]:
+    """Accept the calibration stem or any of its files; return (dir, stem)."""
+    path = Path(raw)
+    name = path.name
+    for suffix in (".selection.json", ".json", ".jsonl"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    if path.suffix == ".jsonl":
+        # A per-value file: drop its trailing _<value>.
+        name = name.rsplit("_", 1)[0]
+    return path.parent, name
+
+
+def _check_calibration_resume(directory: Path, stem: str, grid) -> None:
+    if (directory / f"{stem}.selection.json").exists():
+        raise SystemExit(f"--resume: calibration {directory / stem} already finished "
+                         f"({stem}.selection.json exists)")
+    existing = sorted(directory.glob(f"{stem}_*.jsonl"))
+    existing = [p for p in existing
+                if not p.name.endswith((".superseded.jsonl",))]
+    if not existing:
+        raise SystemExit(f"--resume: no calibration files match {directory / stem}_*.jsonl")
+    values = {f"{v:g}" for v in grid}
+    stray = [p.name for p in existing if p.stem[len(stem) + 1:] not in values]
+    if stray:
+        raise SystemExit(f"--resume: calibration files {stray} are not in the current "
+                         f"grid {sorted(values)}; pass the original grid")
 
 
 def _read_results(path: str) -> list[dict]:
@@ -917,6 +1068,11 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--split", type=str, default="dev")
     mode.add_argument("--full-context", action="store_true")
     ap.add_argument("--out", type=str, default=None)
+    # Crash resume for episode/pilot/full-context results (a file) and
+    # calibration (its stem or any of its files). See src.eval.resume.
+    ap.add_argument("--resume", type=str, default=None,
+                    help="continue an interrupted run: the results .jsonl "
+                         "(main/--pilot/--full-context) or the calibration stem")
     mode.add_argument("--compare", action="store_true")
     ap.add_argument("--compare-a", type=str, default=None)
     ap.add_argument("--compare-b", type=str, default=None)
@@ -977,6 +1133,11 @@ def main_parsed(argv: list[str], env: dict) -> int:
             ap.error("--hard-quota must be a non-negative integer")
     if args.workers < 1:
         ap.error("--workers must be positive")
+    if args.resume and (args.audit or args.compare):
+        ap.error("--resume applies to episode, --pilot, --calibrate and "
+                 "--full-context runs (an audit uses --resume-audit)")
+    if args.resume and args.out:
+        ap.error("--resume continues the given file; do not also pass --out")
     if min(args.max_turns, args.conf_patience, args.evidence_patience) < 1:
         ap.error("turn and patience budgets must be positive")
     if not 0 <= args.confidence_threshold <= 1:
@@ -1139,32 +1300,71 @@ def main_parsed(argv: list[str], env: dict) -> int:
         pairs = pairs[:args.n]
     print(f"running {len(pairs)} pairs")
 
+    run_config = _run_config(args, cfg, pairs)
+    resume = None
+    if args.resume:
+        # Validate BEFORE tracking setup: a mismatched resume must not open a
+        # wandb run or write meta.
+        resume_path = Path(args.resume)
+        if args.full_context:
+            if resume_path.with_suffix(".summary.json").exists():
+                raise SystemExit(f"--resume: {resume_path} already finished "
+                                 f"({resume_path.with_suffix('.summary.json').name} exists)")
+            resume = _load_full_context_resume(resume_path, run_config)
+        else:
+            resume = _load_episode_resume(resume_path, run_config)
+            summary_name = f"summary_{resume.run_id or resume_path.stem}.json"
+            if resume_path.with_name(summary_name).exists():
+                raise SystemExit(f"--resume: {resume_path} already finished "
+                                 f"({summary_name} exists)")
+
     # --- tracking setup: guard, meta, tracker (episode + full-context runs) ---
-    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed(), _run_config(args, cfg, pairs))
+    provenance = dict(run_config)
+    if resume is not None:
+        provenance["resumed_from"] = str(resume.path)
+    ctx, tracker = resolve_tracking(args, cfg, _fingerprint_seed(), provenance)
     stem = ctx.run_id
     out_path = Path(args.out or f"results/{stem}.jsonl")
+    if resume is not None:
+        session = {"tracking_run_id": ctx.run_id, "meta": str(ctx.meta_path)}
+        if args.full_context:
+            commit_resume(resume, session)
+        else:
+            _commit_episode_resume(resume, session)
+            out_path = resume.path
+            stem = resume.run_id or out_path.stem
+        run_config = resume.run_config
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     if args.full_context:
         # Distinct default path: the control must never clobber the episode
         # results. --out still wins when explicitly given.
-        fc_target = Path(args.out or f"results/{stem}_fullcontext.jsonl")
-        if fc_target.exists():
-            raise SystemExit(f"refusing to overwrite {fc_target}")
-        fc_path = fc_target
+        if resume is not None:
+            fc_path = resume.path
+            fc_run_id = resume.run_id or ctx.run_id
+        else:
+            fc_target = Path(args.out or f"results/{stem}_fullcontext.jsonl")
+            if fc_target.exists():
+                raise SystemExit(f"refusing to overwrite {fc_target}")
+            fc_path = fc_target
+            fc_run_id = ctx.run_id
         fc_path.parent.mkdir(parents=True, exist_ok=True)
-        fc_config = _run_config(args, cfg, pairs)
+        fc_config = run_config
+        print(f"results: {fc_path} (resume with --full-context --resume {fc_path})",
+              file=sys.stderr, flush=True)
         # Rows are written and flushed as each call finishes, so a crash or kill
         # keeps completed (paid) calls. A file without a .summary.json is incomplete.
-        with open(fc_path, "x", encoding="utf-8") as f:
+        with open(fc_path, "a" if resume is not None else "x", encoding="utf-8") as f:
             def write_row(r):
-                r.update(run_id=ctx.run_id, run_config=fc_config)
+                r.update(run_id=fc_run_id, run_config=fc_config)
                 f.write(json.dumps(r, default=str) + "\n")
                 f.flush()
             fc = run_full_context(pairs, client, progress=ProgressCounter(
-                2 * len(pairs), f"full-context {cfg.model}",
+                2 * len(pairs) - (len(resume.kept) if resume else 0),
+                f"full-context {cfg.model}",
                 cost_fn=lambda: client.total_cost_usd), on_row=write_row,
-                workers=args.workers)
+                workers=args.workers,
+                **({"done_rows": resume.kept} if resume is not None else {}))
         fc_summary = summarize_full_context(fc)
         fc_path.with_suffix(".summary.json").write_text(json.dumps(fc_summary, indent=2))
         tracker.log_summary(
@@ -1181,6 +1381,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
         return 0
 
     sp = out_path.with_name(f"summary_{stem}.json")
+    print(f"results: {out_path} (resume with --resume {out_path})",
+          file=sys.stderr, flush=True)
     # Artifacts known before the loop so a mid-run crash can still close the
     # wandb run; finish() skips paths that do not exist yet (summary).
     artifact_paths = [str(out_path), str(sp), str(ctx.meta_path)]
@@ -1188,12 +1390,15 @@ def main_parsed(argv: list[str], env: dict) -> int:
     try:
         outcomes, episode_results = run_episodes(
             pairs, client, policy=args.policy, model=cfg.model, seed=args.seed,
-            out_path=out_path, tracker=tracker, run_id=ctx.run_id,
+            out_path=out_path, tracker=tracker,
+            run_id=stem,
             confidence_threshold=args.confidence_threshold,
             evidence_patience=args.evidence_patience,
             conf_patience=args.conf_patience, max_turns=args.max_turns,
-            run_config=_run_config(args, cfg, pairs), workers=args.workers,
-            progress=_episode_progress(pairs, args.policy, client))
+            run_config=run_config, workers=args.workers,
+            progress=_episode_progress(pairs, args.policy, client,
+                                       done=len(resume.kept) if resume else 0),
+            resume_rows=resume.kept if resume else None)
         summary = aggregate(outcomes, pairs)
         engagement = engagement_summary(episode_results)
         summary["policy_engagement"] = engagement
@@ -1201,6 +1406,11 @@ def main_parsed(argv: list[str], env: dict) -> int:
             "cost_usd": client.total_cost_usd, "cost_known": cfg.price_in is not None and cfg.price_out is not None,
             "tool_calls": sum(r.get("tool_call_count", 0) for r in episode_results),
             "search_calls": sum(r.get("search_calls", 0) for r in episode_results)}
+        if resume is not None:
+            # client totals cover this session only; keep them, and add the
+            # all-session spend summed from every kept row's own usage.
+            summary["resume"] = {**_resume_cost_note(episode_results, client),
+                                 "resume_log": str(resume.path) + ".resume.json"}
         sp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         tracker.log_summary(summary, {"total_cost_usd": client.total_cost_usd,
                                        "total_tokens_in": client.total_tokens_in,
