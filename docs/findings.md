@@ -1,4 +1,4 @@
-# Findings so far (living digest; last updated 2026-11-22)
+# Findings so far (living digest; last updated 2026-11-24)
 
 This page collects the results to date for the poster (Dec 1/3) and the report
 (Dec 4). Every line links to the dated doc that holds the evidence.
@@ -97,10 +97,19 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 
 ## 3. Agent behavior (screens only, nothing here is a result)
 
-- **[screen, 30 questions]** **Memorization is low.**
-  - Closed-book, DeepSeek answered 5/30 (17%) and GLM 2/30 (7%).
-  - This is a lower bound under strict matching.
-  - Source: [retrieval-off-probe](pilot_results/retrieval-off-probe-2026-11-17.md).
+- **[frozen set, 350 pairs, 2026-11-24]** **Memorization is substantial.**
+  This supersedes the 30-question screen (17% / 7%, strict).
+  - Closed-book lenient: DeepSeek 158/347 (45.5%), GLM 134/328 (40.9%);
+    strict 28.5% / 11.6%. Either model: 54.0% of pairs.
+  - Hard stratum is less memorized (GLM strict 3.6%).
+  - GLM lenient is inflated by verbosity (median 16-word answers vs 3).
+  - Source: [controls-findings](pilot_results/controls-findings-2026-11-24.md).
+- **[frozen dev, 100 pairs, DeepSeek, 2026-11-24]** **Full-context ceiling is
+  high; memorized answers did not override abstention.**
+  - Lenient: available 97%, missing abstained 93%, joint 90%, no true leakage.
+    The control had been scored strict-only (62% available) until #21.
+  - Missing twins abstained on 42/43 pairs DeepSeek knows closed-book.
+  - Source: [controls-findings](pilot_results/controls-findings-2026-11-24.md).
 - **[screen, 1 pair]** **Before the fixes, policy instructions were partly
   inert.**
   - GLM reported confidence on 0.07 of turns and DeepSeek on 0.63. GLM looped
@@ -164,7 +173,8 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
    rater is still recommended.
 2. ~~Implement the pending decisions~~ (done 2026-11-22).
 3. Full-context control and closed-book probe (`src.eval.closed_book`) on the
-   frozen set.
+   frozen set. Partly done 2026-11-24: closed-book both models, full-context
+   DeepSeek. Still open: GLM full-context rerun, closed-book truncation decision.
 4. Calibration on 100 dev pairs per model, then freeze the selected values.
 5. Held-out matrix: 3 core policies × 2 models; the 2 ablations on the primary
    model. Then error taxonomy and feature–outcome analysis.
