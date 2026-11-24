@@ -11,6 +11,7 @@ decisions live in `docs/pilot_results/` and the specs.
 | [trial-pair-pilot.md](trial-pair-pilot.md) | Early 5-policy × 2-model pilot on the 16 trial pairs | Run 2026-11-20 |
 | [production-audit.md](production-audit.md) | Production `--audit` (+ `--resume-audit`) → frozen dev/held-out sets | Run 2026-11-21/22 |
 | [manual-audit.md](manual-audit.md) | 30-pair manual audit: seeded stratified sample, blind and draft review pages | Run 2026-11-23 (one author-verified rater) |
+| [remaining-runs-reference.md](remaining-runs-reference.md) | Every remaining live command (setup → controls → calibration split across two machines → held-out → compare → analysis) | Reference 2026-11-24 |
 
 ## Conventions
 

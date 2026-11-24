@@ -20,3 +20,11 @@ Thumbs.db
 
 # Implementation plans stay local (not shared to GitHub)
 docs/superpowers/plans/
+# Frozen production set shared via git (private repo) so every machine runs the
+# same pairs (2026-11-24). Only what runs need; audit logs and caches stay local.
+!src/data/CURRENT_AUDIT
+!src/data/audit_20261122-035722/
+src/data/audit_20261122-035722/*
+!src/data/audit_20261122-035722/dev_pairs.jsonl
+!src/data/audit_20261122-035722/heldout_pairs.jsonl
+!src/data/audit_20261122-035722/pairs_fingerprint.json

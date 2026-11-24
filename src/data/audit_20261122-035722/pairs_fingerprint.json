@@ -1,0 +1,49 @@
+{
+  "sha256": "6380280ba9ffb3de71fd5a5e4e1646c0a9df218f5523d97fa6b304fca8211255",
+  "split_sha256": {
+    "dev": "03f89f3fe4ea0ff73c61e7eb6e3319a1b7eda3e64c93957816bb413ae5cdcf48",
+    "heldout": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5"
+  },
+  "counts": {
+    "dev": 100,
+    "heldout": 250,
+    "rejected": 938
+  },
+  "requested": {
+    "dev": 100,
+    "heldout": 250
+  },
+  "undersized": false,
+  "seed": 0,
+  "yield": {
+    "passed": 902,
+    "candidates": 1840,
+    "rate": 0.4902173913043478
+  },
+  "hard": {
+    "frozen": 88,
+    "quota": 87,
+    "shortfall": 0,
+    "dev": 25,
+    "heldout": 63
+  },
+  "candidates_built": 4000,
+  "stopped_early": true,
+  "audit_cost_usd": 3.1450324000000034,
+  "judge_cache": {
+    "path": "src/data/judge_cache.jsonl",
+    "hits": 77,
+    "misses": 394
+  },
+  "judge_shared": false,
+  "audit_version": "3",
+  "judge": {
+    "model": "moonshotai/Kimi-K3.1-Pro",
+    "base_url": "https://api.sailresearch.com/v1",
+    "temperature": null,
+    "max_tokens": 1024,
+    "api_seed": null
+  },
+  "audit_version_id": "20261122-035722",
+  "resumed": true
+}
