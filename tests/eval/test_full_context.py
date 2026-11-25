@@ -194,3 +194,16 @@ def test_workers_keep_input_order_and_per_row_cost():
     assert llm.max_live > 1
     assert seen[0]["pair_id"] != "p0"  # rows are persisted in completion order
     assert all(abs(r["episode_cost_usd"] - 0.01) < 1e-9 for r in out)
+
+
+def test_done_rows_are_not_reasked_and_keep_input_order():
+    import dataclasses
+    p0, p1 = (dataclasses.replace(make_pair(), pair_id=f"p{i}") for i in range(2))
+    done = [{"pair_id": "p0", "condition": "missing", "status": "refused", "leakage": False}]
+    llm = FakeLLM([{"role": "assistant", "content": "north"}] * 3)
+    seen = []
+    out = run_full_context([p0, p1], llm, done_rows=done, on_row=seen.append)
+    assert len(llm.calls) == 3 and len(seen) == 3  # done row: no call, no write
+    assert [(r["pair_id"], r["condition"]) for r in out] == [
+        ("p0", "available"), ("p0", "missing"), ("p1", "available"), ("p1", "missing")]
+    assert out[1] is done[0]

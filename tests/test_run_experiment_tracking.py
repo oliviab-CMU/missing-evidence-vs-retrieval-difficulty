@@ -1652,7 +1652,12 @@ def test_parallel_error_streak_still_aborts(tmp_path):
     finally:
         rx.Harness = original
         _FakeHarness.fail_after = None
-    assert len((tmp_path / "out.jsonl").read_text().splitlines()) == 5
+    rows = [json.loads(l) for l in (tmp_path / "out.jsonl").read_text().splitlines()]
+    # The 5 in-order errors, plus any episodes that already finished at the
+    # abort (paid, so kept for --resume). How many is timing-dependent.
+    assert len(rows) >= 5
+    assert len({(r["pair_id"], r["condition"]) for r in rows}) == len(rows)
+    assert all(r["result"]["action"] == "error" for r in rows)
 
 
 @pytest.mark.parametrize("argv", [["--audit", "--pilot"], ["--pilot", "--calibrate"],

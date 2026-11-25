@@ -28,12 +28,19 @@ def _is_refusal(text: str) -> bool:
 
 
 def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None,
-                     workers: int = 1) -> list[dict]:
+                     workers: int = 1, done_rows: list[dict] | None = None) -> list[dict]:
     """``progress`` (optional ProgressCounter) is display only. ``on_row(row)`` is
     called as each call finishes (including truncated/error rows) so callers can
     persist results incrementally. ``workers > 1`` runs calls concurrently; the
-    returned rows are in input order (pair, then available/missing)."""
-    items = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
+    returned rows are in input order (pair, then available/missing).
+
+    ``done_rows`` (``--resume``) are rows already on disk: those calls are not
+    re-made, ``on_row`` is not called for them, and they are returned in their
+    input-order position alongside the new rows."""
+    all_items = [(pair, condition) for pair in pairs
+                 for condition in ("available", "missing")]
+    done = {(r["pair_id"], r["condition"]): r for r in (done_rows or [])}
+    items = [(p, c) for p, c in all_items if (p.pair_id, c) not in done]
 
     def one(item):
         pair, condition = item
@@ -78,7 +85,7 @@ def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None,
                 "status": status, "raw_response": content, "error": error,
                 "episode_cost_usd": call_cost(llm) - cost_before}
 
-    def done(row):
+    def finished(row):
         if on_row is not None:
             on_row(row)
         if progress is not None:
@@ -88,7 +95,10 @@ def run_full_context(pairs: list[Pair], llm, progress=None, on_row=None,
                 truncated=int(row["status"] == "truncated"),
                 errors=int(row["status"] == "error"))
 
-    return map_in_order(items, one, workers=workers, on_result=done)
+    new = iter(map_in_order(items, one, workers=workers, on_result=finished))
+    # Positional merge (input order); done rows fill their own slots.
+    return [done[(p.pair_id, c)] if (p.pair_id, c) in done else next(new)
+            for p, c in all_items]
 
 
 def summarize_full_context(results):

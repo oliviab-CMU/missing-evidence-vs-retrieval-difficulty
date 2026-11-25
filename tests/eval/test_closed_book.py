@@ -186,3 +186,63 @@ def test_cli_records_call_settings_and_rejects_bad_workers(tmp_path, monkeypatch
     rc = json.loads(out.read_text().splitlines()[0])["run_config"]
     assert rc["workers"] == 2 and rc["truncation_retries"] == 0
     assert rc["timeout_s"] == 600.0 and rc["reasoning_effort"] is None
+
+
+def _cb_env(monkeypatch):
+    monkeypatch.setenv("SAIL_BASE_URL", "http://fake.invalid")
+    monkeypatch.setenv("SAIL_API_KEY", "fake")
+    monkeypatch.setenv("SAIL_MODEL", "fake/model")
+    monkeypatch.setattr("src.tracking.dotenv.load_dotenv", lambda *a, **k: None)
+
+
+def test_cli_resume_asks_only_unfinished_and_errored_pairs(tmp_path, monkeypatch):
+    from src.pairs.schema import to_jsonl
+    pairs_file = tmp_path / "dev_pairs.jsonl"
+    pairs_file.write_text("".join(
+        to_jsonl(dataclasses.replace(make_pair(), pair_id=f"p{i}")) + "\n" for i in range(4)))
+    _cb_env(monkeypatch)
+    out = tmp_path / "cb.jsonl"
+
+    class Session1(FakeLLM):  # p0 ok, p1 503, killed on p2
+        def chat(self, *a, **k):
+            if len(self.calls) == 1:
+                self.calls.append({})
+                raise LLMError("503")
+            if len(self.calls) == 2:
+                raise KeyboardInterrupt
+            return super().chat(*a, **k)
+    monkeypatch.setattr("src.agents.llm.LLMClient",
+                        lambda cfg: Session1([_reply("north")]))
+    with pytest.raises(KeyboardInterrupt):
+        closed_book.main(["--pairs", str(pairs_file), "--out", str(out)])
+    assert [json.loads(l)["status"] for l in out.read_text().splitlines()] == ["ok", "error"]
+
+    fake = FakeLLM([_reply("north")] * 3)
+    monkeypatch.setattr("src.agents.llm.LLMClient", lambda cfg: fake)
+    # workers may differ between sessions (wall-clock only).
+    assert closed_book.main(["--pairs", str(pairs_file), "--resume", str(out),
+                             "--workers", "2"]) == 0
+    assert len(fake.calls) == 3  # p1 (errored), p2, p3; p0 is not re-asked
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert sorted(r["pair_id"] for r in rows) == ["p0", "p1", "p2", "p3"]
+    assert all(r["status"] == "ok" for r in rows)
+    assert len({json.dumps(r["run_config"], sort_keys=True) for r in rows}) == 1
+    summary = json.loads(out.with_suffix(".summary.json").read_text())
+    assert summary["n"] == 4 and summary["n_error"] == 0
+    assert "503" in out.with_name(out.name + ".superseded.jsonl").read_text()
+    with pytest.raises(SystemExit, match="already finished"):
+        closed_book.main(["--pairs", str(pairs_file), "--resume", str(out)])
+
+
+def test_cli_resume_refuses_different_pairs(tmp_path, monkeypatch):
+    from src.pairs.schema import to_jsonl
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    a.write_text(to_jsonl(make_pair()) + "\n")
+    b.write_text(to_jsonl(dataclasses.replace(make_pair(), pair_id="other")) + "\n")
+    _cb_env(monkeypatch)
+    out = tmp_path / "cb.jsonl"
+    monkeypatch.setattr("src.agents.llm.LLMClient", lambda cfg: FakeLLM([_reply("x")]))
+    closed_book.main(["--pairs", str(a), "--out", str(out)])
+    out.with_suffix(".summary.json").unlink()  # pretend it was interrupted
+    with pytest.raises(SystemExit, match="pairs_sha256"):
+        closed_book.main(["--pairs", str(b), "--resume", str(out)])

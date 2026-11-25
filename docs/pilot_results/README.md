@@ -30,6 +30,7 @@ section updated whenever something was changed for a stated reason.
 | [analysis-tooling-2026-11-23.md](analysis-tooling-2026-11-23.md) | Offline E5.1 error taxonomy + E5.2 feature-outcome tool (`src.eval.analysis`); tested on fakes, not yet run, $0 | 2026-11-23 |
 | [full-context-truncation-2026-11-24.md](full-context-truncation-2026-11-24.md) | Full-context control: truncation recorded (not a crash), incremental writes, lenient-primary scoring, per-row cost; $0 |  2026-11-24 |
 | [controls-findings-2026-11-24.md](controls-findings-2026-11-24.md) | Complete controls, both models: closed-book memorization 43% DeepSeek / 36% GLM lenient (reruns clear truncation errors; run-to-run κ ≥ 0.78); full-context joint 90% DeepSeek / 85% GLM; memorized answers did not override abstention; no real leakage |  2026-11-24 |
+| [resume-runs-2026-11-24.md](resume-runs-2026-11-24.md) | `--resume` for main/pilot/calibration/full-context/closed-book: keep finished rows, re-run errors, refuse config mismatch; early exit keeps out-of-order episodes; $0 | 2026-11-24 |
 | [llm-call-performance-2026-11-24.md](llm-call-performance-2026-11-24.md) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
 
 Cross-experiment digest for the poster/report: [../findings.md](../findings.md).

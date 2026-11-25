@@ -89,6 +89,10 @@ The held-out split cannot be used for calibration.
 Each run writes `results/<unique-run-id>.jsonl`, its summary, and
 `runs/<unique-run-id>/meta.json`. IDs encode policy, split, model, non-default knobs,
 time, and a random suffix. Explicit existing `--out` paths are refused.
+Every row is flushed as it finishes. To continue an interrupted run, repeat the same
+command with `--resume <results file>` (for calibration, its stem). Finished rows are
+kept, infrastructure errors are re-run, and a changed configuration is refused.
+The closed-book probe takes the same flag. `--audit` uses `--resume-audit`.
 Raw episodes include traces, confidence, record state, observed support IDs, tool
 counts, and dataset/configuration provenance. Audit attempts are retained in
 `src/data/audit_verdicts.jsonl`; judge provenance is in the fingerprint.
