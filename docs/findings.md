@@ -12,16 +12,17 @@ wins.
 - **Frozen pair set:** 350 pairs (100 dev, 250 held-out; 88 hard). The manual
   audit passes on validity (29/30).
 - **Code:** every pre-calibration decision is implemented and merged (PRs
-  #12–#22). **#23** (LLM call performance; changes `src/agents/llm.py`, so it
-  changes `code_sha256`) is open and should merge **before** calibration.
+  #12–#23); calibration runs on `code_sha256` `5e4d4255bc31`. **#25** adds
+  `--resume` for interrupted runs (no agent-code change).
 - **Live runs done:**
   - smoke tests on both models (2026-11-23);
   - **controls complete on both models (2026-11-24):** the closed-book probe
     (rerun to clear truncation errors) and the full-context control.
 - **Calibration** was gated on the framework audit; the team chose to start it
-  early (2026-11-24).
-- **No calibration or held-out results exist yet.** Nothing below is an
-  estimate of the research hypothesis.
+  early (2026-11-24). **GLM sweeps done (2026-11-24); DeepSeek evidence pending
+  (Olivia).** Selected values are not frozen until step 8.
+- **No held-out results exist yet.** Nothing below is an estimate of the
+  research hypothesis; dev calibration numbers are for selection only.
 
 ## Next steps (who does what, in order)
 
@@ -43,12 +44,29 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
 | 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
-| 7 | **Calibration** on 100 dev pairs: evidence on both models, confidence on GLM. This also serves as the truncation diagnostic (compare against the pilot's 25/384). | Juliana | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
+| 7 | **Calibration** on 100 dev pairs. **GLM evidence and GLM confidence done 11-24** (see the GLM calibration note below the table); **DeepSeek evidence pending (Olivia).**: evidence on both models, confidence on GLM. This also serves as the truncation diagnostic (compare against the pilot's 25/384). | Juliana | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
 | 8 | Read 5–10 traces per policy on the selected values; freeze the values | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
 | 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
 | 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Juliana | runbook steps 6–6b | (included in 9) |
 | 11 | Results docs, figures, poster content | Claude | — | — |
 | 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
+
+**GLM calibration (2026-11-24, dev, 100 pairs, cap 15, `pairs_sha256` 03f89f3fe4ea, `code_sha256` 5e4d4255bc31). [measured]; selection only, not hypothesis evidence.**
+
+| Sweep | Value: joint lenient (strict) | Selected | Truncated | Engagement | Spend |
+|---|---|---|---|---|---|
+| GLM evidence (patience) | 2: 0.72 (0.63) · 3: 0.74 (0.65) · 4: 0.70 (0.62) · **6: 0.76 (0.66)** | 6 | 0–1 / 200 per value | relation_engaged 1.0 | $1.67 |
+| GLM confidence (threshold) | 0.2: 0.61 (0.50) · 0.3: 0.65 (0.53) · 0.4: 0.67 (0.60) · **0.5: 0.81 (0.68)** | 0.5 | 3–4 / 200 per value | report_turn 1.0 | $2.31 |
+
+- **Truncation check passes for GLM:** at most 2% per value, against the pilot's
+  25/384 (6.5%), so the design doc's GLM ablation caveat is not triggered.
+- **Both selections are the top value of their grids.** The objective may keep
+  improving beyond the grid (patience > 6, threshold > 0.5). Whether to extend
+  the grid or freeze at the edge is a team decision for step 8.
+- Engagement floors (0.5 / 0.8) are met at every value.
+- The confidence sweep was interrupted at 0.3 (21/200 rows) and finished with
+  `--resume` (#25); its `.resume.json` files record that session.
+- Files: `results/pilot/calibration_zai-org-glm-5-3-flash_{evidence_20261124-143439_8858ce59,confidence_20261124-160304_d97f9664}*`.
 
 **Merge rule:** from the start of calibration (step 7) to the end of the
 held-out runs (step 9), merge nothing that touches the agent code that the run
@@ -240,7 +258,8 @@ Merged PRs are on `main`; each has a dated doc in `pilot_results/` or `decisions
 | 11-23 | Smoke tests passed on both models at the current code | Preflight before the controls |
 | 11-24 | Controls run; **#19** (closed-book incremental writes) and **#21** (full-context truncation-safe, lenient-primary, per-row cost) merged | GLM full-context crashed on a truncation; the control had been scored strict-only (62% → 97% lenient) |
 | 11-24 | **#23** no truncation re-ask at temperature 0; SDK retries off + `<PREFIX>_TIMEOUT`; `--workers` for closed-book and full-context; cost counts every attempt; `truncation_retries`/`reasoning_effort` in `run_config` and `--compare` (spec amendment 2026-11-24) | Controls took 75–90 min sequentially; the greedy re-ask doubled every looping GLM call; nested retries let one stalled call take up to 2 h |
-| 11-24 | **#25** (open) `--resume` for main/pilot/calibration/full-context/closed-book runs; finished out-of-order episodes kept on early exit | A crash late in calibration or held-out would have repeated the whole spend |
+| 11-24 | **#25** `--resume` for main/pilot/calibration/full-context/closed-book runs; finished out-of-order episodes kept on early exit | A crash late in calibration or held-out would have repeated the whole spend |
+| 11-24 | GLM calibration (evidence, confidence) complete; results committed | Step 7, Juliana's sweeps; DeepSeek evidence pending |
 | 11-24 | Controls complete: closed-book rerun on both models (DeepSeek at 32768 tokens; GLM with effort medium), GLM full-context run | The first closed-book runs had truncation errors (3/22), so neither covariate was usable; GLM full-context had crashed |
 
 ## 6. Numbers that are stale elsewhere
