@@ -1,0 +1,10 @@
+{
+  "sessions": [
+    {
+      "resumed_at": "2026-11-24T23:30:31+00:00",
+      "rows_kept": 21,
+      "rows_rerun": 0,
+      "torn_line_dropped": false
+    }
+  ]
+}
