@@ -19,8 +19,9 @@ wins.
   - **controls complete on both models (2026-11-24):** the closed-book probe
     (rerun to clear truncation errors) and the full-context control.
 - **Calibration** was gated on the framework audit; the team chose to start it
-  early (2026-11-24). **GLM sweeps done (2026-11-24); DeepSeek evidence pending
-  (Olivia).** Selected values are not frozen until step 8.
+  early (2026-11-24). **All three sweeps done 11-24** (GLM evidence +
+  confidence, DeepSeek evidence). Frozen values are in the calibration notes
+  below the table.
 - **No held-out results exist yet.** Nothing below is an estimate of the
   research hypothesis; dev calibration numbers are for selection only.
 
@@ -44,8 +45,8 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
 | 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
-| 7 | **Calibration** on 100 dev pairs. **GLM evidence and GLM confidence done 11-24** (see the GLM calibration note below the table); **DeepSeek evidence pending (Olivia).**: evidence on both models, confidence on GLM. This also serves as the truncation diagnostic (compare against the pilot's 25/384). | Juliana | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
-| 8 | Read 5–10 traces per policy on the selected values; freeze the values | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
+| 7 | **Calibration** on 100 dev pairs. **Done 11-24, all three sweeps** (GLM evidence + confidence, DeepSeek evidence; see the calibration notes below the table). This also served as the truncation diagnostic (compare against the pilot's 25/384). | Both | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
+| 8 | **Trace review + freeze. DeepSeek evidence traces reviewed 11-24** (see the DeepSeek calibration note). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (GLM)** — team decision to freeze at the grid edge rather than extend (differences at the edge are within noise; deadlines). **Remaining: GLM trace reads (Juliana)**, then the docs-only freeze PR. | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
 | 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
 | 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Juliana | runbook steps 6–6b | (included in 9) |
 | 11 | Results docs, figures, poster content | Claude | — | — |
@@ -67,6 +68,43 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 - The confidence sweep was interrupted at 0.3 (21/200 rows) and finished with
   `--resume` (#25); its `.resume.json` files record that session.
 - Files: `results/pilot/calibration_zai-org-glm-5-3-flash_{evidence_20261124-143439_8858ce59,confidence_20261124-160304_d97f9664}*`.
+
+**DeepSeek calibration (2026-11-24, dev, 100 pairs, cap 15, `pairs_sha256` 03f89f3fe4ea, `code_sha256` 5e4d4255bc31 — matches the GLM sweeps). [measured]; selection only, not hypothesis evidence.**
+
+| Sweep | Value: joint lenient (strict) | Selected | Truncated | Engagement | Spend |
+|---|---|---|---|---|---|
+| DeepSeek evidence (patience) | 2: 0.86 (0.76) · 3: 0.87 (0.78) · 4: 0.87 (0.75) · **6: 0.88 (0.78)** | 6 | 0 / 200 per value | relation_engaged 1.0 | $1.60 |
+
+- **Truncation: 0/200 episodes at every value** — far below the pilot's 6.5%.
+- **Trace review of the selected patience-6 file (11-24):**
+  - **No memory leakage.** All 9 missing-twin unsupported answers reviewed
+    (p0009, p0011, p0024, p0036, p0061, p0089, p0096, p0106, p0213, p0373 —
+    9 with support_read, several near-misses like p0024 answering the gold
+    'Suffolk County' without reading its support): none of them recall the
+    gold answer from memory; wrong answers are plausible same-domain
+    confusions. p0089/p0213 (the flagged near-duplicate pair) both answer
+    'Peter Ala Adjetey' — consistent behavior on both twins.
+  - **The gate fires correctly.** Correct abstentions name the exact missing
+    bridge (e.g. p0008: "no passage stating that county's capital").
+  - **1 forced abstain / 100 available twins** (p0039): the pool's Korean War
+    passages lack the specific "fewest troops" fact — a genuine hard pair,
+    not a mechanism artifact.
+  - **New lenient-match misses found** (same shape as p0060, for the team's
+    step-4 decision list): p0064 answered '1931–1934' vs gold 'between 1931
+    and 1934'; p0075 answered 'Portland, Jamaica' vs gold 'parish of
+    Portland'. Same fact, different surface form; candidates for
+    `pair_annotations.json`.
+  - No search loops; correct available episodes resolve both bridges in ~5
+    turns (mean 4.92).
+- Files: `results/pilot/calibration_deepseek-ai-deepseek-v4-1-flash-1017_evidence_20261124-200235_865b2761*` (PR #27).
+
+**Freeze decision (2026-11-24).** All three sweeps selected the top of their
+pre-specified grids. Team decision (Olivia, 11-24): **freeze at the edge** —
+evidence_patience **6** for both models, confidence_threshold **0.5** for GLM.
+Edge differences are within noise (overlapping Wilson CIs at n=100);
+extending after seeing results would be post-hoc; patience ≥8 starts
+colliding with the 15-turn cap. GLM confidence at 0.5 was the one steep
+monotone trend; if its held-out numbers look off, revisit then.
 
 **Merge rule:** from the start of calibration (step 7) to the end of the
 held-out runs (step 9), merge nothing that touches the agent code that the run

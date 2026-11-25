@@ -139,9 +139,16 @@ The held-out design doc gates calibration on this audit.
 - If it finds an **agent-code** bug, calibration is rerun (about $6). Any such
   fix must be merged before step 5.
 
-## Step 4 – Calibration (about $6 total; can run on two machines in parallel)
+## Step 4 – Calibration (about $6 total; can run on two machines in parallel) ✅ done (2026-11-24)
 
 Uses the 100 dev pairs and a 15-turn cap. It is also the truncation diagnostic.
+
+**Frozen values (team decision 2026-11-24 — freeze at the grid edge):**
+- evidence_patience **6** for both models;
+- confidence_threshold **0.5** for GLM.
+
+All three sweeps ran on identical code and pairs
+(`code_sha256` 5e4d4255bc31, `pairs_sha256` 03f89f3fe4ea).
 
 ### Who runs which sweep
 
@@ -185,6 +192,8 @@ git push -u origin HEAD && gh pr create --fill
 
 1. **Selected values:** `cat results/pilot/calibration_*.selection.json`. The
    `"selected"` field is the value to freeze for each model and policy.
+   - GLM evidence: **6**; GLM confidence: **0.5**; DeepSeek evidence: **6**
+     (all 2026-11-24; frozen at the grid edge, see findings.md).
 2. **Read traces**, 5–10 per policy, on the selected value's file:
 
    ```sh
@@ -199,31 +208,45 @@ git push -u origin HEAD && gh pr create --fill
      second paragraph?
    - does it loop on the same searches?
    - note odd episode ids.
+
+   **Status:** DeepSeek evidence (patience 6) reviewed 11-24 — no memory
+   leakage, no loops, 1/100 forced abstains (a genuinely hard pair), and two
+   new lenient-match misses (p0064, p0075) for the alias-review list; details
+   in findings.md. **GLM traces not yet read (Juliana).**
+   Note: on Windows, run render_trace with `PYTHONIOENCODING=utf-8` set —
+   the pool text is not cp1252-safe.
+
 3. **Freeze.** A docs-only PR writes the calibration results doc, including:
    - the truncation check against the pilot's 25/384 (6.5%) rate;
    - the engagement checks;
    - the frozen values in the spec.
-   
+
+   **Values are frozen (2026-11-24, at the grid edge); the results doc and
+   GLM trace reads are the remaining pieces of this step.**
+
    Docs-only merges do not change the code fingerprint. **If GLM truncation
    stays above 6.5%**, the design doc says to revisit before running GLM's
-   ablation policies.
+   ablation policies. (It does not: at most 2% per value.)
 
 ## Step 5 – Held-out runs (after the freeze is merged, about $10, tracked in wandb)
 
 **Merge no agent-code changes between step 4 and the end of step 5.** Docs-only
 merges are fine. `--compare` refuses runs whose agent code differs.
 
+**Frozen values from step 4:** evidence_patience **6** for both models,
+confidence_threshold **0.5** for GLM.
+
 ```sh
 H=(--split heldout --pairs $A/heldout_pairs.jsonl --max-turns 15 --workers 8)
 # DeepSeek: core policies
 ds  python -m src.run_experiment --policy standard        "${H[@]}"
-ds  python -m src.run_experiment --policy evidence        "${H[@]}" --evidence-patience <DeepSeek value>
+ds  python -m src.run_experiment --policy evidence        "${H[@]}" --evidence-patience 6
 ds  python -m src.run_experiment --policy evidence_record "${H[@]}"
 # GLM (primary): core policies + ablations
 glm python -m src.run_experiment --policy standard        "${H[@]}"
-glm python -m src.run_experiment --policy evidence        "${H[@]}" --evidence-patience <GLM value>
+glm python -m src.run_experiment --policy evidence        "${H[@]}" --evidence-patience 6
 glm python -m src.run_experiment --policy evidence_record "${H[@]}"
-glm python -m src.run_experiment --policy confidence      "${H[@]}" --confidence-threshold <GLM value>
+glm python -m src.run_experiment --policy confidence      "${H[@]}" --confidence-threshold 0.5
 glm python -m src.run_experiment --policy standard        "${H[@]}" --max-turns 8     # turn-budget ablation
 ```
 
