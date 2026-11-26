@@ -10,7 +10,7 @@ from src.eval.stats import clopper_pearson_lower, wilson_ci
 # --- counts for interval estimation ------------------------------------------
 # Rates the decisions want with intervals are reported as k/n here, and
 # `_interval` is the SINGLE place that turns a count into an interval
-# (docs/decisions/thresholds-and-statistics.md: Wilson 95% for rates,
+# (docs/METHODS.md, B4 Thresholds and statistics: Wilson 95% for rates,
 # one-sided 95% Clopper-Pearson lower bound for the engagement floors).
 WILSON = "wilson_95"
 CLOPPER_PEARSON_LOWER = "clopper_pearson_one_sided_lower_95"

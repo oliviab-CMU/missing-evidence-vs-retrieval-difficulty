@@ -2,7 +2,7 @@
 
 Reference values and their provenance:
 
-* Decision doc = docs/decisions/thresholds-and-statistics.md (2026-11-22). Its
+* Decision doc = docs/METHODS.md, B4 Thresholds and statistics (2026-11-22). Its
   numbers are themselves computed, not quoted from a paper; we reproduce them.
 * StatsDirect "Paired Proportions" help page (Armitage & Berry 1994 sputum
   example, 20/12/2/16): Newcombe score interval 0.056156 to 0.329207.
