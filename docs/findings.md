@@ -1,4 +1,4 @@
-# Findings so far (living digest; last updated 2026-11-24)
+# Findings so far (living digest; last updated 2026-11-26)
 
 This page collects the results to date for the poster (Dec 1/3) and the report
 (Dec 4). Every line links to the dated doc that holds the evidence.
@@ -7,7 +7,7 @@ This page collects the results to date for the poster (Dec 1/3) and the report
 and never replaces them. If this page and a source doc disagree, the source doc
 wins.
 
-**Where we are (2026-11-24):**
+**Where we are (2026-11-26):**
 
 - **Frozen pair set:** 350 pairs (100 dev, 250 held-out; 88 hard). The manual
   audit passes on validity (29/30).
@@ -23,8 +23,15 @@ wins.
   DeepSeek evidence 11-24; DeepSeek confidence 11-26). **Values frozen:
   evidence_patience 6 (both models), confidence_threshold 0.5 (both
   models)** — see the calibration notes below the table.
-- **No held-out results exist yet.** Nothing below is an estimate of the
-  research hypothesis; dev calibration numbers are for selection only.
+- **Held-out matrix done (2026-11-26, PR #34; comparisons in the PR after it).**
+  - Each model's best arm beats standard after Holm: **DeepSeek evidence
+    +8.8 pp** (Holm p 4.6e-5) and **GLM confidence +17.2 pp** (Holm p 7e-8).
+    Both also hold under strict scoring.
+  - **GLM evidence_record is −22.8 pp**, from turn-cap hits on missing twins.
+  - Spend was $11.90 for all 9 runs.
+  - Source:
+    [heldout-matrix-2026-11-26](pilot_results/heldout-matrix-2026-11-26.md).
+    Dev calibration numbers are for selection only.
 
 ## Next steps (who does what, in order)
 
@@ -48,8 +55,8 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
 | 7 | **Calibration** on 100 dev pairs. **Done: all four sweeps** (GLM evidence + confidence, DeepSeek evidence 11-24; **DeepSeek confidence 11-26**, added for the primary endpoint — see the calibration notes below the table). | Both | see the remaining-runs reference step 4 | "calibration done" |
 | 8 | **Trace review + freeze. Done 11-26** — all four selected files reviewed (DeepSeek evidence 11-24; GLM evidence, GLM confidence, DeepSeek confidence 11-26; see the trace-review note below). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (both models).** The docs-only freeze PR is the record of this step. | Both | render_trace reads, done | done |
-| 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence (both models) and standard at `--max-turns 8` on GLM | **Olivia** (reassigned 11-26: Olivia's wandb key is verified; Juliana's is still pending, so all eight runs run on Olivia's machine) | runbook step 6 | "held-out done" |
-| 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Olivia | runbook steps 6–6b | (included in 9) |
+| 9 | ~~**Held-out matrix**~~ **Done 11-26 (PR #34, 0 errors, $11.90)**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence (both models) and standard at `--max-turns 8` on GLM | **Olivia** (reassigned 11-26: Olivia's wandb key is verified; Juliana's is still pending, so all eight runs run on Olivia's machine) | runbook step 6 | "held-out done" |
+| 10 | ~~Compare each policy with standard per model; Holm per model; analysis; cost~~ **Done 11-26** (Claude, offline $0): see [heldout-matrix-2026-11-26](pilot_results/heldout-matrix-2026-11-26.md). The GLM memorization covariate still waits on step 3. | Claude | [execution_docs/heldout-analysis.md](execution_docs/heldout-analysis.md) | — |
 | 11 | Results docs, figures, poster content | Claude | — | — |
 | 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
 
@@ -267,7 +274,45 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
     cost was **$0.95**, about $0.0025 per episode.
   - Source: [cost-accounting-fix](pilot_results/cost-accounting-fix-2026-11-21.md).
 
-## 3. Agent behavior and controls (no hypothesis results yet)
+## 2b. Held-out results (hypothesis evidence, 2026-11-26)
+
+The run used 250 held-out pairs, `code_sha256` 5e4d4255bc31 and turn cap 15.
+Each arm is compared with standard on the same model, paired by question.
+Holm uses 3 contrasts per model. Lenient is primary and strict is secondary.
+[measured]. Source:
+[heldout-matrix-2026-11-26](pilot_results/heldout-matrix-2026-11-26.md).
+
+| Model | Arm | Joint lenient | RD vs standard [95% CI] | Holm p (lenient / strict) |
+|---|---|---|---|---|
+| DeepSeek | standard | 0.788 | — | — |
+| DeepSeek | **evidence** | 0.876 | **+0.088** [0.048, 0.131] | 4.6e-5 / 0.004 |
+| DeepSeek | evidence_record | 0.840 | +0.052 [0.014, 0.092] | 0.013 / 0.032 |
+| DeepSeek | confidence | 0.796 | +0.008 [−0.037, 0.054] | 0.73 / 0.41 |
+| GLM | standard | 0.676 | — | — |
+| GLM | **confidence** | 0.848 | **+0.172** [0.112, 0.232] | 7.2e-8 / 8.2e-4 |
+| GLM | evidence | 0.744 | +0.068 [−0.002, 0.137] | 0.057 / 0.46 |
+| GLM | evidence_record | 0.448 | **−0.228** [−0.299, −0.153] | 1.3e-8 / 2.6e-5 |
+| GLM | standard @ 8 turns | 0.300 | descriptive only (`--compare` needs matching `max_turns`) | — |
+
+- **The models fail missing twins in different ways.**
+  - DeepSeek answers without evidence (36/250 under standard). The evidence
+    gate cuts this to 19.
+  - GLM runs out of turns (54/250 under standard). The confidence gate cuts
+    this to 10.
+  - Available-twin success moves by at most 3.2 pp in any arm.
+- **The GLM evidence_record collapse is not bookkeeping overhead** (trace
+  review).
+  - GLM abstained only after calling `flag_unresolved` (119/119); the code does
+    not require this.
+  - In 118/124 turn-cap episodes it never flagged. In 71/124 it repeated an
+    identical search turn near the cap.
+  - Why it behaves this way is *interpretation*, not tested.
+- **Memorization (DeepSeek only, descriptive).** The evidence gain is
+  +11.1 pp on pairs DeepSeek does not know closed-book and +5.7 pp on pairs it
+  knows. Standard is already at 89.6% on the known pairs, so they have little
+  room to improve. The GLM covariate is blocked on step 3.
+
+## 3. Agent behavior and controls
 
 - **[frozen set, 350 pairs, 2026-11-24]** **Memorization is substantial.**
   This supersedes the 30-question screen (17% / 7%, strict).
@@ -344,7 +389,7 @@ Source: [production-audit-2026-11-22.md](pilot_results/production-audit-2026-11-
 | Agent output cap 8192; truncated episodes stay failures, with a `truncated` column | Accepted; implemented (#15) | [decisions/truncation-handling](decisions/truncation-handling.md) |
 | Lenient scoring primary, strict secondary; support (all supporting paragraphs read) as a separate axis | Accepted; implemented (#15) | [decisions/scoring-rule](decisions/scoring-rule.md) |
 | Forced abstains count as their own coverage-loss category; keep the evidence contrast | Accepted; implemented (#15); render-controlled re-run not built | [decisions/evidence-policy-forced-abstains](decisions/evidence-policy-forced-abstains.md) |
-| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15). Holm runs per model (2026-11-23). **To confirm:** the decision text says "families of 4", but `--compare` refuses runs with different `max_turns`, so the cap-8 probe cannot be a contrast. With the agreed matrix the families are **GLM 3** (evidence, evidence_record, confidence) and **DeepSeek 2**; cap 8 is reported descriptively. | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md), [held-out-run-design](decisions/held-out-run-design-2026-11-23.md) |
+| 0.5/0.8 engagement floors; Wilson, mid-p McNemar, Newcombe, Holm | Accepted; implemented (#14, #15). Holm runs per model (2026-11-23). **To confirm:** the decision text says "families of 4", but `--compare` refuses runs with different `max_turns`, so the cap-8 probe cannot be a contrast. With the agreed matrix the families are **GLM 3** (evidence, evidence_record, confidence) and **DeepSeek 2**; cap 8 is reported descriptively. **Updated 2026-11-26:** DeepSeek confidence was added (PR #29), so the families are 3 + 3, and that is what was run. | [decisions/thresholds-and-statistics](decisions/thresholds-and-statistics.md), [held-out-run-design](decisions/held-out-run-design-2026-11-23.md) |
 | Held-out run design: GLM primary model; core = standard/evidence/evidence_record both models; ablations = confidence + cap 8 on GLM; truncation diagnostic folded into calibration; second rater before report | Accepted 2026-11-23 | [decisions/held-out-run-design](decisions/held-out-run-design-2026-11-23.md) |
 
 ## 5. What changed since 2026-11-20, and why
@@ -370,6 +415,9 @@ Merged PRs are on `main`; each has a dated doc in `pilot_results/` or `decisions
 | 11-24 | **#25** `--resume` for main/pilot/calibration/full-context/closed-book runs; finished out-of-order episodes kept on early exit | A crash late in calibration or held-out would have repeated the whole spend |
 | 11-24 | GLM calibration (evidence, confidence) complete; results committed | Step 7, Juliana's sweeps; DeepSeek evidence pending |
 | 11-24 | Controls complete: closed-book rerun on both models (DeepSeek at 32768 tokens; GLM with effort medium), GLM full-context run | The first closed-book runs had truncation errors (3/22), so neither covariate was usable; GLM full-context had crashed |
+| 11-24–26 | DeepSeek evidence and confidence calibration (#27, #30); trace reviews; values frozen at evidence_patience 6 and confidence_threshold 0.5 (#28, #31) | Step 7–8 |
+| 11-26 | **#34** held-out matrix: 9 runs, 0 errors, $11.90 (Olivia) | Step 9 |
+| 11-26 | Held-out comparisons and Holm per model (3 + 3), E5.1/E5.2 analysis, GLM evidence_record trace review (this PR) | Step 10. GLM covariate refused because of 2 closed-book error rows; waits on step 3 |
 
 ## 6. Numbers that are stale elsewhere
 
