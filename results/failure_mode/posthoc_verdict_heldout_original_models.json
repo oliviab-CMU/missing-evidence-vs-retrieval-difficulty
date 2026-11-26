@@ -1,0 +1,41 @@
+{
+  "diagnosis_file": "results/failure_mode/posthoc_diagnose_heldout_original_models.json",
+  "alpha": 0.05,
+  "primary": "lenient joint both-decisions, mid-p McNemar, per model (one pre-registered test per model, not Holm-pooled)",
+  "verdicts": [
+    {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "compare_file": "results/compare/deepseek-ai-deepseek-v4-1-flash-1017_evidence_vs_confidence.json",
+      "predicted_better_gate": "evidence",
+      "rd_evidence_minus_confidence": 0.07999999999999996,
+      "rd_ci": [
+        0.03926711044131146,
+        0.1231485930369815
+      ],
+      "mcnemar_midp_p": 0.00010371580719947815,
+      "verdict": "confirmed",
+      "strict": {
+        "rd": 0.05999999999999994,
+        "mcnemar_midp_p": 0.0070003666914999485,
+        "verdict": "confirmed"
+      }
+    },
+    {
+      "model": "zai-org/GLM-5.3-Flash",
+      "compare_file": "results/compare/zai-org-glm-5-3-flash_evidence_vs_confidence.json",
+      "predicted_better_gate": "confidence",
+      "rd_evidence_minus_confidence": -0.10399999999999998,
+      "rd_ci": [
+        -0.1620874047229614,
+        -0.046027164309474795
+      ],
+      "mcnemar_midp_p": 0.00046000500864878946,
+      "verdict": "confirmed",
+      "strict": {
+        "rd": -0.07599999999999996,
+        "mcnemar_midp_p": 0.005515201485501109,
+        "verdict": "confirmed"
+      }
+    }
+  ]
+}

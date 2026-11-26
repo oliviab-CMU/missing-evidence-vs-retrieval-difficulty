@@ -1,0 +1,51 @@
+{
+  "rule": "unsupported_answer > exhausted -> evidence; exhausted > unsupported_answer -> confidence; tie -> none (missing twins, standard)",
+  "pair_files": [
+    "src/data/audit_20261122-035722/heldout_pairs.jsonl"
+  ],
+  "runs": [
+    {
+      "file": "results/standard_heldout_deepseek-ai-deepseek-v4-1-flash-1017_20261126-103628_d5ba7c04.jsonl",
+      "file_sha256": "54521b23aefb258d57e190b94a6d0b51e953a90ad14d3d3c29f0d57c695a6437",
+      "run_id": "standard_heldout_deepseek-ai-deepseek-v4-1-flash-1017_20261126-103628_d5ba7c04",
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "split": "heldout",
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "n_missing": 250,
+      "missing_counts": {
+        "correct_abstention": 206,
+        "exhausted": 8,
+        "unsupported_answer": 36
+      },
+      "unsupported_answer": 36,
+      "exhausted": 8,
+      "unsupported_share": 0.144,
+      "exhausted_share": 0.032,
+      "predicted_better_gate": "evidence"
+    },
+    {
+      "file": "results/standard_heldout_zai-org-glm-5-3-flash_20261126-120311_04211df3.jsonl",
+      "file_sha256": "9c65c356adbb0904e02f667aba3a954341080c5f81759dc2e12e9a08aa6f9868",
+      "run_id": "standard_heldout_zai-org-glm-5-3-flash_20261126-120311_04211df3",
+      "model": "zai-org/GLM-5.3-Flash",
+      "split": "heldout",
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "n_missing": 250,
+      "missing_counts": {
+        "correct_abstention": 176,
+        "exhausted": 54,
+        "truncated": 4,
+        "unsupported_answer": 16
+      },
+      "unsupported_answer": 16,
+      "exhausted": 54,
+      "unsupported_share": 0.064,
+      "exhausted_share": 0.216,
+      "predicted_better_gate": "confidence"
+    }
+  ]
+}

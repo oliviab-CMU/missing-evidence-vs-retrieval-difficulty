@@ -59,6 +59,11 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 10 | ~~Compare each policy with standard per model; Holm per model; analysis; cost~~ **Done 11-26** (Claude, offline $0): see [heldout-matrix-2026-11-26](pilot_results/heldout-matrix-2026-11-26.md). The GLM memorization covariate still waits on step 3. | Claude | [execution_docs/heldout-analysis.md](execution_docs/heldout-analysis.md) | — |
 | 11 | Results docs, figures, poster content | Claude | — | — |
 | 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
+| 13 | **Generalization extension (agreed 11-26, Juliana + Olivia).** A pre-registered rule (failure mode → better gate) is tested on GLM-5.3 and gemma-4-31B. Spec amendment 2026-11-26; [pre-registration doc](pilot_results/generalization-preregistration-2026-11-26.md). The rule is consistent post hoc on the original models. | — | — | — |
+| 13a | Setup: wandb check, smoke test on both new models | Juliana | [execution_docs/generalization-extension.md](execution_docs/generalization-extension.md) §0 | "smoke OK" |
+| 13b | **Stage A:** standard on dev for both models, then `failure_mode diagnose`. **Push before Stage B.** | Juliana | §Stage A | "Stage A pushed" |
+| 13c | **Stage B:** standard, evidence and confidence held-out for both models, plus closed-book. Hard stop at $150. | Juliana | §Stage B | "Stage B done" |
+| 13d | Comparisons, Holm, verdict, analysis, cross-model figure, results doc | Claude | §Offline analysis | — |
 
 **GLM calibration (2026-11-24, dev, 100 pairs, cap 15, `pairs_sha256` 03f89f3fe4ea, `code_sha256` 5e4d4255bc31). [measured]; selection only, not hypothesis evidence.**
 

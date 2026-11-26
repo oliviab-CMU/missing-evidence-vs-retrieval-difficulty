@@ -13,6 +13,7 @@ decisions live in `docs/pilot_results/` and the specs.
 | [manual-audit.md](manual-audit.md) | 30-pair manual audit: seeded stratified sample, blind and draft review pages | Run 2026-11-23 (one author-verified rater) |
 | [remaining-runs-reference.md](remaining-runs-reference.md) | Every remaining live command (setup → controls → calibration split across two machines → held-out → compare → analysis) | Reference 2026-11-24 |
 | [heldout-analysis.md](heldout-analysis.md) | Offline: held-out `--compare` ×6, Holm per model, `src.eval.analysis`, trace tally (`heldout_trace_tally.py`), cost | Run 2026-11-26 ($0) |
+| [generalization-extension.md](generalization-extension.md) | Pre-registered extension: GLM-5.3 + gemma-4-31B, Stage A (dev diagnosis) → push → Stage B (held-out) → verdict | Ready 2026-11-26 (projected $40–75, cap $150) |
 
 ## Conventions
 
