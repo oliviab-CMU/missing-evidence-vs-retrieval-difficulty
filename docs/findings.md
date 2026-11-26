@@ -45,7 +45,7 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
 | 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
-| 7 | **Calibration** on 100 dev pairs. **Done 11-24, all three sweeps** (GLM evidence + confidence, DeepSeek evidence; see the calibration notes below the table). This also served as the truncation diagnostic (compare against the pilot's 25/384). | Both | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8`, the same with `glm`, and `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | "calibration done" |
+| 7 | **Calibration** on 100 dev pairs. **Done 11-24, all three sweeps** (GLM evidence + confidence, DeepSeek evidence; see the calibration notes below the table). **Added 11-26: DeepSeek confidence sweep (Olivia)** — the primary endpoint contrasts evidence vs confidence, so DeepSeek needs a calibrated threshold too (~$2.3; E3.6 note in the ablation plan). | Both | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8` (done), the same with `glm` (done), `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` (done), `ds python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` (**added 11-26, Olivia**) | "calibration done" |
 | 8 | **Trace review + freeze. DeepSeek evidence traces reviewed 11-24** (see the DeepSeek calibration note). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (GLM)** — team decision to freeze at the grid edge rather than extend (differences at the edge are within noise; deadlines). **Remaining: GLM trace reads (Juliana)**, then the docs-only freeze PR. | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
 | 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
 | 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Juliana | runbook steps 6–6b | (included in 9) |
@@ -105,6 +105,19 @@ Edge differences are within noise (overlapping Wilson CIs at n=100);
 extending after seeing results would be post-hoc; patience ≥8 starts
 colliding with the 15-turn cap. GLM confidence at 0.5 was the one steep
 monotone trend; if its held-out numbers look off, revisit then.
+
+**Calibration addition (2026-11-26).** The team added a **DeepSeek
+confidence** sweep (`ds ... --calibrate --policy confidence
+--threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8`, owner Olivia,
+~$2.3). Why: the primary endpoint (E1.2) contrasts evidence vs
+**confidence**, and DeepSeek previously had no calibrated threshold — its
+held-out matrix had no confidence arm at all. The sweep uses the same grid,
+dev pairs, and code fingerprint as the three done sweeps; it does not reopen
+their freeze. Its selected value is frozen the same way (edge decision
+applies) once it finishes, and it adds a fourth cell to step 9's DeepSeek
+matrix: `--policy confidence --confidence-threshold <selected>`. The Holm
+family for DeepSeek becomes 3 contrasts (evidence, evidence_record,
+confidence vs standard), matching GLM's.
 
 **Merge rule:** from the start of calibration (step 7) to the end of the
 held-out runs (step 9), merge nothing that touches the agent code that the run
