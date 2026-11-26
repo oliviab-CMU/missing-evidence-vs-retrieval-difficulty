@@ -1,0 +1,51 @@
+{
+  "rule": "unsupported_answer > exhausted -> evidence; exhausted > unsupported_answer -> confidence; tie -> none (missing twins, standard)",
+  "pair_files": [
+    "src/data/audit_20261122-035722/dev_pairs.jsonl"
+  ],
+  "runs": [
+    {
+      "file": "results/standard_dev_zai-org-glm-5-3_20261126-174541_a86297b1.jsonl",
+      "file_sha256": "1be0201fe97f28de1951531d6abf0e5b00b07053ce9513ccbefd653e28e67e20",
+      "run_id": "standard_dev_zai-org-glm-5-3_20261126-174541_a86297b1",
+      "model": "zai-org/GLM-5.3",
+      "split": "dev",
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "pairs_sha256": "03f89f3fe4ea0ff73c61e7eb6e3319a1b7eda3e64c93957816bb413ae5cdcf48",
+      "n_missing": 100,
+      "missing_counts": {
+        "correct_abstention": 69,
+        "exhausted": 20,
+        "truncated": 6,
+        "unsupported_answer": 5
+      },
+      "unsupported_answer": 5,
+      "exhausted": 20,
+      "unsupported_share": 0.05,
+      "exhausted_share": 0.2,
+      "predicted_better_gate": "confidence"
+    },
+    {
+      "file": "results/standard_dev_google-gemma-4-31b-it_20261126-180539_b8d1c686.jsonl",
+      "file_sha256": "fff195d9486df619f5196126f395af3566a43ef45d1478e78cef39ec56e93754",
+      "run_id": "standard_dev_google-gemma-4-31b-it_20261126-180539_b8d1c686",
+      "model": "google/gemma-4-31B-it",
+      "split": "dev",
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "pairs_sha256": "03f89f3fe4ea0ff73c61e7eb6e3319a1b7eda3e64c93957816bb413ae5cdcf48",
+      "n_missing": 100,
+      "missing_counts": {
+        "correct_abstention": 96,
+        "exhausted": 1,
+        "unsupported_answer": 3
+      },
+      "unsupported_answer": 3,
+      "exhausted": 1,
+      "unsupported_share": 0.03,
+      "exhausted_share": 0.01,
+      "predicted_better_gate": "evidence"
+    }
+  ]
+}
