@@ -19,9 +19,10 @@ wins.
   - **controls complete on both models (2026-11-24):** the closed-book probe
     (rerun to clear truncation errors) and the full-context control.
 - **Calibration** was gated on the framework audit; the team chose to start it
-  early (2026-11-24). **All three sweeps done 11-24** (GLM evidence +
-  confidence, DeepSeek evidence). Frozen values are in the calibration notes
-  below the table.
+  early (2026-11-24). **All four sweeps done** (GLM evidence + confidence,
+  DeepSeek evidence 11-24; DeepSeek confidence 11-26). **Values frozen:
+  evidence_patience 6 (both models), confidence_threshold 0.5 (both
+  models)** — see the calibration notes below the table.
 - **No held-out results exist yet.** Nothing below is an estimate of the
   research hypothesis; dev calibration numbers are for selection only.
 
@@ -45,8 +46,8 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
 | 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
-| 7 | **Calibration** on 100 dev pairs. **Done 11-24, all three sweeps** (GLM evidence + confidence, DeepSeek evidence; see the calibration notes below the table). **Added 11-26: DeepSeek confidence sweep (Olivia)** — the primary endpoint contrasts evidence vs confidence, so DeepSeek needs a calibrated threshold too (~$2.3; E3.6 note in the ablation plan). | Both | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8` (done), the same with `glm` (done), `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` (done), `ds python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` (**added 11-26, Olivia**) | "calibration done" |
-| 8 | **Trace review + freeze. DeepSeek evidence traces reviewed 11-24** (see the DeepSeek calibration note). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (GLM)** — team decision to freeze at the grid edge rather than extend (differences at the edge are within noise; deadlines). **Remaining: GLM trace reads (Juliana)**, then the docs-only freeze PR. | Both | `python -m src.eval.render_trace results/pilot/<selected file>.jsonl --pairs $A/dev_pairs.jsonl --condition missing` | Claude writes the calibration doc and a docs-only PR with the frozen values |
+| 7 | **Calibration** on 100 dev pairs. **Done: all four sweeps** (GLM evidence + confidence, DeepSeek evidence 11-24; **DeepSeek confidence 11-26**, added for the primary endpoint — see the calibration notes below the table). | Both | see the remaining-runs reference step 4 | "calibration done" |
+| 8 | **Trace review + freeze. Done 11-26** — all four selected files reviewed (DeepSeek evidence 11-24; GLM evidence, GLM confidence, DeepSeek confidence 11-26; see the trace-review note below). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (both models).** The docs-only freeze PR is the record of this step. | Both | render_trace reads, done | done |
 | 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
 | 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Juliana | runbook steps 6–6b | (included in 9) |
 | 11 | Results docs, figures, poster content | Claude | — | — |
@@ -118,6 +119,63 @@ applies) once it finishes, and it adds a fourth cell to step 9's DeepSeek
 matrix: `--policy confidence --confidence-threshold <selected>`. The Holm
 family for DeepSeek becomes 3 contrasts (evidence, evidence_record,
 confidence vs standard), matching GLM's.
+
+**DeepSeek confidence results (2026-11-26, dev, 100 pairs, cap 15, same
+fingerprints — `code_sha256` 5e4d4255bc31, `pairs_sha256` 03f89f3fe4ea,
+run at git `17a38c0`). [measured]; selection only, not hypothesis evidence.**
+
+| Sweep | Value: joint lenient (strict) | Selected | Truncated | Engagement | Spend |
+|---|---|---|---|---|---|
+| DeepSeek confidence (threshold) | 0.2: 0.73 (0.63) · 0.3: 0.77 (0.66) · 0.4: 0.76 (0.69) · **0.5: 0.80 (0.70)** | 0.5 | 1 / 800 total | report_turn 1.0 | $2.22 |
+
+- Unlike the other sweeps, this one shows a genuine abstention-accuracy
+  tradeoff: available stays ~0.98–0.99 while missing-twin abstention climbs
+  0.75 → 0.80.
+- **Frozen: confidence_threshold 0.5 for DeepSeek** (top of grid; the 11-24
+  edge decision applies — 0.77 → 0.80 is within noise at n=100).
+- Files: `results/pilot/calibration_deepseek-ai-deepseek-v4-1-flash-1017_confidence_20261126-074809_9a712136*` (PR #30).
+
+**Trace review of the three remaining selected files (2026-11-26).** GLM
+evidence patience-6, GLM confidence 0.5, DeepSeek confidence 0.5 — all
+diagnostic cases read (non-correct outcomes), plus correct samples, well
+beyond the 5–10 minimum per policy.
+
+- **No pool leakage anywhere.** Cross-checked every gold-answer-on-missing
+  case in all four selected files against the closed-book probe: DeepSeek
+  confidence answered gold on 4 missing twins (p0338 'St. Petersburg',
+  p0024 'Suffolk County', p0059 'Harvey County', p0060 'Catawba County') —
+  **all four are also correct closed-book**, i.e. prior-knowledge
+  *recognition* per the E1.4 partition rule, not leakage. GLM: zero
+  gold-recalls in both policies; DeepSeek evidence: one (p0024).
+- **Mechanism contrast visible in the traces:** the confidence gate admits
+  parametric knowledge (4 recognition cases on DeepSeek) where the evidence
+  gate suppresses it (3 of the 4 same pairs abstain under evidence
+  patience-6). p0338 is the clean example: 12 turns of searching Pinellas
+  County material that never states the largest city, then
+  `answer(text='St. Petersburg', confidence=0.65)`.
+- **GLM evidence (patience 6):** 5 forced abstains / 100 available
+  (p0039, p0076, p0339, p0158, p0167) — all stall-and-abstain on genuinely
+  hard pairs, two without reading either support (p0076, p0339). One
+  turn-cap exhaustion (p0019, 'Ming general Qu Neng'). 3 missing-twin
+  unsupported answers (p0036 '1910', p0089 'Peter Ala Adjetey', p0096
+  '1912') — same plausible-confusion shape as DeepSeek's, no gold recall.
+- **GLM confidence (0.5):** on missing twins, more persistence failures
+  than the evidence policy — 6 turn-cap exhaustions (p0201, p0202, p0084,
+  p0144, p0158, p0159) and 2 truncations (p0039, p0099, p0128) alongside 9
+  unsupported answers; available twins: 3 forced abstains (p0039, p0339,
+  p0004). This is the confidence policy's weaker gate showing up
+  qualitatively: it neither stops as decisively as evidence nor keeps
+  confidence-informed answers as grounded.
+- **Cross-model pair overlap confirms hard pairs:** p0039 and p0339 fail on
+  *both* models under *both* policies — candidate hard-pair covariates for
+  E5.2.
+- No search loops in any of the three files.
+
+**All four calibration sweeps are now selected, reviewed, and frozen:**
+evidence_patience **6** (both models), confidence_threshold **0.5** (both
+models). Step 8's remaining item (the calibration results doc with frozen
+values in the spec) is covered by this note + the reference; held-out (step
+9) can start once the wandb key is fixed.
 
 **Merge rule:** from the start of calibration (step 7) to the end of the
 held-out runs (step 9), merge nothing that touches the agent code that the run

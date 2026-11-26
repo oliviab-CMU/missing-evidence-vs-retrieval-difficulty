@@ -139,16 +139,17 @@ The held-out design doc gates calibration on this audit.
 - If it finds an **agent-code** bug, calibration is rerun (about $6). Any such
   fix must be merged before step 5.
 
-## Step 4 – Calibration ✅ 2026-11-24 sweeps done; DeepSeek confidence added 2026-11-26
+## Step 4 – Calibration ✅ done (all four sweeps; last one 2026-11-26)
 
 Uses the 100 dev pairs and a 15-turn cap. It is also the truncation diagnostic.
 
-**Frozen values (team decision 2026-11-24 — freeze at the grid edge):**
+**Frozen values (team decisions 2026-11-24/26 — freeze at the grid edge):**
 - evidence_patience **6** for both models;
-- confidence_threshold **0.5** for GLM.
+- confidence_threshold **0.5** for both models.
 
-All three sweeps ran on identical code and pairs
-(`code_sha256` 5e4d4255bc31, `pairs_sha256` 03f89f3fe4ea).
+All four sweeps ran on identical code and pairs
+(`code_sha256` 5e4d4255bc31, `pairs_sha256` 03f89f3fe4ea). Trace review of
+all selected files is done (2026-11-24/26; see findings.md).
 
 **Addition (2026-11-26): DeepSeek confidence sweep.** The ablation plan's
 primary endpoint contrasts evidence vs **confidence**, and DeepSeek had no
@@ -169,7 +170,7 @@ team chat before starting.
 | GLM evidence | `glm python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8` | Juliana (done 11-24) |
 | GLM confidence | `glm python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | Juliana (done 11-24) |
 | DeepSeek evidence | `ds python -m src.run_experiment --calibrate --policy evidence --evidence-patience-grid 2,3,4,6 --max-turns 15 --workers 8` | Olivia (done 11-24) |
-| DeepSeek confidence | `ds python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | **Olivia (added 11-26)** |
+| DeepSeek confidence | `ds python -m src.run_experiment --calibrate --policy confidence --threshold-grid 0.2,0.3,0.4,0.5 --max-turns 15 --workers 8` | **Olivia (added 11-26; done 11-26, selected 0.5)** |
 
 Rules for parallel runs:
 - **Same code on both machines.** Run from `main`. Every result row records
@@ -204,7 +205,7 @@ git push -u origin HEAD && gh pr create --fill
    `"selected"` field is the value to freeze for each model and policy.
    - GLM evidence: **6**; GLM confidence: **0.5**; DeepSeek evidence: **6**
      (all 2026-11-24; frozen at the grid edge, see findings.md).
-   - DeepSeek confidence: **pending** (sweep added 11-26; Olivia).
+   - DeepSeek confidence: **0.5** (2026-11-26; same edge decision).
 2. **Read traces**, 5–10 per policy, on the selected value's file:
 
    ```sh
@@ -245,8 +246,7 @@ git push -u origin HEAD && gh pr create --fill
 merges are fine. `--compare` refuses runs whose agent code differs.
 
 **Frozen values from step 4:** evidence_patience **6** for both models,
-confidence_threshold **0.5** for GLM; DeepSeek confidence threshold is set
-by the added 11-26 sweep before its held-out arm runs.
+confidence_threshold **0.5** for both models (DeepSeek from the 11-26 sweep).
 
 ```sh
 H=(--split heldout --pairs $A/heldout_pairs.jsonl --max-turns 15 --workers 8)
@@ -254,7 +254,7 @@ H=(--split heldout --pairs $A/heldout_pairs.jsonl --max-turns 15 --workers 8)
 ds  python -m src.run_experiment --policy standard        "${H[@]}"
 ds  python -m src.run_experiment --policy evidence        "${H[@]}" --evidence-patience 6
 ds  python -m src.run_experiment --policy evidence_record "${H[@]}"
-ds  python -m src.run_experiment --policy confidence      "${H[@]}" --confidence-threshold <DeepSeek value>   # added 11-26
+ds  python -m src.run_experiment --policy confidence      "${H[@]}" --confidence-threshold 0.5   # added 11-26
 # GLM (primary): core policies + ablations
 glm python -m src.run_experiment --policy standard        "${H[@]}"
 glm python -m src.run_experiment --policy evidence        "${H[@]}" --evidence-patience 6
