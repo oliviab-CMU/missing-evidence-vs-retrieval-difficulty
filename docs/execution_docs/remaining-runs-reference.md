@@ -263,8 +263,11 @@ glm python -m src.run_experiment --policy confidence      "${H[@]}" --confidence
 glm python -m src.run_experiment --policy standard        "${H[@]}" --max-turns 8     # turn-budget ablation
 ```
 
-- These can also be split across the two machines: same rules as step 4, and
-  push the results the same way.
+- **Owner (reassigned 2026-11-26): all eight runs on Olivia's machine** —
+  her wandb key is fixed and verified; Juliana's is still pending, so the
+  two-machine split is off. If Juliana fixes her key mid-run, arms can be
+  handed over with the same rules as step 4 (same code, same fingerprint) and
+  resumed with `--resume`.
 - Each run writes `results/<run_id>.jsonl` plus `summary_<run>.json`;
   `ls -t results/*.jsonl` lists them newest first.
 - If a run stops with `run INVALID: 10 consecutive episodes truncated`, don't
