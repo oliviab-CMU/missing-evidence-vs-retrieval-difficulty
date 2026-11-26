@@ -48,8 +48,8 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
 | 7 | **Calibration** on 100 dev pairs. **Done: all four sweeps** (GLM evidence + confidence, DeepSeek evidence 11-24; **DeepSeek confidence 11-26**, added for the primary endpoint — see the calibration notes below the table). | Both | see the remaining-runs reference step 4 | "calibration done" |
 | 8 | **Trace review + freeze. Done 11-26** — all four selected files reviewed (DeepSeek evidence 11-24; GLM evidence, GLM confidence, DeepSeek confidence 11-26; see the trace-review note below). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (both models).** The docs-only freeze PR is the record of this step. | Both | render_trace reads, done | done |
-| 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence and standard at `--max-turns 8` on GLM | Juliana | runbook step 6 | "held-out done" |
-| 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Juliana | runbook steps 6–6b | (included in 9) |
+| 9 | **Held-out matrix**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence (both models) and standard at `--max-turns 8` on GLM | **Olivia** (reassigned 11-26: Olivia's wandb key is verified; Juliana's is still pending, so all eight runs run on Olivia's machine) | runbook step 6 | "held-out done" |
+| 10 | Compare each policy with standard per model; Holm per model; analysis; cost | Olivia | runbook steps 6–6b | (included in 9) |
 | 11 | Results docs, figures, poster content | Claude | — | — |
 | 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
 
