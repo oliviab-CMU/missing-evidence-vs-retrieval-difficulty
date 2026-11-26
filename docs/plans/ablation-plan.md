@@ -380,6 +380,14 @@ does not expose these as axes.
 - **Fixed:** dev pairs, model. `--calibrate` now defaults to the **whole
   100-pair dev split** (not 20), so each grid value is selected on a real
   sample.
+- **Coverage note (2026-11-26):** a DeepSeek **confidence** sweep was added
+  to the plan. Originally only GLM's confidence policy was calibrated
+  (DeepSeek was evidence + evidence_record only in the held-out matrix),
+  but the primary endpoint contrasts evidence vs **confidence**, so an
+  uncalibrated DeepSeek threshold would weaken that contrast on the second
+  model family. Same grid (0.2–0.5), same 100 dev pairs; owner Olivia;
+  ~$2.3 budgeted. The other three sweeps are done (2026-11-24) and frozen at
+  the grid edge.
 - **Metrics (supported):** `--calibrate` selection objective (joint, then
   available, then fewer turns), raw trajectories saved.
 - **Cost (estimated):** ~400 episodes per policy (100 dev × 4 grid values) ≈
@@ -533,6 +541,12 @@ and no adjusted-significance machinery is implemented. Commit the following
   standard, and evidence vs confidence), reported as a paired-question
   difference with a 95% bootstrap CI. Everything else is **secondary** or
   **exploratory**.
+- **Contrast inventory (amended 2026-11-26 with the DeepSeek confidence
+  arm, E3.6 note):** evidence vs standard and evidence vs confidence now run
+  on **both** model families; evidence_record vs standard is the third
+  contrast per model. The Holm families are 3 contrasts for DeepSeek and 3
+  for GLM (the 8-turn GLM ablation stays descriptive), replacing the earlier
+  2-and-3 split recorded before the DeepSeek confidence arm existed.
 - **CIs, not p-values.** Report point estimates and 95% bootstrap CIs for every
   contrast. Secondary comparisons are labelled descriptive; do not claim
   statistical significance for them.
