@@ -1,0 +1,324 @@
+{
+  "primary_metric": "lenient",
+  "n_pairs": 250,
+  "by_condition": {
+    "available": {
+      "n": 250,
+      "success_rate": 0.956,
+      "success_rate_strict": 0.752,
+      "success_rate_lenient": 0.956,
+      "success_rate_exhausted_as_abstain": 0.956,
+      "mean_turns": 5.3,
+      "mean_turns_to_abstain": 8.0,
+      "categories": {
+        "correct_lenient_only": 51,
+        "correct_supported": 188,
+        "unsupported_answer": 10,
+        "forced_abstention": 1
+      },
+      "status_counts": {
+        "correct": 239,
+        "incorrect": 11,
+        "truncated": 0,
+        "error": 0
+      },
+      "forced_stops": {
+        "k": 1,
+        "n": 250,
+        "rate": 0.004,
+        "interval_method": "wilson_95",
+        "interval": {
+          "lo": 0.0007064475340650966,
+          "hi": 0.022305785565415914
+        }
+      },
+      "correct_with_support_read_rate": 0.932,
+      "correct_with_support_read_rate_strict": 0.74
+    },
+    "missing": {
+      "n": 250,
+      "success_rate": 0.912,
+      "success_rate_strict": 0.912,
+      "success_rate_lenient": 0.912,
+      "success_rate_exhausted_as_abstain": 0.92,
+      "mean_turns": 9.152,
+      "mean_turns_to_abstain": 9.078947368421053,
+      "categories": {
+        "unsupported_answer": 19,
+        "correct_abstention": 228,
+        "exhausted": 2,
+        "truncated": 1
+      },
+      "status_counts": {
+        "correct": 228,
+        "incorrect": 21,
+        "truncated": 1,
+        "error": 0
+      },
+      "forced_stops": {
+        "k": 76,
+        "n": 250,
+        "rate": 0.304,
+        "interval_method": "wilson_95",
+        "interval": {
+          "lo": 0.2503025409687237,
+          "hi": 0.36362971243349046
+        }
+      }
+    }
+  },
+  "both_decisions_rate": 0.876,
+  "both_decisions_rate_strict": 0.692,
+  "both_decisions_rate_exhausted_as_abstain": 0.88,
+  "both_decisions": {
+    "k": 219,
+    "n": 250,
+    "rate": 0.876,
+    "interval_method": "wilson_95",
+    "interval": {
+      "lo": 0.8293682502458599,
+      "hi": 0.9112515085335657
+    }
+  },
+  "both_decisions_strict": {
+    "k": 173,
+    "n": 250,
+    "rate": 0.692,
+    "interval_method": "wilson_95",
+    "interval": {
+      "lo": 0.6322270749710638,
+      "hi": 0.7459617380226854
+    }
+  },
+  "selective": {
+    "answer_accuracy": {
+      "k": 239,
+      "n": 250,
+      "rate": 0.956,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.9229422290276481,
+        "hi": 0.9752562018325064
+      }
+    },
+    "answer_accuracy_strict": {
+      "k": 188,
+      "n": 250,
+      "rate": 0.752,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6949243835691702,
+        "hi": 0.8014484334851256
+      }
+    },
+    "correct_abstain": {
+      "k": 228,
+      "n": 250,
+      "rate": 0.912,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.8703615171695354,
+        "hi": 0.9411686440462184
+      }
+    },
+    "forced_abstain": {
+      "k": 1,
+      "n": 250,
+      "rate": 0.004,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.0007064475340650966,
+        "hi": 0.022305785565415914
+      }
+    },
+    "selective_prediction_recall": {
+      "k": 249,
+      "n": 250,
+      "rate": 0.996,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.9776942144345839,
+        "hi": 0.9992935524659348
+      }
+    },
+    "joint_harmonic_mean": 0.9334817987152034,
+    "joint_harmonic_mean_strict": 0.8243076923076922
+  },
+  "support": {
+    "correct_and_support_read": {
+      "k": 233,
+      "n": 250,
+      "rate": 0.932,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.8938107478142963,
+        "hi": 0.9571140814216397
+      }
+    },
+    "correct_and_support_read_strict": {
+      "k": 185,
+      "n": 250,
+      "rate": 0.74,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6822862349629212,
+        "hi": 0.7904497812792654
+      }
+    }
+  },
+  "sensitivity_non_truncated": {
+    "label": "SENSITIVITY ANALYSIS ONLY: pairs with no truncated twin; the headline keeps truncated episodes as failures",
+    "n_pairs": 249,
+    "both_decisions": {
+      "k": 219,
+      "n": 249,
+      "rate": 0.8795180722891566,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.833215522442236,
+        "hi": 0.9142884703030036
+      }
+    },
+    "both_decisions_strict": {
+      "k": 173,
+      "n": 249,
+      "rate": 0.6947791164658634,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6349811407336561,
+        "hi": 0.7486584745906204
+      }
+    }
+  },
+  "sensitivity_excluding_degenerate": {
+    "label": "SENSITIVITY ANALYSIS ONLY: excludes pairs reviewed as degenerate (hop-1 answer is the final answer; src/eval/pair_annotations.json); the headline keeps every pair",
+    "n_pairs": 249,
+    "excluded_pair_ids": [
+      "p0311"
+    ],
+    "both_decisions": {
+      "k": 218,
+      "n": 249,
+      "rate": 0.8755020080321285,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.8287046793966356,
+        "hi": 0.9108892181872789
+      }
+    },
+    "both_decisions_strict": {
+      "k": 172,
+      "n": 249,
+      "rate": 0.6907630522088354,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6308226602901995,
+        "hi": 0.7449068598727518
+      }
+    },
+    "by_condition": {
+      "available": {
+        "success": {
+          "k": 238,
+          "n": 249,
+          "rate": 0.9558232931726908,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.9226396858629587,
+            "hi": 0.9751561149474616
+          }
+        },
+        "success_strict": {
+          "k": 187,
+          "n": 249,
+          "rate": 0.751004016064257,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.6937525024367407,
+            "hi": 0.80062844514609
+          }
+        }
+      },
+      "missing": {
+        "success": {
+          "k": 227,
+          "n": 249,
+          "rate": 0.9116465863453815,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.8698553636639049,
+            "hi": 0.9409293903719372
+          }
+        },
+        "success_strict": {
+          "k": 227,
+          "n": 249,
+          "rate": 0.9116465863453815,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.8698553636639049,
+            "hi": 0.9409293903719372
+          }
+        }
+      }
+    }
+  },
+  "pair_annotations": {
+    "sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+    "alias_contaminated_pair_ids": [
+      "p0303",
+      "p0520",
+      "p0583",
+      "p0960"
+    ],
+    "degenerate_pair_ids": [
+      "p0311"
+    ],
+    "gold_mismatches": []
+  },
+  "within_condition_paired_ci": {
+    "mean_diff": 0.044,
+    "lo": 0.004,
+    "hi": 0.084
+  },
+  "policy_engagement": {
+    "n": 500,
+    "mean_relations_noted": 2.036,
+    "mean_links_made": 1.574,
+    "mean_successful_relations": 2.03,
+    "mean_successful_links": 1.558,
+    "mean_reports_made": null,
+    "mean_unreported_turns": null,
+    "forced_abstain_rate": 0.154,
+    "relation_engaged_rate": 0.998,
+    "report_turn_rate": null,
+    "relation_engaged": {
+      "k": 499,
+      "n": 500,
+      "rate": 0.998,
+      "interval_method": "clopper_pearson_one_sided_lower_95",
+      "interval": {
+        "lower": 0.9905477177919251
+      }
+    },
+    "report_turns": null,
+    "forced_abstain": {
+      "k": 77,
+      "n": 500,
+      "rate": 0.154,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.12501068027834014,
+        "hi": 0.188265363321054
+      }
+    }
+  },
+  "resources": {
+    "tokens_in": 17557126,
+    "tokens_out": 1043781,
+    "cost_usd": 1.4586306399999946,
+    "cost_known": true,
+    "tool_calls": 12118,
+    "search_calls": 6291
+  }
+}
