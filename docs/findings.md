@@ -43,7 +43,7 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 2 | ~~Rerun the GLM full-context control~~ (done 11-24: joint 85%) | Juliana | — | — |
 | 3 | ~~Closed-book truncations~~: reruns cleared them (DeepSeek 0 errors at 32768 tokens; GLM 2 left with effort medium). **Remaining decision:** exclude p0145/p0550 from GLM covariate analyses or score them "not answered from memory"; record it in the spec. | Team | Decision | the choice |
 | 4 | Decide on **p0060**: the lenient match credits "North Carolina" via the alias "Catawba County, North Carolina". Add it to `pair_annotations.json` (the reviewed list) or leave it as a known limitation. Also check whether p0089 and p0213 are near-duplicates (`src.pairs.inspect`). | Team / Claude | Decision; Claude runs the offline check | the choice |
-| 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. | Juliana | Update `WANDB_API_KEY` in `.env`; test with a tracked smoke | — |
+| 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. **Status 11-26: Olivia's key is fixed and verified on her machine; Juliana's still needs fixing** (update `WANDB_API_KEY` in `.env`; test with a tracked smoke). | Juliana (Olivia done) | — | — |
 | 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
 | 7 | **Calibration** on 100 dev pairs. **Done: all four sweeps** (GLM evidence + confidence, DeepSeek evidence 11-24; **DeepSeek confidence 11-26**, added for the primary endpoint — see the calibration notes below the table). | Both | see the remaining-runs reference step 4 | "calibration done" |
@@ -175,7 +175,7 @@ beyond the 5–10 minimum per policy.
 evidence_patience **6** (both models), confidence_threshold **0.5** (both
 models). Step 8's remaining item (the calibration results doc with frozen
 values in the spec) is covered by this note + the reference; held-out (step
-9) can start once the wandb key is fixed.
+9) can start once Juliana's wandb key is fixed (Olivia's is done, 11-26).
 
 **Merge rule:** from the start of calibration (step 7) to the end of the
 held-out runs (step 9), merge nothing that touches the agent code that the run
