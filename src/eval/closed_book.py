@@ -7,8 +7,8 @@ closed-book can be solved from parametric memory, so an agent "answering" its
 missing twin may be recognition, not retrieval. The flag is a covariate for
 feature-outcome analysis (E5.2); it never enters an agent prompt.
 
-The prompt is the 2026-11-17 probe's verbatim (docs/execution_docs/
-retrieval-off-probe.md), so rates stay comparable with that screen.
+The prompt is the 2026-11-17 probe's verbatim (docs/RUNBOOK.md,
+B1 Retrieval-off probe), so rates stay comparable with that screen.
 
 This is an explicit untracked diagnostic (like --pilot): it writes a local
 JSONL plus summary and spends roughly one short call per pair. Rows are written

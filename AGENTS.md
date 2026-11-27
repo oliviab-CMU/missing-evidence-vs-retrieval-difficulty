@@ -4,11 +4,16 @@ Research question: can search agents distinguish missing evidence from difficult
 retrieval? A matched MuSiQue question has available/missing twins; both decisions
 must succeed. Question pairs, not independent episodes, are the sampling unit.
 
-Read README.md and **docs/superpowers/specs/2026-11-13-ablation-readiness.md** first,
-then its amendment **docs/superpowers/specs/2026-11-18-run-readiness.md** (wins where
-they differ). Together they supersede November 9–12 mechanics and operational
-details; the earlier files are historical. Live procedure: docs/runbook-2026-11-18.md. Do not change methodology without updating the
-current specification and tests together.
+Read README.md first. Documentation is exactly three files:
+
+- **docs/METHODS.md**: the current specification and every accepted decision.
+  Do not change methodology without updating it and the tests together.
+- **docs/RESULTS.md**: findings summary, status and next steps, spend, and a
+  dated log of every live run, review and fix.
+- **docs/RUNBOOK.md**: exact commands for every live procedure and offline analysis.
+
+Superseded dated specs, decision docs and per-run docs live in git history
+(before branch chore/repo-cleanup). Do not recreate per-topic doc files.
 
 ## Hard constraints
 
@@ -34,11 +39,12 @@ current specification and tests together.
 ## Working conventions
 
 **Update docs after major work.** After a feature, experiment-logic fix,
-audit/pipeline change, or decision, add a dated doc to `docs/pilot_results/`
-following its README: purpose, design, results, interpretation, spend, and an
-**Adaptations** section for convention changes. Live procedures get a matching
-`docs/execution_docs/` doc. Results are artifacts (see Layout) — regenerate
-them, never hand-edit.
+audit/pipeline change, or decision, append a dated entry to the Log in
+`docs/RESULTS.md` (purpose, design, results, interpretation, spend, and
+**Adaptations** for convention changes) and update its Summary and Status.
+New or changed live procedures go in `docs/RUNBOOK.md`; methodology changes go
+in `docs/METHODS.md`. One-off helper scripts go in `scripts/`. Results are
+artifacts (see Layout) — regenerate them, never hand-edit.
 
 **Dispatch subagents for well-scoped work.** Prefer focused subagents for
 independent investigations, tests, and isolated feature branches, keeping the
@@ -118,6 +124,9 @@ scientific finding. Do not remove engagement or cost telemetry.
 - src/run_experiment.py: CLI orchestration and experiment validation.
 - modal: optional cloud execution; no live verification during code work.
 - tests: offline mirror tests and FakeLLM utilities.
+- scripts: one-off helper scripts referenced from docs/RUNBOOK.md.
+- docs: METHODS.md, RESULTS.md, RUNBOOK.md; docs/course holds proposal/presentation files.
+- results, src/data: tracked run artifacts and the frozen pair set.
 
 Joint cross-policy CI and per-condition CIs evaluate the research hypothesis.
 Since 2026-11-22 lenient answer matching is primary and strict is secondary,
@@ -127,5 +136,5 @@ available twins are their own category (spec amendment 2026-11-22).
 Within-condition CI is descriptive. Historical category
 premature_refusal is renamed premature_abstention at the tracker boundary.
 Data and results are artifacts: regenerate through the documented pipeline,
-not by hand-editing frozen files. Read the current spec for manual review,
+not by hand-editing frozen files. Read docs/METHODS.md for manual review,
 difficulty strata, calibrated selection objective, and outstanding live checks.

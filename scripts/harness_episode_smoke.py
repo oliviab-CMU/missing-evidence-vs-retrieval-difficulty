@@ -5,7 +5,7 @@ episode (available twin, evidence policy — the most complex policy, exercises
 record reinjection) per agent model with max_turns=8. Verifies the loop
 integrates with the live endpoint: tool calls parsed, tools executed, record
 updated, episode terminates with a sane outcome.
-Run from repo root: python -X utf8 docs/execution_docs/harness_episode_smoke.py
+Run from repo root: python -X utf8 scripts/harness_episode_smoke.py
 """
 import os, json, sys
 sys.stdout.reconfigure(encoding="utf-8")

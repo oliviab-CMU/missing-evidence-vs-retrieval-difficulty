@@ -1,6 +1,6 @@
 """Small-sample statistics for paired binary outcomes (stdlib only).
 
-Implements the reporting frozen in docs/decisions/thresholds-and-statistics.md:
+Implements the reporting frozen in docs/METHODS.md, B4 Thresholds and statistics:
 
 * Decision A: Clopper-Pearson one-sided lower bounds for engagement rates.
 * Decision B: Wilson CIs per cell, exact + mid-p McNemar on paired outcomes,

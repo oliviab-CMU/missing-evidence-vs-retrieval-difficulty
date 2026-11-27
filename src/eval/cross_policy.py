@@ -66,7 +66,7 @@ def joint_policy_ci(a, b, n_boot=10000, seed=0, metric: str = PRIMARY_METRIC):
             "mean_diff": stats[0], "lo": stats[1], "hi": stats[2]}
 
 
-# --- paired inference (docs/decisions/thresholds-and-statistics.md, Decision B) ---
+# --- paired inference (docs/METHODS.md, B4 Thresholds and statistics, Decision B) ---
 
 def _per_pair(outcomes, field: str, condition: str | None) -> dict:
     """pair_id -> success flag; ``condition=None`` gives the joint (both twins) flag."""

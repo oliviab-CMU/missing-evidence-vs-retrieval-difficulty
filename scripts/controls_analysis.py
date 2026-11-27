@@ -1,6 +1,6 @@
 """Reproduce every number in controls-findings-2026-11-24.md (offline, $0).
 
-    python docs/pilot_results/controls_analysis_2026-11-24.py \
+    python scripts/controls_analysis.py \
         --pairs src/data/audit_20261122-035722/dev_pairs.jsonl \
         --closed-book-deepseek results/closed_book/20261124-163350_deepseek-ai-deepseek-v4-1-flash-1017.jsonl \
         --closed-book-glm results/closed_book/20261124-191819_zai-org-glm-5-3-flash.jsonl \
@@ -19,7 +19,7 @@ import argparse, collections, json, math, statistics, sys
 from math import comb
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.eval.annotations import answer_matches  # noqa: E402
 from src.eval.full_context import _is_refusal  # noqa: E402
 from src.run_experiment import load_pairs  # noqa: E402

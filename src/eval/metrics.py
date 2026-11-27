@@ -1,6 +1,6 @@
 """Per-episode outcome classification (spec: 'success requires both decisions').
 
-Scoring rule (amendment 2026-11-22, docs/decisions/scoring-rule.md):
+Scoring rule (amendment 2026-11-22, docs/METHODS.md, B2 Scoring rule):
 
 - ``success`` is the PRIMARY (headline) flag: lenient answer match
   (``answers_match_lenient``, default bidirectional direction).
