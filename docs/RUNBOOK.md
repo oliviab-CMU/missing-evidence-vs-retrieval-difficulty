@@ -32,6 +32,7 @@ offline analysis. Methods live in [METHODS.md](METHODS.md); results live in
   - [B5. Trial-pair pilot](#b5-trial-pair-pilot)
   - [B6. Held-out analysis (offline)](#b6-held-out-analysis-offline)
   - [B7. Generalization extension](#b7-generalization-extension)
+  - [B8. Offline learned-policy analysis (offline, $0)](#b8-offline-learned-policy-analysis-offline-0)
 
 ---
 
@@ -1306,3 +1307,115 @@ python -m src.eval.failure_mode verdict --diagnosis results/failure_mode/diagnos
 Note the GLM-5.3 globs end in `_2*` so that they do not match the GLM-5.3-Flash
 files. The E5.1/E5.2 analysis, the cross-model figure and the results doc
 follow [B6](#b6-held-out-analysis-offline).
+
+## B8. Offline learned-policy analysis (offline, $0)
+
+*Added 2026-11-27. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`.*
+
+**Exploratory, post-hoc analysis of the already-logged runs.** Two learned
+models — a per-turn stopping gate (A) and an episode-level policy selector (B) —
+trained on dev logs, evaluated once on held-out logs. No live runs, no judge
+calls, and **no change to any code the run fingerprint covers** (`src/agents/`,
+`src/env/`): the fingerprint `5e4d4255bc31` stays valid for every existing and
+future live run. Results are reported as exploratory; they are never hypothesis
+evidence.
+
+**Models in scope (11-27):** DeepSeek-V4.1-Flash, GLM-5.3-Flash,
+gemma-4-31B-it. GLM-5.3 is excluded (set aside 11-27).
+
+**Data (all read-only inputs; nothing is regenerated):**
+
+- **Train (dev):** the four calibration sweeps, the dev full-context controls,
+  and the two standard-on-dev runs (gemma, GLM-5.3) — dev pairs only.
+- **Eval (held-out):** the existing held-out arms for the three in-scope models,
+  plus the closed-book files for the memorization covariate.
+
+Every feature is computed from data available at the decision point
+(leakage-guarded; tests enforce this). Outcomes come from the existing scorer —
+no re-judging.
+
+### A. Learned stopping gate
+
+Per-turn model (logistic regression vs gradient-boosted trees; 5-fold CV on dev
+pairs selects) predicting answer-now vs continue/abstain. Applied to held-out
+logged trajectories as a decision-quality analysis: would the learned rule,
+imposed on the observed trajectories, have improved the joint score? The
+off-policy limitation (held-out logs were produced under the existing gates)
+is reported as its own paragraph.
+
+### B. Policy selector
+
+Episode-level model over the first-k-turns prefix (k ∈ {3, 4} by CV) predicting
+which arm (standard/evidence/confidence) scores best on this pair, evaluated
+off-policy against the existing held-out arms. The selector sees only
+trajectory information — never the twin label or the gold answer.
+
+### C. Analysis and figures
+
+Consolidated cross-model analysis for the report (Dec 4) and poster (Dec 1/3):
+pooled hard-pair covariates (e.g. p0039, p0339), confidence-policy reliability
+curves, feature-outcome regressions. Outputs land in
+`results/analysis/learned_gate_<date>/` and a RESULTS.md B31 entry records
+everything, spend $0.
+
+### Commands (after implementation)
+
+Commands live with the implementation; this section will be filled in by the
+plan (the exact module entry points are `src.eval.trajectory_features`, the
+gate trainer, and the selector trainer). All of them are offline and safe to
+run at any time; none touches the agent code.
+
+### Live phase 1: deploy the learned gate (added 2026-11-27; ~$4–6)
+
+**Requires team sign-off and the wandb check before the first command.**
+Projected $4–6, inside the $10–14 live-phase total (hard stop $25). The
+freeze that ran calibration → Stage B has ended, so this step changes agent
+code (new fingerprint) and that is expected.
+
+The gate trained in §A (dev logs only) is wired as a new `--policy learned`:
+the harness stops the agent when the learned gate fires. Feature extraction is
+shared with the offline evaluator (one module, two callers), so the deployed
+gate is exactly the offline-evaluated gate. The existing five policies are
+untouched; the gate model's SHA256 is recorded in `run_config`.
+
+```sh
+A=src/data/audit_20261122-035722
+ds()  { SAIL_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017 SAIL_PRICE_IN=0.07 SAIL_PRICE_OUT=0.22 "$@"; }
+glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 "$@"; }
+gem() { SAIL_MODEL=google/gemma-4-31B-it SAIL_PRICE_IN=0.12 SAIL_PRICE_OUT=0.60 "$@"; }
+
+# smoke first (cents): the learned gate must fire in the smoke episode
+<ds|glm|gem> python -m src.smoke_test --policy learned   # exact flag per implementation plan
+
+# one run per in-scope model, tracked, same judge and scoring as every main run:
+<ds|glm|gem> python -m src.run_experiment --policy learned --split heldout \
+  --pairs $A/heldout_pairs.jsonl --max-turns 15 --workers 8
+```
+
+**Comparison (exploratory, cross-fingerprint).** The new runs have a new
+`code_sha256`; the standard `--compare` refuses them against the old arms by
+design. Use the explicit exploratory mode (added to `src/eval`; flags per the
+implementation plan): it emits the same paired statistics, stamps both
+fingerprints and an `exploratory_cross_fingerprint: true` flag into every
+output, and requires explicit acknowledgment. Compare each model's
+`learned` run against its existing held-out standard / evidence / confidence
+arms. Results go to RESULTS.md **B32**.
+
+### Live phase 2: prompt-intervention v2 (added 2026-11-27; ~$2, optional +$4–6)
+
+**Requires team sign-off.** A revised standard prompt (`--policy standard_v2`)
+motivated by the B28/B30 trace reviews: (a) before abstaining, require at least
+one search touching each bridge entity and one support read (stall-and-abstain);
+(b) commit to an answer once a candidate is supported (persistence failure).
+Post-hoc, exploratory framing.
+
+```sh
+# dev first, all three in-scope models (~$2 total):
+<ds|glm|gem> python -m src.run_experiment --policy standard_v2 --split dev \
+  --pairs $A/dev_pairs.jsonl --max-turns 15 --workers 8
+```
+
+Compare dev-on-dev against the logged standard dev runs via the §Live phase 1
+exploratory comparison path. **If dev shows no improvement, report it and
+stop.** A held-out confirmation (~$4–6) happens only if dev improves — team
+decision on Dec 2–3. Either way the outcome lands in RESULTS.md **B32**.

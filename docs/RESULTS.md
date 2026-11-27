@@ -129,6 +129,23 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 13b | ~~**Stage A:** standard on dev for both models, then `failure_mode diagnose`. **Push before Stage B.**~~ Done 11-26 (Juliana; predictions: GLM-5.3 confidence, gemma evidence) | Juliana | §Stage A | "Stage A pushed" |
 | 13c | ~~**Stage B:** standard, evidence and confidence held-out for both models, plus closed-book.~~ Done 11-26 (Juliana; **both verdicts null**, see B30). Hard stop at $150 respected | Juliana | §Stage B | "Stage B done" |
 | 13d | ~~Comparisons, Holm, verdict, analysis, cross-model figure, results doc~~ Done 11-27 (Claude, $0): verdicts + gemma Holm + E5.1/E5.2 in [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule); GLM-5.3 vs-standard contrasts refused (1 infra error) and closed-book refused (truncation) — set aside by decision 11-27 | Claude | §Offline analysis | — |
+| 14 | **Offline learned-policy analysis (agreed 11-27, Olivia).** Exploratory, post-hoc, $0: two learned models over the logged trajectories of the existing runs. **No live runs, and no change to any code the run fingerprint covers** (`src/agents/`, `src/env/`) — the fingerprint `5e4d4255bc31` stays valid. Train on dev logs only; evaluate once on held-out logs. Reported as exploratory, never hypothesis evidence. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`. | — | — | — |
+| 14a | Feature pipeline: `src/eval/trajectory_features.py` extracts per-turn and episode-prefix features from logged `.jsonl` runs (leakage-guarded: features at turn *t* use only data available at turn *t*). | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) | "features done" |
+| 14b | **(A) Learned stopping gate:** logistic regression vs gradient-boosted trees (CV on dev selects), predicting answer-now vs continue/abstain per turn; applied to held-out logged trajectories as a decision-quality analysis. | Claude | §A. Learned stopping gate | "gate done" |
+| 14c | **(B) Episode-level policy selector:** contextual-bandit framing; predicts best arm (standard/evidence/confidence) from the first-k-turns prefix; off-policy evaluation against the existing held-out arms. | Claude | §B. Policy selector | "selector done" |
+| 14d | Consolidated cross-model analysis + figures (hard-pair covariates, confidence reliability curves) + RESULTS.md B31 entry. Feeds the report (Dec 4) and poster. | Claude | §C. Analysis and figures | — |
+| 14e | **Live phase 1 (added 11-27, needs team sign-off):** wire the trained gate as a new `--policy learned` (shared feature code with the offline eval; existing five policies untouched). **Changes agent code → new fingerprint**; `--compare` gains an explicit exploratory cross-fingerprint mode (flagged in output). | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) §Live phase 1 | "gate wired" |
+| 14f | **Live phase 1 runs:** `--policy learned` on 250 held-out pairs × 3 models (~$4–6). Gate trained on dev only — held-out pairs never in training. Compare (exploratory) vs each model's existing held-out arms. RESULTS B32. | Olivia (tracked, wandb) | §Live phase 1 | "learned runs done" |
+| 14g | **Live phase 2:** prompt-intervention v2 (`--policy standard_v2`) targeting the diagnosed stall-and-abstain and persistence failures; dev test ~$2 first; held-out confirmation only if dev improves (team decision Dec 2–3). | Both | §Live phase 2 | "v2 verdict" |
+
+**Live-phase budget (14e–14g): projected $10–14, hard stop $25.** Both phases are
+exploratory/post-hoc; never mixed with the pre-registered E-endpoint families.
+The freeze that ran from calibration through Stage B has ended (Stage B done
+11-26), so agent-code changes for these steps are allowed; every pre-existing
+run keeps its fingerprint `5e4d4255bc31` and `--compare` still refuses it
+against new-fingerprint runs by default.
+
+**Models in scope for step 14 (11-27 decision):** DeepSeek, GLM-5.3-Flash, gemma (per the three-model analysis scope). GLM-5.3 is excluded — set aside 11-27 after the Sail-503 episode.
 
 **GLM calibration (2026-11-24, dev, 100 pairs, cap 15, `pairs_sha256` 03f89f3fe4ea, `code_sha256` 5e4d4255bc31). [measured]; selection only, not hypothesis evidence.**
 
