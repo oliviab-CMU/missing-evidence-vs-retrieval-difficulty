@@ -56,6 +56,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B30. 2026-11-27 Generalization Stage A + B](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule)
   - [B31. 2026-11-27 Step-14 plan revision (v2)](#b31-2026-11-27-step-14-plan-revision-v2)
   - [B32. 2026-11-27 Offline trajectory-signal analysis](#b32-2026-11-27-offline-trajectory-signal-analysis)
+  - [B33. 2026-11-27 Closed-book exclusion and scoring edge cases](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases)
 
 ---
 
@@ -113,6 +114,13 @@ wins.
   earlier, not from the learned signal. Controller RL is therefore no-go
   before Dec 4. Not hypothesis evidence; no multiplicity correction. Source:
   [B32](#b32-2026-11-27-offline-trajectory-signal-analysis).
+- **GLM-Flash memorization covariate (2026-11-27, descriptive).** GLM-Flash
+  answers 86 of 249 held-out pairs correctly closed-book (lenient). Its
+  confidence-gate gain over standard holds on the pairs it does **not** know
+  (+14.1 pp [6.6, 21.5], n = 163) as well as on known pairs (+22.1 pp
+  [11.8, 32.5], n = 86), so the B28 GLM confidence result is not explained by
+  memorization. evidence_record loses in both strata (−20.9 / −24.5 pp).
+  p0550 is excluded (truncated probe). Source: [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases).
 
 ### Next steps (who does what, in order)
 
@@ -129,15 +137,15 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 |---|---|---|---|---|
 | 1 | ~~Merge #19, #21, #22~~ (done 11-24). Review and merge **#23** (no truncation re-ask, timeouts, `--workers` for controls) **before calibration**: it changes `src/agents/llm.py`, so calibration and held-out must both run on it. Both machines pull `main` afterwards. | Either | GitHub | — |
 | 2 | ~~Rerun the GLM full-context control~~ (done 11-24: joint 85%) | Juliana | — | — |
-| 3 | ~~Closed-book truncations~~: reruns cleared them (DeepSeek 0 errors at 32768 tokens; GLM 2 left with effort medium). **Remaining decision:** exclude p0145/p0550 from GLM covariate analyses or score them "not answered from memory"; record it in the spec. | Team | Decision | the choice |
-| 4 | Decide on **p0060**: the lenient match credits "North Carolina" via the alias "Catawba County, North Carolina". Add it to `pair_annotations.json` (the reviewed list) or leave it as a known limitation. Also check whether p0089 and p0213 are near-duplicates (`src.pairs.inspect`). | Team / Claude | Decision; Claude runs the offline check | the choice |
+| 3 | ~~Closed-book truncations: exclude p0145/p0550 from GLM covariate analyses or score them "not answered from memory"~~ **Decided 11-27 (team): exclude** (they become `not_probed`; covariate n = 348), implemented as `analysis --closed-book-exclude`; METHODS amendment 2026-11-27; GLM-Flash covariate in [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Team | Decision | done |
+| 4 | ~~Decide on p0060; check p0089/p0213~~ **Decided 11-27 (team):** p0060 stays a **known limitation** (1 false-credit episode in all runs, gemma standard dev; no held-out effect; no annotation edit, so stored scores and the Stage A pre-registration stay stable). p0089/p0213 are **not duplicates**; they share a final hop, as 160 of 350 pairs do. METHODS amendment 2026-11-27; [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Team / Claude | Decision; offline check done | done |
 | 5 | **Fix the wandb key.** The 2026-11-23 GLM run got 401, and held-out runs require tracking. **Status 11-26: Olivia's key is fixed and verified on her machine; Juliana's still needs fixing** (update `WANDB_API_KEY` in `.env`; test with a tracked smoke). | Juliana (Olivia done) | — | — |
 | 6 | **Framework audit** verdict (calibration started early by team choice) | Olivia | — | "audit clean" or its findings |
 | 6a | **Before calibration, check the shell env:** the shell must have no `SAIL_MAX_TOKENS` or `SAIL_REASONING_EFFORT` left over from the closed-book reruns (agents use the 8192 default and, for GLM, effort unset as in the pilot), unless the team decides otherwise. Must be the same on both machines and through held-out. | Both | `unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT` | — |
 | 7 | **Calibration** on 100 dev pairs. **Done: all four sweeps** (GLM evidence + confidence, DeepSeek evidence 11-24; **DeepSeek confidence 11-26**, added for the primary endpoint — see the calibration notes below the table). | Both | see the remaining-runs reference step 4 | "calibration done" |
 | 8 | **Trace review + freeze. Done 11-26** — all four selected files reviewed (DeepSeek evidence 11-24; GLM evidence, GLM confidence, DeepSeek confidence 11-26; see the trace-review note below). **Frozen values: evidence_patience 6 (both models), confidence_threshold 0.5 (both models).** The docs-only freeze PR is the record of this step. | Both | render_trace reads, done | done |
 | 9 | ~~**Held-out matrix**~~ **Done 11-26 (PR #34, 0 errors, $11.90)**, 250 pairs, tracked: standard, evidence and evidence_record on both models; confidence (both models) and standard at `--max-turns 8` on GLM | **Olivia** (reassigned 11-26: Olivia's wandb key is verified; Juliana's is still pending, so all eight runs run on Olivia's machine) | runbook step 6 | "held-out done" |
-| 10 | ~~Compare each policy with standard per model; Holm per model; analysis; cost~~ **Done 11-26** (Claude, offline $0): see [B28](#b28-2026-11-26-held-out-matrix). The GLM memorization covariate still waits on step 3. | Claude | [RUNBOOK.md B6](RUNBOOK.md#b6-held-out-analysis-offline) | — |
+| 10 | ~~Compare each policy with standard per model; Holm per model; analysis; cost~~ **Done 11-26** (Claude, offline $0): see [B28](#b28-2026-11-26-held-out-matrix). GLM memorization covariate done 11-27 after the step-3 decision: [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases). | Claude | [RUNBOOK.md B6](RUNBOOK.md#b6-held-out-analysis-offline) | — |
 | 11 | Results docs, figures, poster content | Claude | — | — |
 | 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
 | 13 | **Generalization extension (agreed 11-26, Juliana + Olivia).** A pre-registered rule (failure mode → better gate) is tested on GLM-5.3 and gemma-4-31B. Spec amendment 2026-11-26; [pre-registration doc](#b29-2026-11-26-generalization-pre-registration). The rule is consistent post hoc on the original models. | — | — | — |
@@ -579,6 +587,7 @@ section updated whenever something was changed for a stated reason.
 | [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline | 2026-11-27 |
 | [B31](#b31-2026-11-27-step-14-plan-revision-v2) | Step-14 plan revised: learned gate / selector / live phase replaced by an offline twin-signal analysis (5 cells, numpy logistic, AUC by turn); live phase deferred; pending Olivia sign-off; $0 | 2026-11-27 |
 | [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly), holding on hard pairs too; learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; early abstention + logged arm gains up to +11.6 pp, **but a post-hoc dev-tuned turn cap matches the learned rule in every cell** (checkpoint A); controller RL no-go before Dec 4; $0 | 2026-11-27 |
+| [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Steps 3–4 decided: GLM closed-book error rows excluded (`--closed-book-exclude`), p0060 kept as a limitation, p0089/p0213 not duplicates; GLM-Flash covariate: confidence gain holds on non-memorized pairs (+14.1 pp) as well as memorized (+22.1 pp); $0 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -3476,7 +3485,8 @@ is +11.1 pp [5.1, 17.2] on the 144 pairs it does not know closed-book. On the
 reaches 89.6% on the known pairs, so this stratum has little room to improve.
 The GLM covariate is **blocked**: `src.eval.analysis` refuses GLM's
 closed-book file because it has 2 error rows (p0145, p0550). Unblocking it
-needs the open team decision (findings step 3).
+needs the open team decision (findings step 3). *(Update 2026-11-27: decided
+and run, see [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases).)*
 
 ### Trace review: GLM evidence_record
 
@@ -4128,7 +4138,8 @@ $0. Offline only: no model, judge or container calls.
 - **2026-11-27: GLM-5.3-Flash closed-book was left out of the consolidated
   analysis.** `results/closed_book/20261124-191819_zai-org-glm-5-3-flash.jsonl`
   still has 2 error rows (p0145, p0550), so `src.eval.analysis` refuses it, and
-  the team decision (A1 step 3) is open. It was not worked around. (B30 calls
+  the team decision (A1 step 3) is open. *(Update 2026-11-27: decided; the
+  GLM-Flash covariate is in [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases).)* It was not worked around. (B30 calls
   this covariate "clean"; the file check says otherwise.)
 - **2026-11-27: implementation choices beyond the plan text** (all tested):
   outcome categories use the tracker rename (`premature_abstention`); a turn
@@ -4143,3 +4154,93 @@ $0. Offline only: no model, judge or container calls.
 - **2026-11-27: RUNBOOK B8 commands must run in bash.** The plan's `cell()`
   helper relies on `ls $2` glob expansion, which zsh (the macOS default) does
   not do for unquoted variables.
+
+## B33. 2026-11-27 Closed-book exclusion and scoring edge cases
+
+*Findings steps 3 and 4, decided by the team 2026-11-27 (Juliana, following
+Claude's recommendations). Spec: METHODS amendment 2026-11-27. Branch
+`decisions/closed-book-and-p0060`.*
+
+### Purpose
+
+Close the two open data decisions before the report. One of them was blocking
+the GLM-5.3-Flash memorization covariate since B28.
+
+### Decisions
+
+- **Step 3: exclude p0145/p0550 from the GLM covariate.**
+  - They are the two GLM-5.3-Flash closed-book probes still truncated after
+    the medium-effort rerun. They fall in `not_probed` (covariate n = 348)
+    and stay in every outcome table.
+  - "Score as not answered from memory" was rejected: a truncated probe is no
+    evidence either way.
+  - **Implemented as `src.eval.analysis --closed-book-exclude`**. It drops
+    only the named error rows, records them in provenance, refuses any other
+    error row, and refuses a named pair that is an error row in no file.
+    3 new tests in `tests/eval/test_analysis.py`.
+- **Step 4: p0060 stays a known limitation.**
+  - Lenient containment credits "North Carolina" via the alias "Catawba
+    County, North Carolina".
+  - **Measured across every stored run:** 1 false credit, a gemma standard
+    dev available twin. p0060 is a dev pair, so no held-out number changes.
+  - No `pair_annotations.json` edit: that would change the annotation hash of
+    every stored result and re-score the pre-registered Stage A dev counts
+    for a one-episode effect.
+  - The two lenient under-credits from the trace review (p0064, p0075, dev)
+    are treated the same way.
+- **Step 4 check: p0089/p0213 are not duplicates.**
+  - `src.pairs.inspect` finds no duplicate IDs, pools or question overlap.
+    The two pairs share only the final hop (MuSiQue 55584).
+  - Shared final hops are common: **71 final-hop IDs are shared by 160 of 350
+    pairs**. Pair-level CIs treat pairs as independent, which is a stated
+    limitation.
+
+### GLM-5.3-Flash memorization covariate [measured, descriptive]
+
+Command in RUNBOOK B6. Output `results/analysis/heldout_20261127_cb_glmflash/`.
+Covers the four GLM-Flash held-out runs from B28 plus closed-book
+`20261124-191819` with `--closed-book-exclude p0145 p0550`. p0145 is a dev
+pair, so only p0550 drops out of this held-out analysis: 249 probed pairs, 1
+`not_probed`.
+
+GLM-Flash answers **86/249 (34.5%)** held-out pairs correctly closed-book
+(lenient; strict 36/249).
+
+Joint success (lenient) by stratum, and each policy vs standard within the
+stratum (Newcombe 95%):
+
+| Policy | Known (n = 86) | Unknown (n = 163) | RD vs standard, known | RD vs standard, unknown |
+|---|---|---|---|---|
+| standard | 73.3% | 65.0% | — | — |
+| confidence 0.5 | 95.3% | 79.1% | **+22.1 pp** [11.8, 32.5] | **+14.1 pp** [6.6, 21.5] |
+| evidence p6 | 79.1% | 71.8% | +5.8 pp [−5.8, 17.3] | +6.7 pp [−2.0, 15.4] |
+| evidence_record | 52.3% | 40.5% | −20.9 pp [−32.6, −8.3] | −24.5 pp [−33.2, −15.2] |
+
+Strict, unknown stratum: confidence +6.7 pp [−0.2, 13.5], evidence_record
+−14.7 pp [−22.8, −6.3].
+
+### Interpretation
+
+- **The GLM confidence gain (B28, +17.2 pp) is not a memorization artefact.**
+  It is positive with a CI excluding 0 on the 163 pairs GLM-Flash cannot
+  answer from memory. It is larger on known pairs, which is consistent with
+  a confidence gate working better when the model's prior knowledge is
+  right. This is descriptive and the two strata were not tested against each
+  other.
+- evidence_record's loss (B28) appears in both strata. It comes from the
+  mechanism, not from memorization.
+- Everything here is descriptive (E5.2), not hypothesis evidence. The DeepSeek
+  covariate is in `heldout_20261126_cb_deepseek` (B28).
+
+### Spend
+
+$0. Offline only.
+
+### Adaptations
+
+- **New flag `src.eval.analysis --closed-book-exclude`** (decision above).
+  Without it the behaviour is unchanged: any error row is refused.
+- **`runs/` and `wandb/` are now in `.gitignore`.** They are local tracking
+  caches: per-run `meta.json` and wandb debug logs. Neither teammate has
+  ever committed them, and every result row already carries its
+  `run_config`.

@@ -1129,9 +1129,20 @@ python -m src.eval.analysis --pairs $P --out results/analysis/heldout_20261126_c
   --results <the four DeepSeek runs>
 ```
 
-GLM's closed-book file (`20261124-191819`) is refused because it has 2 error
-rows (p0145, p0550). It stays refused until the team decides how to treat
-those pairs (findings step 3).
+GLM-5.3-Flash's closed-book file (`20261124-191819`) has 2 error rows (p0145,
+p0550). The team decided 2026-11-27 to exclude them from the covariate
+(METHODS amendment 2026-11-27, RESULTS B33). Name them explicitly; any other
+error row is still refused:
+
+```sh
+python -m src.eval.analysis --pairs $P --out results/analysis/heldout_20261127_cb_glmflash \
+  --closed-book results/closed_book/20261124-191819_${GLM}.jsonl \
+  --closed-book-exclude p0145 p0550 \
+  --results results/standard_heldout_${GLM}_20261126-120311_04211df3.jsonl \
+            results/evidence_heldout_${GLM}_evpatience6_20261126-130203_e5e769e2.jsonl \
+            results/evidence_record_heldout_${GLM}_20261126-135746_e008b4d3.jsonl \
+            results/confidence_heldout_${GLM}_thresh0.5_20261126-151104_472ecbd8.jsonl
+```
 
 ### 4. Trace tally (GLM evidence_record review)
 
@@ -1403,9 +1414,9 @@ python -m src.eval.analysis \
 `standard_heldout_${GF}_2*` excludes the `_max_turn8` variant; the `${GF}_`
 globs exclude GLM-5.3 (non-Flash). The `--results` globs must expand to
 exactly 11 runs. Only clean closed-book files are passed: the GLM-5.3-Flash
-file (`20261124-191819`) has 2 error rows (p0145, p0550) and is refused by
-`analysis` until the team decides how to treat them (RESULTS A1 step 3); add
-it here only after that decision. `analysis` refuses mixed or invalid inputs;
+file (`20261124-191819`) has 2 error rows (p0145, p0550). B32 ran before the
+2026-11-27 decision to exclude them, so it is not in this command. To include
+it now, add the file with `--closed-book-exclude p0145 p0550` (see B6). `analysis` refuses mixed or invalid inputs;
 never work around a refusal.
 
 **Post-hoc checks (checkpoint A; turn-cap baseline, hard-vs-easy Q1,

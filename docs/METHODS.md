@@ -756,6 +756,58 @@ standard runs (about 14 M input and 0.9 M output tokens per 500 episodes):
 Check spend after every run with `python -m src.eval.cost`. Check the Sail
 dashboard as well, because the billed tier is set on the account side.
 
+### Amendment 2026-11-27: closed-book error rows and lenient-match edge cases
+
+*Team decisions on findings steps 3 and 4 (RESULTS A1), recorded by Juliana
+2026-11-27. Log: [RESULTS B33](RESULTS.md#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases).*
+
+**1. Closed-book error rows (step 3): exclude, never relabel.**
+- **What:** the GLM-5.3-Flash closed-book probe keeps 2 truncation errors
+  (p0145 dev, p0550 held-out) after the medium-effort rerun. They are
+  **excluded from the memorization covariate**: those pairs fall in the
+  `not_probed` stratum and stay in every outcome table, so the covariate
+  is n = 348.
+- **Rejected alternative:** scoring them "not answered from memory". A
+  truncated probe is no evidence either way.
+- **Implementation:** `src.eval.analysis --closed-book-exclude <pair_id> ...`.
+  - Only the named *error* rows are dropped, and provenance records them per
+    file.
+  - Any other error row is still refused, and so is a named pair that is an
+    error row in no file. The flag therefore cannot drop valid probe rows.
+- **Scope:** the same rule applies to any later closed-book file. Each
+  exclusion is named explicitly on the command line and reported.
+
+**2. p0060 lenient false credit (step 4): known limitation, no annotation edit.**
+- **The issue:** gold "Catawba County" has the alias "Catawba County, North
+  Carolina", so bidirectional lenient containment credits the state "North
+  Carolina".
+- **Measured impact, across every stored run (2026-11-27):** 1 episode, a
+  gemma-4-31B standard *dev* available twin
+  (`standard_dev_google-gemma-4-31b-it_20261126-180539_b8d1c686`). p0060 is a
+  dev pair, so no held-out result is affected. Strict scoring never credits
+  it.
+- **Why not edit `pair_annotations.json`:** it would change the annotation
+  hash every stored result is scored against, and retroactively re-score the
+  pre-registered Stage A dev counts (B29/B30) for a one-episode effect. It
+  is reported as a limitation instead.
+- **The same reasoning covers the two lenient *misses*** found in the trace
+  review: p0064 '1931–1934' vs 'between 1931 and 1934'; p0075 'Portland,
+  Jamaica' vs 'parish of Portland'. These are under-credits, and also dev.
+- **Revisit after Dec 4:** a future audit version should add p0060 to the
+  reviewed list.
+
+**3. p0089 / p0213 (step 4 check): not duplicates; shared final hops are
+pervasive.**
+- `src.pairs.inspect` reports no duplicate pair IDs, pools or question
+  overlap. The two pairs ask different hop-1 questions (Shai Hills / Korle
+  Gonno → Ghana) and share the final hop (MuSiQue 55584, Ghana's Speaker of
+  Parliament).
+- This is common across the frozen set: **71 final-hop IDs are shared by 160
+  of the 350 pairs**. Pairs are therefore not fully independent at the
+  sub-question level. Pair-level CIs treat them as independent, and this is
+  reported as a limitation.
+- Both pairs stay in the set.
+
 ---
 
 # Part B. Accepted decisions
