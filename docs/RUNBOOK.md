@@ -1408,6 +1408,17 @@ file (`20261124-191819`) has 2 error rows (p0145, p0550) and is refused by
 it here only after that decision. `analysis` refuses mixed or invalid inputs;
 never work around a refusal.
 
+**Post-hoc checks (checkpoint A; turn-cap baseline, hard-vs-easy Q1,
+commit-now headroom).** Run after the five cells exist. The script reads each
+cell's run files from its `provenance.json`, checks their sha256, and refuses
+if a refit differs from the saved model:
+
+```sh
+python scripts/twin_signal_posthoc.py --dir $D \
+  --dev-pairs $A/dev_pairs.jsonl --heldout-pairs $A/heldout_pairs.jsonl \
+  --out $D/posthoc_checkpoint_a.json
+```
+
 ### Deferred (not before Dec 4)
 
 The v1 live phase is deferred: `--policy learned`, the cross-fingerprint

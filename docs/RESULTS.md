@@ -102,11 +102,16 @@ wins.
 - **Step 14 offline trajectory-signal analysis done (2026-11-27, exploratory,
   $0).** In all five (model, arm) cells the pre-commit trajectory separates
   the missing from the available twin by turn 3 (held-out AUC 0.66–0.82; the
-  pre-stated rule passes everywhere, gemma narrowly). A learned early-abstention
-  rule added to the logged arm, replayed exactly, gains where the logged gate
-  misses the model's failure mode: GLM-Flash evidence +11.6 pp (all 40 turn-cap
-  misses rescued), DeepSeek confidence +8.4 pp; ≈ 0 elsewhere. Not hypothesis
-  evidence; no multiplicity correction. Source:
+  pre-stated rule passes everywhere, gemma narrowly). The signal also holds on
+  the 63 hard pairs (turn-3 AUC 0.76–0.82 hard vs 0.75–0.84 easy outside
+  gemma), so the agents behave differently on missing evidence than on hard
+  retrieval. Ending long searches with an abstention, replayed exactly, gains
+  +4 to +12 pp joint in three cells (GLM-Flash evidence +11.6, DeepSeek
+  confidence +8.4/+8.8, GLM-Flash confidence +3.6/+4.0). **But a post-hoc
+  check shows a dev-tuned turn cap matches the learned rule in every cell**
+  (learned − turn cap −0.032 to 0.000), so the gain comes from stopping
+  earlier, not from the learned signal. Controller RL is therefore no-go
+  before Dec 4. Not hypothesis evidence; no multiplicity correction. Source:
   [B32](#b32-2026-11-27-offline-trajectory-signal-analysis).
 
 ### Next steps (who does what, in order)
@@ -146,7 +151,7 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 14c | ~~Held-out evaluation: AUC by turn with pair-cluster bootstrap CIs, ΔAUC vs the hand-set signal, pair concordance, outcome-category table, confidence reliability, provenance refusals, CLI. Plan Task 3.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 3 | "evaluation done" |
 | 14d | ~~**Learned abstain-stopping policy (Q4):** abstain at the first pre-commit turn where P(missing) ≥ τ; τ chosen on dev from out-of-fold scores; scored **exactly** on held-out by log replay (an early abstention's outcome is known without a model call). Reported against the logged arm with `stats.paired_comparison`. Plan Task 4.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 4 | "abstain policy done" |
 | 14e | ~~Run the five cells and section C (consolidated E5.1/E5.2 across the in-scope held-out matrix), write RESULTS B32 with the per-cell reading-rule verdict, and fill RUNBOOK B8 commands. Feeds the poster (Dec 1/3) and report (Dec 4). Plan Task 5.~~ **Done 11-27** (Claude, $0): see [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Claude | Plan Task 5 | — |
-| 14f | **Deferred until after Dec 4 (v2):** live `--policy learned` gate, cross-fingerprint compare mode, `standard_v2` prompt intervention, per-episode policy selector, RL on the stopping controller (Sail-affordable; needs a harness change and team decision), RL fine-tuning (needs GPU budget). Prerequisites for each are in spec §7. | — | spec §7 | — |
+| 14f | **Deferred until after Dec 4 (v2):** live `--policy learned` gate, cross-fingerprint compare mode, `standard_v2` prompt intervention, per-episode policy selector, RL on the stopping controller (Sail-affordable, but **checkpoint A 11-27 recommends no-go before Dec 4**: a turn cap matches the learned abstention, and a "commit now" action could address at most 0–10 available twins per cell; see B32 post-hoc checks), RL fine-tuning (needs GPU budget). Prerequisites for each are in spec §7. | — | spec §7 | — |
 
 **Step 14 spends nothing.** v1's live-phase budget ($10–14, hard stop $25) is
 withdrawn along with the live phase; spec §0 gives the reasons. Any later live
@@ -573,7 +578,7 @@ section updated whenever something was changed for a stated reason.
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
 | [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline | 2026-11-27 |
 | [B31](#b31-2026-11-27-step-14-plan-revision-v2) | Step-14 plan revised: learned gate / selector / live phase replaced by an offline twin-signal analysis (5 cells, numpy logistic, AUC by turn); live phase deferred; pending Olivia sign-off; $0 | 2026-11-27 |
-| [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly); learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; learned early abstention + logged arm: GLM-Flash evidence +11.6 pp, DeepSeek confidence +8.4 pp, others ≈ 0; $0 | 2026-11-27 |
+| [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly), holding on hard pairs too; learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; early abstention + logged arm gains up to +11.6 pp, **but a post-hoc dev-tuned turn cap matches the learned rule in every cell** (checkpoint A); controller RL no-go before Dec 4; $0 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4022,8 +4027,10 @@ been made earlier. Turn 3 is the reading for "early".
   these features can separate them, which fits B30: neither gate helped gemma.
   gemma also reports confidence ≥ 0.8 on all 500 confidence-arm episodes, so
   its confidence report carries no signal.
-- **Q4: the learned abstention adds most where the logged gate misses that
-  model's failure mode** (B28). On GLM-Flash evidence it converts all 40
+- **Q4: early abstention adds most where the logged gate misses that model's
+  failure mode** (B28). *Superseded in part by the post-hoc checks below: a
+  dev-tuned turn cap does as well, so the gain is from stopping earlier, not
+  from the learned signal.* On GLM-Flash evidence it converts all 40
   turn-cap missing twins into abstentions (+11.6 pp joint). On DeepSeek
   confidence it removes 24 of 33 unsupported answers (+8.4 pp). Where the
   logged gate already targets the failure (DeepSeek evidence, GLM-Flash
@@ -4041,6 +4048,76 @@ been made earlier. Turn 3 is the reading for "early".
   0.00 and 0.32), which is why a 0.5 threshold does little for it (B28 +0.8
   pp). GLM-Flash's missing-twin confidence clusters at 0.4–0.6 (162/250),
   where its threshold sits.
+
+### Post-hoc checks (checkpoint A review, 2026-11-27)
+
+**Post-hoc: designed after the results above were seen.** Script
+`scripts/twin_signal_posthoc.py`, output
+`results/analysis/twin_signal_20261127/posthoc_checkpoint_a.json`.
+- Nothing new is fitted. Each cell's twin model is refitted deterministically
+  and must equal its saved `model_missing.json`.
+- Run files come from each cell's `provenance.json` and must match its
+  sha256.
+
+**1. Turn-cap baseline for Q4.** The rule: abstain at the first pre-commit
+turn ≥ k, with k ∈ {2…12, never} chosen on dev by the same objective as τ.
+This rule uses no model.
+
+| Cell | k (dev) | Held-out joint: logged / learned / turn cap | Turn cap − logged [Newcombe 95%] | Learned − turn cap [Newcombe 95%] (b/c) |
+|---|---|---|---|---|
+| DeepSeek evidence | 10 | 0.876 / 0.868 / **0.900** | +0.024 [−0.001, +0.051] | −0.032 [−0.067, +0.001] (4/12), mid-p 0.049 |
+| DeepSeek confidence | 7 | 0.796 / 0.880 / 0.884 | +0.088 [+0.045, +0.134] | −0.004 [−0.029, +0.021] (3/4) |
+| GLM-Flash evidence | 8 | 0.744 / 0.860 / 0.860 | +0.116 [+0.066, +0.167] | 0.000 [−0.017, +0.017] (1/1) |
+| GLM-Flash confidence | 9 | 0.848 / 0.884 / 0.888 | +0.040 [+0.014, +0.069] | −0.004 [−0.027, +0.018] (2/3) |
+| gemma standard | 9 | 0.728 / 0.728 / 0.728 | 0.000 | 0.000 |
+
+The learned rule is never better than the turn cap. On DeepSeek evidence it is
+slightly worse: of the available twins it lost, 8 were on hard pairs, against
+4 missing twins rescued there. The +4 to +12 pp Q4 gains come from **ending
+long searches with an abstention**, which a turn count does as well as the
+learned score. Lowering `max_turns` from the pre-registered 15 is a design
+choice for future runs, not a result for this one.
+
+**2. Q1 on hard vs easy pairs** (held-out learned AUC for missing vs
+available; 63 hard pairs, pair bootstrap):
+
+| Cell | t=3 hard | t=3 easy | t=4 hard | t=4 easy |
+|---|---|---|---|---|
+| DeepSeek evidence | 0.77 [0.70, 0.84] | 0.84 [0.80, 0.87] | 0.80 [0.70, 0.89] | 0.87 [0.82, 0.92] |
+| DeepSeek confidence | 0.76 [0.67, 0.84] | 0.75 [0.70, 0.81] | 0.77 [0.63, 0.88] | 0.78 [0.69, 0.85] |
+| GLM-Flash evidence | 0.76 [0.67, 0.85] | 0.80 [0.76, 0.85] | 0.87 [0.79, 0.95] | 0.90 [0.86, 0.93] |
+| GLM-Flash confidence | 0.82 [0.74, 0.89] | 0.76 [0.70, 0.83] | 0.69 [0.53, 0.83] | 0.76 [0.66, 0.86] |
+| gemma standard | 0.64 [0.57, 0.72] | 0.67 [0.62, 0.72] | 0.69 [0.60, 0.77] | 0.79 [0.74, 0.84] |
+
+The twin signal does not collapse on hard pairs. On available twins whose
+supporting passages sit outside BM25's top 5, the agents still behave
+measurably differently from the missing twin of the same question. This is
+the most direct evidence in the project that the agents' *behaviour* tells
+missing evidence from difficult retrieval. Whether they *act* on that
+difference is the separate question the abstention results answer.
+Survivorship applies as above. In the confidence cells, only 37–41 hard
+available twins remain at turn 3.
+
+**3. Headroom for a "commit now" action** (the RL controller's other lever).
+This counts available-twin failures where the agent never committed (forced
+abstention, exhausted, truncated): DeepSeek evidence 1, DeepSeek confidence 1,
+GLM-Flash evidence 10, GLM-Flash confidence 8, gemma 0.
+- The ceiling is ≤ 4 pp per cell, and only if every forced answer were right.
+- The other available failures are wrong answers, which no stopping action
+  can fix, or premature abstentions.
+- gemma's 63 premature abstentions look like missing twins to the model (mean
+  P(missing) 0.65 vs 0.64, table above), so a controller using these features
+  could not separate them either.
+
+**Checkpoint A decision (recommendation, pending team).** Controller RL is
+**no-go before Dec 4**:
+- the abstain action has no headroom over a turn cap;
+- the commit action can address at most 0–10 pairs per cell;
+- the model with the largest available-side failure (gemma) gives no
+  separable signal.
+
+Report Q1 (with the hard-pair split) as the positive finding, and "learned
+stopping ≈ turn cap" as the negative one. RL stays as future work (spec §7).
 
 ### Spend
 
