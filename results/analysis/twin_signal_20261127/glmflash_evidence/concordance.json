@@ -1,0 +1,99 @@
+{
+  "score": "score_missing",
+  "turns": [
+    {
+      "turn": "1",
+      "n_pairs": 248,
+      "concordance": {
+        "estimate": 0.5262096774193549,
+        "ci95": [
+          0.4656754032258064,
+          0.5806451612903226
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "2",
+      "n_pairs": 248,
+      "concordance": {
+        "estimate": 0.6673387096774194,
+        "ci95": [
+          0.6088709677419355,
+          0.7217741935483871
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "3",
+      "n_pairs": 248,
+      "concordance": {
+        "estimate": 0.7782258064516129,
+        "ci95": [
+          0.7258064516129032,
+          0.8306451612903226
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "4",
+      "n_pairs": 206,
+      "concordance": {
+        "estimate": 0.8932038834951457,
+        "ci95": [
+          0.8446601941747572,
+          0.9320388349514563
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "5",
+      "n_pairs": 94,
+      "concordance": {
+        "estimate": 0.8191489361702128,
+        "ci95": [
+          0.7340425531914894,
+          0.8936170212765957
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "6",
+      "n_pairs": 47,
+      "concordance": {
+        "estimate": 0.7446808510638298,
+        "ci95": [
+          0.6170212765957447,
+          0.8723404255319149
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "last",
+      "n_pairs": 248,
+      "concordance": {
+        "estimate": 0.9798387096774194,
+        "ci95": [
+          0.9596774193548387,
+          0.9959677419354839
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    }
+  ],
+  "baseline_feature": "turns_since_progress",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

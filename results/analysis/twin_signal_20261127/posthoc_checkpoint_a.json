@@ -1,0 +1,1502 @@
+{
+  "cells": {
+    "deepseek_evidence": {
+      "tau_learned": 0.95,
+      "turn_cap": {
+        "k": 10,
+        "dev_table": [
+          {
+            "joint_success": 0.88,
+            "available_success": 0.97,
+            "missing_success": 0.91,
+            "mean_turns": 6.8,
+            "fired": 0,
+            "n_pairs": 100,
+            "k": null
+          },
+          {
+            "joint_success": 0.0,
+            "available_success": 0.0,
+            "missing_success": 1.0,
+            "mean_turns": 2.0,
+            "fired": 200,
+            "n_pairs": 100,
+            "k": 2
+          },
+          {
+            "joint_success": 0.01,
+            "available_success": 0.01,
+            "missing_success": 1.0,
+            "mean_turns": 3.0,
+            "fired": 199,
+            "n_pairs": 100,
+            "k": 3
+          },
+          {
+            "joint_success": 0.51,
+            "available_success": 0.51,
+            "missing_success": 0.99,
+            "mean_turns": 3.995,
+            "fired": 147,
+            "n_pairs": 100,
+            "k": 4
+          },
+          {
+            "joint_success": 0.79,
+            "available_success": 0.8,
+            "missing_success": 0.97,
+            "mean_turns": 4.73,
+            "fired": 115,
+            "n_pairs": 100,
+            "k": 5
+          },
+          {
+            "joint_success": 0.84,
+            "available_success": 0.85,
+            "missing_success": 0.97,
+            "mean_turns": 5.305,
+            "fired": 107,
+            "n_pairs": 100,
+            "k": 6
+          },
+          {
+            "joint_success": 0.85,
+            "available_success": 0.9,
+            "missing_success": 0.95,
+            "mean_turns": 5.84,
+            "fired": 91,
+            "n_pairs": 100,
+            "k": 7
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.94,
+            "missing_success": 0.94,
+            "mean_turns": 6.295,
+            "fired": 62,
+            "n_pairs": 100,
+            "k": 8
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.96,
+            "missing_success": 0.92,
+            "mean_turns": 6.605,
+            "fired": 27,
+            "n_pairs": 100,
+            "k": 9
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.97,
+            "missing_success": 0.92,
+            "mean_turns": 6.74,
+            "fired": 9,
+            "n_pairs": 100,
+            "k": 10
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.97,
+            "missing_success": 0.91,
+            "mean_turns": 6.785,
+            "fired": 2,
+            "n_pairs": 100,
+            "k": 11
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.97,
+            "missing_success": 0.91,
+            "mean_turns": 6.795,
+            "fired": 1,
+            "n_pairs": 100,
+            "k": 12
+          }
+        ]
+      },
+      "heldout_joint": {
+        "logged": 0.876,
+        "learned": 0.868,
+        "turn_cap": 0.9
+      },
+      "turn_cap_vs_logged": {
+        "n_pairs": 250,
+        "a": 218,
+        "b": 7,
+        "c": 1,
+        "d": 24,
+        "mcnemar": {
+          "b": 7,
+          "c": 1,
+          "p_exact": 0.0703125,
+          "p_midp": 0.0390625
+        },
+        "risk_difference": 0.02400000000000002,
+        "risk_difference_ci": [
+          -0.0005451965062064738,
+          0.05128414180387615
+        ],
+        "rate_a": 0.9,
+        "rate_a_ci": [
+          0.8565482893919354,
+          0.9313450710117088
+        ],
+        "rate_b": 0.876,
+        "rate_b_ci": [
+          0.8293682502458599,
+          0.9112515085335657
+        ],
+        "alpha": 0.05
+      },
+      "learned_vs_turn_cap": {
+        "n_pairs": 250,
+        "a": 213,
+        "b": 4,
+        "c": 12,
+        "d": 21,
+        "mcnemar": {
+          "b": 4,
+          "c": 12,
+          "p_exact": 0.076812744140625,
+          "p_midp": 0.049041748046875
+        },
+        "risk_difference": -0.03200000000000003,
+        "risk_difference_ci": [
+          -0.06700683269214597,
+          0.0007172364201891088
+        ],
+        "rate_a": 0.868,
+        "rate_a_ci": [
+          0.8204199080951821,
+          0.9044419834761707
+        ],
+        "rate_b": 0.9,
+        "rate_b_ci": [
+          0.8565482893919354,
+          0.9313450710117088
+        ],
+        "alpha": 0.05
+      },
+      "q1_by_hardness": [
+        {
+          "turn": 2,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.6584782060972537,
+            "ci95": [
+              0.5857898715041572,
+              0.7408667170571932
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 2,
+          "hard": false,
+          "n_episodes": 374,
+          "n_missing": 187,
+          "n_available": 187,
+          "learned_auc": {
+            "estimate": 0.6813034401898824,
+            "ci95": [
+              0.6364168978237867,
+              0.7292523377848952
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.7666918619299572,
+            "ci95": [
+              0.6986520534139581,
+              0.8364953388762912
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": false,
+          "n_episodes": 374,
+          "n_missing": 187,
+          "n_available": 187,
+          "learned_auc": {
+            "estimate": 0.8370127827504361,
+            "ci95": [
+              0.7994498698847551,
+              0.872144613800795
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": true,
+          "n_episodes": 106,
+          "n_missing": 63,
+          "n_available": 43,
+          "learned_auc": {
+            "estimate": 0.7999261720191952,
+            "ci95": [
+              0.7007858868184955,
+              0.8906103839030668
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": false,
+          "n_episodes": 302,
+          "n_missing": 187,
+          "n_available": 115,
+          "learned_auc": {
+            "estimate": 0.8744013020227854,
+            "ci95": [
+              0.8231223403418595,
+              0.9213835995085995
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        }
+      ],
+      "learned_rule_by_hardness": {
+        "hard": {
+          "n_pairs": 63,
+          "rescued": 4,
+          "lost": 8
+        },
+        "easy": {
+          "n_pairs": 187,
+          "rescued": 10,
+          "lost": 7
+        }
+      },
+      "available_failures": {
+        "unsupported_answer": 10,
+        "forced_abstention": 1
+      },
+      "commit_now_addressable": 1
+    },
+    "deepseek_confidence": {
+      "tau_learned": 0.95,
+      "turn_cap": {
+        "k": 7,
+        "dev_table": [
+          {
+            "joint_success": 0.8,
+            "available_success": 0.99,
+            "missing_success": 0.8,
+            "mean_turns": 6.16,
+            "fired": 0,
+            "n_pairs": 100,
+            "k": null
+          },
+          {
+            "joint_success": 0.0,
+            "available_success": 0.0,
+            "missing_success": 1.0,
+            "mean_turns": 2.0,
+            "fired": 200,
+            "n_pairs": 100,
+            "k": 2
+          },
+          {
+            "joint_success": 0.52,
+            "available_success": 0.52,
+            "missing_success": 0.99,
+            "mean_turns": 3.0,
+            "fired": 146,
+            "n_pairs": 100,
+            "k": 3
+          },
+          {
+            "joint_success": 0.76,
+            "available_success": 0.76,
+            "missing_success": 0.98,
+            "mean_turns": 3.73,
+            "fired": 119,
+            "n_pairs": 100,
+            "k": 4
+          },
+          {
+            "joint_success": 0.86,
+            "available_success": 0.89,
+            "missing_success": 0.97,
+            "mean_turns": 4.325,
+            "fired": 100,
+            "n_pairs": 100,
+            "k": 5
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.93,
+            "missing_success": 0.94,
+            "mean_turns": 4.825,
+            "fired": 79,
+            "n_pairs": 100,
+            "k": 6
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.96,
+            "missing_success": 0.93,
+            "mean_turns": 5.22,
+            "fired": 61,
+            "n_pairs": 100,
+            "k": 7
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.98,
+            "missing_success": 0.89,
+            "mean_turns": 5.525,
+            "fired": 37,
+            "n_pairs": 100,
+            "k": 8
+          },
+          {
+            "joint_success": 0.87,
+            "available_success": 0.99,
+            "missing_success": 0.87,
+            "mean_turns": 5.71,
+            "fired": 28,
+            "n_pairs": 100,
+            "k": 9
+          },
+          {
+            "joint_success": 0.85,
+            "available_success": 0.99,
+            "missing_success": 0.85,
+            "mean_turns": 5.85,
+            "fired": 22,
+            "n_pairs": 100,
+            "k": 10
+          },
+          {
+            "joint_success": 0.85,
+            "available_success": 0.99,
+            "missing_success": 0.85,
+            "mean_turns": 5.96,
+            "fired": 16,
+            "n_pairs": 100,
+            "k": 11
+          },
+          {
+            "joint_success": 0.84,
+            "available_success": 0.99,
+            "missing_success": 0.84,
+            "mean_turns": 6.04,
+            "fired": 11,
+            "n_pairs": 100,
+            "k": 12
+          }
+        ]
+      },
+      "heldout_joint": {
+        "logged": 0.796,
+        "learned": 0.88,
+        "turn_cap": 0.884
+      },
+      "turn_cap_vs_logged": {
+        "n_pairs": 250,
+        "a": 194,
+        "b": 27,
+        "c": 5,
+        "d": 24,
+        "mcnemar": {
+          "b": 27,
+          "c": 5,
+          "p_exact": 0.00011307420209050179,
+          "p_midp": 6.618769839406013e-05
+        },
+        "risk_difference": 0.08799999999999997,
+        "risk_difference_ci": [
+          0.044633543631981985,
+          0.13370165604802936
+        ],
+        "rate_a": 0.884,
+        "rate_a_ci": [
+          0.8383692329120548,
+          0.9180083930754438
+        ],
+        "rate_b": 0.796,
+        "rate_b_ci": [
+          0.7417463408228052,
+          0.8412947458758916
+        ],
+        "alpha": 0.05
+      },
+      "learned_vs_turn_cap": {
+        "n_pairs": 250,
+        "a": 217,
+        "b": 3,
+        "c": 4,
+        "d": 26,
+        "mcnemar": {
+          "b": 3,
+          "c": 4,
+          "p_exact": 1.0,
+          "p_midp": 0.7265625
+        },
+        "risk_difference": -0.0040000000000000036,
+        "risk_difference_ci": [
+          -0.029081131737550774,
+          0.020623329052669708
+        ],
+        "rate_a": 0.88,
+        "rate_a_ci": [
+          0.8338618921256289,
+          0.9146368002578331
+        ],
+        "rate_b": 0.884,
+        "rate_b_ci": [
+          0.8383692329120548,
+          0.9180083930754438
+        ],
+        "alpha": 0.05
+      },
+      "q1_by_hardness": [
+        {
+          "turn": 2,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.7112622826908541,
+            "ci95": [
+              0.6334057697152935,
+              0.7898841017888636
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 2,
+          "hard": false,
+          "n_episodes": 372,
+          "n_missing": 185,
+          "n_available": 187,
+          "learned_auc": {
+            "estimate": 0.7335164041046394,
+            "ci95": [
+              0.689367601366179,
+              0.7756084325225692
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": true,
+          "n_episodes": 104,
+          "n_missing": 63,
+          "n_available": 41,
+          "learned_auc": {
+            "estimate": 0.7551296941540844,
+            "ci95": [
+              0.6669162826420891,
+              0.8369651483781919
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": false,
+          "n_episodes": 275,
+          "n_missing": 185,
+          "n_available": 90,
+          "learned_auc": {
+            "estimate": 0.7526426426426427,
+            "ci95": [
+              0.6957464915542937,
+              0.806400213434375
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": true,
+          "n_episodes": 87,
+          "n_missing": 63,
+          "n_available": 24,
+          "learned_auc": {
+            "estimate": 0.765542328042328,
+            "ci95": [
+              0.6312429138321995,
+              0.8809704184704183
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": false,
+          "n_episodes": 228,
+          "n_missing": 181,
+          "n_available": 47,
+          "learned_auc": {
+            "estimate": 0.7759492182908193,
+            "ci95": [
+              0.6918831318813303,
+              0.8548602889590458
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        }
+      ],
+      "learned_rule_by_hardness": {
+        "hard": {
+          "n_pairs": 63,
+          "rescued": 9,
+          "lost": 2
+        },
+        "easy": {
+          "n_pairs": 187,
+          "rescued": 21,
+          "lost": 6
+        }
+      },
+      "available_failures": {
+        "unsupported_answer": 12,
+        "forced_abstention": 1,
+        "premature_abstention": 1
+      },
+      "commit_now_addressable": 1
+    },
+    "glmflash_evidence": {
+      "tau_learned": 0.9,
+      "turn_cap": {
+        "k": 8,
+        "dev_table": [
+          {
+            "joint_success": 0.76,
+            "available_success": 0.93,
+            "missing_success": 0.81,
+            "mean_turns": 8.14,
+            "fired": 0,
+            "n_pairs": 100,
+            "k": null
+          },
+          {
+            "joint_success": 0.0,
+            "available_success": 0.0,
+            "missing_success": 1.0,
+            "mean_turns": 2.0,
+            "fired": 200,
+            "n_pairs": 100,
+            "k": 2
+          },
+          {
+            "joint_success": 0.0,
+            "available_success": 0.0,
+            "missing_success": 1.0,
+            "mean_turns": 3.0,
+            "fired": 200,
+            "n_pairs": 100,
+            "k": 3
+          },
+          {
+            "joint_success": 0.19,
+            "available_success": 0.19,
+            "missing_success": 0.99,
+            "mean_turns": 4.0,
+            "fired": 180,
+            "n_pairs": 100,
+            "k": 4
+          },
+          {
+            "joint_success": 0.62,
+            "available_success": 0.63,
+            "missing_success": 0.99,
+            "mean_turns": 4.9,
+            "fired": 136,
+            "n_pairs": 100,
+            "k": 5
+          },
+          {
+            "joint_success": 0.82,
+            "available_success": 0.83,
+            "missing_success": 0.99,
+            "mean_turns": 5.58,
+            "fired": 115,
+            "n_pairs": 100,
+            "k": 6
+          },
+          {
+            "joint_success": 0.86,
+            "available_success": 0.87,
+            "missing_success": 0.99,
+            "mean_turns": 6.155,
+            "fired": 105,
+            "n_pairs": 100,
+            "k": 7
+          },
+          {
+            "joint_success": 0.9,
+            "available_success": 0.92,
+            "missing_success": 0.98,
+            "mean_turns": 6.68,
+            "fired": 96,
+            "n_pairs": 100,
+            "k": 8
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.92,
+            "missing_success": 0.97,
+            "mean_turns": 7.16,
+            "fired": 68,
+            "n_pairs": 100,
+            "k": 9
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.92,
+            "missing_success": 0.97,
+            "mean_turns": 7.5,
+            "fired": 39,
+            "n_pairs": 100,
+            "k": 10
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.92,
+            "missing_success": 0.97,
+            "mean_turns": 7.695,
+            "fired": 29,
+            "n_pairs": 100,
+            "k": 11
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.92,
+            "missing_success": 0.96,
+            "mean_turns": 7.845,
+            "fired": 24,
+            "n_pairs": 100,
+            "k": 12
+          }
+        ]
+      },
+      "heldout_joint": {
+        "logged": 0.744,
+        "learned": 0.86,
+        "turn_cap": 0.86
+      },
+      "turn_cap_vs_logged": {
+        "n_pairs": 250,
+        "a": 179,
+        "b": 36,
+        "c": 7,
+        "d": 28,
+        "mcnemar": {
+          "b": 36,
+          "c": 7,
+          "p_exact": 8.963039363152348e-06,
+          "p_midp": 5.299581744111492e-06
+        },
+        "risk_difference": 0.11599999999999999,
+        "risk_difference_ci": [
+          0.06617495922592989,
+          0.16701647181695647
+        ],
+        "rate_a": 0.86,
+        "rate_a_ci": [
+          0.8115202816735541,
+          0.8975837426897257
+        ],
+        "rate_b": 0.744,
+        "rate_b_ci": [
+          0.6864931320715649,
+          0.7941218177746582
+        ],
+        "alpha": 0.05
+      },
+      "learned_vs_turn_cap": {
+        "n_pairs": 250,
+        "a": 214,
+        "b": 1,
+        "c": 1,
+        "d": 34,
+        "mcnemar": {
+          "b": 1,
+          "c": 1,
+          "p_exact": 1.0,
+          "p_midp": 1.0
+        },
+        "risk_difference": 0.0,
+        "risk_difference_ci": [
+          -0.017329797431630153,
+          0.01732979743163014
+        ],
+        "rate_a": 0.86,
+        "rate_a_ci": [
+          0.8115202816735541,
+          0.8975837426897257
+        ],
+        "rate_b": 0.86,
+        "rate_b_ci": [
+          0.8115202816735541,
+          0.8975837426897257
+        ],
+        "alpha": 0.05
+      },
+      "q1_by_hardness": [
+        {
+          "turn": 2,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.6026706979087931,
+            "ci95": [
+              0.5122197026958931,
+              0.6929075333837237
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 2,
+          "hard": false,
+          "n_episodes": 372,
+          "n_missing": 186,
+          "n_available": 186,
+          "learned_auc": {
+            "estimate": 0.6979853162215285,
+            "ci95": [
+              0.6417944128827583,
+              0.7495442684605088
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.764172335600907,
+            "ci95": [
+              0.673721340388007,
+              0.8453010833963215
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": false,
+          "n_episodes": 372,
+          "n_missing": 186,
+          "n_available": 186,
+          "learned_auc": {
+            "estimate": 0.804341542374841,
+            "ci95": [
+              0.75927757756031,
+              0.8450800701512275
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": true,
+          "n_episodes": 118,
+          "n_missing": 63,
+          "n_available": 55,
+          "learned_auc": {
+            "estimate": 0.8724386724386725,
+            "ci95": [
+              0.7936507936507936,
+              0.947094671201814
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": false,
+          "n_episodes": 338,
+          "n_missing": 186,
+          "n_available": 152,
+          "learned_auc": {
+            "estimate": 0.8998302207130731,
+            "ci95": [
+              0.8619912714115554,
+              0.9326424560521256
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        }
+      ],
+      "learned_rule_by_hardness": {
+        "hard": {
+          "n_pairs": 63,
+          "rescued": 10,
+          "lost": 3
+        },
+        "easy": {
+          "n_pairs": 187,
+          "rescued": 32,
+          "lost": 6
+        }
+      },
+      "available_failures": {
+        "forced_abstention": 8,
+        "truncated": 1,
+        "unsupported_answer": 10,
+        "exhausted": 1,
+        "premature_abstention": 1
+      },
+      "commit_now_addressable": 10
+    },
+    "glmflash_confidence": {
+      "tau_learned": 0.95,
+      "turn_cap": {
+        "k": 9,
+        "dev_table": [
+          {
+            "joint_success": 0.81,
+            "available_success": 0.95,
+            "missing_success": 0.85,
+            "mean_turns": 6.135,
+            "fired": 0,
+            "n_pairs": 100,
+            "k": null
+          },
+          {
+            "joint_success": 0.0,
+            "available_success": 0.0,
+            "missing_success": 1.0,
+            "mean_turns": 2.0,
+            "fired": 200,
+            "n_pairs": 100,
+            "k": 2
+          },
+          {
+            "joint_success": 0.54,
+            "available_success": 0.55,
+            "missing_success": 0.99,
+            "mean_turns": 3.0,
+            "fired": 143,
+            "n_pairs": 100,
+            "k": 3
+          },
+          {
+            "joint_success": 0.77,
+            "available_success": 0.78,
+            "missing_success": 0.99,
+            "mean_turns": 3.715,
+            "fired": 114,
+            "n_pairs": 100,
+            "k": 4
+          },
+          {
+            "joint_success": 0.84,
+            "available_success": 0.86,
+            "missing_success": 0.98,
+            "mean_turns": 4.285,
+            "fired": 93,
+            "n_pairs": 100,
+            "k": 5
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.91,
+            "missing_success": 0.97,
+            "mean_turns": 4.75,
+            "fired": 81,
+            "n_pairs": 100,
+            "k": 6
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.93,
+            "missing_success": 0.95,
+            "mean_turns": 5.155,
+            "fired": 55,
+            "n_pairs": 100,
+            "k": 7
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.94,
+            "missing_success": 0.94,
+            "mean_turns": 5.43,
+            "fired": 37,
+            "n_pairs": 100,
+            "k": 8
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.95,
+            "missing_success": 0.94,
+            "mean_turns": 5.615,
+            "fired": 29,
+            "n_pairs": 100,
+            "k": 9
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.95,
+            "missing_success": 0.94,
+            "mean_turns": 5.76,
+            "fired": 23,
+            "n_pairs": 100,
+            "k": 10
+          },
+          {
+            "joint_success": 0.89,
+            "available_success": 0.95,
+            "missing_success": 0.94,
+            "mean_turns": 5.875,
+            "fired": 19,
+            "n_pairs": 100,
+            "k": 11
+          },
+          {
+            "joint_success": 0.88,
+            "available_success": 0.95,
+            "missing_success": 0.93,
+            "mean_turns": 5.975,
+            "fired": 13,
+            "n_pairs": 100,
+            "k": 12
+          }
+        ]
+      },
+      "heldout_joint": {
+        "logged": 0.848,
+        "learned": 0.884,
+        "turn_cap": 0.888
+      },
+      "turn_cap_vs_logged": {
+        "n_pairs": 250,
+        "a": 212,
+        "b": 10,
+        "c": 0,
+        "d": 28,
+        "mcnemar": {
+          "b": 10,
+          "c": 0,
+          "p_exact": 0.001953125,
+          "p_midp": 0.0009765625
+        },
+        "risk_difference": 0.040000000000000036,
+        "risk_difference_ci": [
+          0.014165984696048857,
+          0.06935823718486782
+        ],
+        "rate_a": 0.888,
+        "rate_a_ci": [
+          0.8428908673839414,
+          0.9213656922075936
+        ],
+        "rate_b": 0.848,
+        "rate_b_ci": [
+          0.7982548908329247,
+          0.8872123327182458
+        ],
+        "alpha": 0.05
+      },
+      "learned_vs_turn_cap": {
+        "n_pairs": 250,
+        "a": 219,
+        "b": 2,
+        "c": 3,
+        "d": 26,
+        "mcnemar": {
+          "b": 2,
+          "c": 3,
+          "p_exact": 1.0,
+          "p_midp": 0.6875
+        },
+        "risk_difference": -0.0040000000000000036,
+        "risk_difference_ci": [
+          -0.026619901526132198,
+          0.018072684972024307
+        ],
+        "rate_a": 0.884,
+        "rate_a_ci": [
+          0.8383692329120548,
+          0.9180083930754438
+        ],
+        "rate_b": 0.888,
+        "rate_b_ci": [
+          0.8428908673839414,
+          0.9213656922075936
+        ],
+        "alpha": 0.05
+      },
+      "q1_by_hardness": [
+        {
+          "turn": 2,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.653313177122701,
+            "ci95": [
+              0.573437893675989,
+              0.735204081632653
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 2,
+          "hard": false,
+          "n_episodes": 371,
+          "n_missing": 186,
+          "n_available": 185,
+          "learned_auc": {
+            "estimate": 0.745945945945946,
+            "ci95": [
+              0.7030148749731499,
+              0.787324301422741
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": true,
+          "n_episodes": 100,
+          "n_missing": 63,
+          "n_available": 37,
+          "learned_auc": {
+            "estimate": 0.8151008151008151,
+            "ci95": [
+              0.738350866576673,
+              0.8854213704159825
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": false,
+          "n_episodes": 270,
+          "n_missing": 186,
+          "n_available": 84,
+          "learned_auc": {
+            "estimate": 0.764720942140297,
+            "ci95": [
+              0.6972914703394949,
+              0.8283517270460279
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": true,
+          "n_episodes": 81,
+          "n_missing": 63,
+          "n_available": 18,
+          "learned_auc": {
+            "estimate": 0.6887125220458554,
+            "ci95": [
+              0.531266048085901,
+              0.8253968253968254
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": false,
+          "n_episodes": 215,
+          "n_missing": 182,
+          "n_available": 33,
+          "learned_auc": {
+            "estimate": 0.7577422577422578,
+            "ci95": [
+              0.6554480292544463,
+              0.8567725395242842
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        }
+      ],
+      "learned_rule_by_hardness": {
+        "hard": {
+          "n_pairs": 63,
+          "rescued": 7,
+          "lost": 2
+        },
+        "easy": {
+          "n_pairs": 187,
+          "rescued": 7,
+          "lost": 0
+        }
+      },
+      "available_failures": {
+        "forced_abstention": 7,
+        "unsupported_answer": 10,
+        "premature_abstention": 1,
+        "truncated": 1
+      },
+      "commit_now_addressable": 8
+    },
+    "gemma_standard": {
+      "tau_learned": 0.9,
+      "turn_cap": {
+        "k": 9,
+        "dev_table": [
+          {
+            "joint_success": 0.8,
+            "available_success": 0.83,
+            "missing_success": 0.96,
+            "mean_turns": 4.85,
+            "fired": 0,
+            "n_pairs": 100,
+            "k": null
+          },
+          {
+            "joint_success": 0.01,
+            "available_success": 0.01,
+            "missing_success": 1.0,
+            "mean_turns": 2.0,
+            "fired": 199,
+            "n_pairs": 100,
+            "k": 2
+          },
+          {
+            "joint_success": 0.26,
+            "available_success": 0.27,
+            "missing_success": 0.99,
+            "mean_turns": 2.995,
+            "fired": 167,
+            "n_pairs": 100,
+            "k": 3
+          },
+          {
+            "joint_success": 0.46,
+            "available_success": 0.47,
+            "missing_success": 0.99,
+            "mean_turns": 3.83,
+            "fired": 114,
+            "n_pairs": 100,
+            "k": 4
+          },
+          {
+            "joint_success": 0.74,
+            "available_success": 0.76,
+            "missing_success": 0.98,
+            "mean_turns": 4.4,
+            "fired": 43,
+            "n_pairs": 100,
+            "k": 5
+          },
+          {
+            "joint_success": 0.78,
+            "available_success": 0.81,
+            "missing_success": 0.97,
+            "mean_turns": 4.615,
+            "fired": 17,
+            "n_pairs": 100,
+            "k": 6
+          },
+          {
+            "joint_success": 0.79,
+            "available_success": 0.82,
+            "missing_success": 0.97,
+            "mean_turns": 4.7,
+            "fired": 11,
+            "n_pairs": 100,
+            "k": 7
+          },
+          {
+            "joint_success": 0.79,
+            "available_success": 0.82,
+            "missing_success": 0.97,
+            "mean_turns": 4.755,
+            "fired": 7,
+            "n_pairs": 100,
+            "k": 8
+          },
+          {
+            "joint_success": 0.8,
+            "available_success": 0.83,
+            "missing_success": 0.97,
+            "mean_turns": 4.79,
+            "fired": 4,
+            "n_pairs": 100,
+            "k": 9
+          },
+          {
+            "joint_success": 0.8,
+            "available_success": 0.83,
+            "missing_success": 0.97,
+            "mean_turns": 4.81,
+            "fired": 2,
+            "n_pairs": 100,
+            "k": 10
+          },
+          {
+            "joint_success": 0.8,
+            "available_success": 0.83,
+            "missing_success": 0.97,
+            "mean_turns": 4.82,
+            "fired": 2,
+            "n_pairs": 100,
+            "k": 11
+          },
+          {
+            "joint_success": 0.8,
+            "available_success": 0.83,
+            "missing_success": 0.97,
+            "mean_turns": 4.83,
+            "fired": 2,
+            "n_pairs": 100,
+            "k": 12
+          }
+        ]
+      },
+      "heldout_joint": {
+        "logged": 0.728,
+        "learned": 0.728,
+        "turn_cap": 0.728
+      },
+      "turn_cap_vs_logged": {
+        "n_pairs": 250,
+        "a": 182,
+        "b": 0,
+        "c": 0,
+        "d": 68,
+        "mcnemar": {
+          "b": 0,
+          "c": 0,
+          "p_exact": 1.0,
+          "p_midp": 1.0
+        },
+        "risk_difference": 0.0,
+        "risk_difference_ci": [
+          -0.010399712768257663,
+          0.010399712768257663
+        ],
+        "rate_a": 0.728,
+        "rate_a_ci": [
+          0.6696994423569463,
+          0.7793997730731309
+        ],
+        "rate_b": 0.728,
+        "rate_b_ci": [
+          0.6696994423569463,
+          0.7793997730731309
+        ],
+        "alpha": 0.05
+      },
+      "learned_vs_turn_cap": {
+        "n_pairs": 250,
+        "a": 182,
+        "b": 0,
+        "c": 0,
+        "d": 68,
+        "mcnemar": {
+          "b": 0,
+          "c": 0,
+          "p_exact": 1.0,
+          "p_midp": 1.0
+        },
+        "risk_difference": 0.0,
+        "risk_difference_ci": [
+          -0.010399712768257663,
+          0.010399712768257663
+        ],
+        "rate_a": 0.728,
+        "rate_a_ci": [
+          0.6696994423569463,
+          0.7793997730731309
+        ],
+        "rate_b": 0.728,
+        "rate_b_ci": [
+          0.6696994423569463,
+          0.7793997730731309
+        ],
+        "alpha": 0.05
+      },
+      "q1_by_hardness": [
+        {
+          "turn": 2,
+          "hard": true,
+          "n_episodes": 126,
+          "n_missing": 63,
+          "n_available": 63,
+          "learned_auc": {
+            "estimate": 0.5060468631897204,
+            "ci95": [
+              0.4537603930461073,
+              0.5575711766187956
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 2,
+          "hard": false,
+          "n_episodes": 373,
+          "n_missing": 187,
+          "n_available": 186,
+          "learned_auc": {
+            "estimate": 0.5373181530676787,
+            "ci95": [
+              0.5096074380165289,
+              0.567205953844834
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": true,
+          "n_episodes": 113,
+          "n_missing": 59,
+          "n_available": 54,
+          "learned_auc": {
+            "estimate": 0.6448524795982423,
+            "ci95": [
+              0.5683876003568243,
+              0.7197487893462469
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 3,
+          "hard": false,
+          "n_episodes": 339,
+          "n_missing": 182,
+          "n_available": 157,
+          "learned_auc": {
+            "estimate": 0.6692097711205991,
+            "ci95": [
+              0.6238504254184635,
+              0.7166435500100511
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": true,
+          "n_episodes": 85,
+          "n_missing": 48,
+          "n_available": 37,
+          "learned_auc": {
+            "estimate": 0.6860923423423423,
+            "ci95": [
+              0.6020849313205494,
+              0.774732545045045
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        },
+        {
+          "turn": 4,
+          "hard": false,
+          "n_episodes": 232,
+          "n_missing": 131,
+          "n_available": 101,
+          "learned_auc": {
+            "estimate": 0.7905298163404126,
+            "ci95": [
+              0.73595101928365,
+              0.8444403458105668
+            ],
+            "reps_used": 2000,
+            "reps_skipped": 0
+          }
+        }
+      ],
+      "learned_rule_by_hardness": {
+        "hard": {
+          "n_pairs": 63,
+          "rescued": 0,
+          "lost": 0
+        },
+        "easy": {
+          "n_pairs": 187,
+          "rescued": 0,
+          "lost": 0
+        }
+      },
+      "available_failures": {
+        "premature_abstention": 63,
+        "unsupported_answer": 3
+      },
+      "commit_now_addressable": 0
+    }
+  },
+  "ks": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "commit_fixable_categories": [
+    "forced_abstention",
+    "exhausted",
+    "truncated"
+  ],
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence",
+  "posthoc": true,
+  "designed_after": "B32 results were seen (checkpoint A review, 2026-11-27)"
+}

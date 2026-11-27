@@ -1,0 +1,43 @@
+{
+  "train": {
+    "path": "results/pilot/calibration_zai-org-glm-5-3-flash_confidence_20261124-160304_d97f9664_0.5.jsonl",
+    "file_sha256": "7ab97d475e051e89997e37620d210085d9719487674db59b079b089f07eee91b",
+    "config": {
+      "model": "zai-org/GLM-5.3-Flash",
+      "policy": "confidence",
+      "evidence_patience": 2,
+      "confidence_threshold": 0.5,
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "split": "dev"
+    },
+    "n_rows": 1024,
+    "n_episodes": 200,
+    "episodes_without_rows": 0
+  },
+  "eval": {
+    "path": "results/confidence_heldout_zai-org-glm-5-3-flash_thresh0.5_20261126-151104_472ecbd8.jsonl",
+    "file_sha256": "c061a972de287618e9c42d2b6c137932800ae67540cc0d1639e31a91ebe00938",
+    "config": {
+      "model": "zai-org/GLM-5.3-Flash",
+      "policy": "confidence",
+      "evidence_patience": 2,
+      "confidence_threshold": 0.5,
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "split": "heldout"
+    },
+    "n_rows": 2548,
+    "n_episodes": 500,
+    "episodes_without_rows": 2
+  },
+  "baseline_direction": {
+    "missing": -1,
+    "success": 1
+  },
+  "seed": 0,
+  "boot_reps": 2000,
+  "baseline_feature": "last_confidence",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

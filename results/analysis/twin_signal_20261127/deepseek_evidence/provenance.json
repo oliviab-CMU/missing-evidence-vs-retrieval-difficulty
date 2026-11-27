@@ -1,0 +1,43 @@
+{
+  "train": {
+    "path": "results/pilot/calibration_deepseek-ai-deepseek-v4-1-flash-1017_evidence_20261124-200235_865b2761_6.jsonl",
+    "file_sha256": "5c7ad6ca7998ee9b42dbf1c60d8e4e2d6e90dd9a181d9348e3b21b588e4af952",
+    "config": {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "policy": "evidence",
+      "evidence_patience": 6,
+      "confidence_threshold": 0.3,
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "split": "dev"
+    },
+    "n_rows": 1160,
+    "n_episodes": 200,
+    "episodes_without_rows": 0
+  },
+  "eval": {
+    "path": "results/evidence_heldout_deepseek-ai-deepseek-v4-1-flash-1017_evpatience6_20261126-105630_ea013400.jsonl",
+    "file_sha256": "69857091ae0f4600682af5074cfad2ead500e529096caab3da5b1251afe0702c",
+    "config": {
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "policy": "evidence",
+      "evidence_patience": 6,
+      "confidence_threshold": 0.3,
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "split": "heldout"
+    },
+    "n_rows": 3112,
+    "n_episodes": 500,
+    "episodes_without_rows": 0
+  },
+  "baseline_direction": {
+    "missing": 1,
+    "success": 1
+  },
+  "seed": 0,
+  "boot_reps": 2000,
+  "baseline_feature": "turns_since_progress",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

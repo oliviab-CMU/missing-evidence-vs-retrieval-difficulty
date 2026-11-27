@@ -1,0 +1,99 @@
+{
+  "score": "score_missing",
+  "turns": [
+    {
+      "turn": "1",
+      "n_pairs": 250,
+      "concordance": {
+        "estimate": 0.474,
+        "ci95": [
+          0.426,
+          0.5220499999999998
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "2",
+      "n_pairs": 248,
+      "concordance": {
+        "estimate": 0.7540322580645161,
+        "ci95": [
+          0.7036290322580645,
+          0.8024193548387096
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "3",
+      "n_pairs": 129,
+      "concordance": {
+        "estimate": 0.7751937984496124,
+        "ci95": [
+          0.7054263565891473,
+          0.8410852713178295
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "4",
+      "n_pairs": 70,
+      "concordance": {
+        "estimate": 0.7214285714285714,
+        "ci95": [
+          0.6142857142857143,
+          0.8214285714285714
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "5",
+      "n_pairs": 32,
+      "concordance": {
+        "estimate": 0.59375,
+        "ci95": [
+          0.40625,
+          0.75
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "6",
+      "n_pairs": 14,
+      "concordance": {
+        "estimate": 0.6428571428571429,
+        "ci95": [
+          0.35714285714285715,
+          0.8571428571428571
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "last",
+      "n_pairs": 250,
+      "concordance": {
+        "estimate": 0.962,
+        "ci95": [
+          0.936,
+          0.984
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    }
+  ],
+  "baseline_feature": "last_confidence",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

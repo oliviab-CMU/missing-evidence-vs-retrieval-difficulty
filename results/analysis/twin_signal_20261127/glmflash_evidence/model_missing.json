@@ -1,0 +1,81 @@
+{
+  "label": "missing",
+  "features": [
+    "turn_index",
+    "searches_so_far",
+    "searches_this_turn",
+    "distinct_queries",
+    "distinct_result_titles",
+    "reads_so_far",
+    "read_grace_this_turn",
+    "record_relations",
+    "record_links",
+    "record_unresolved",
+    "turns_since_progress",
+    "context_tokens",
+    "tokens_out_so_far"
+  ],
+  "dropped_constant": [
+    "reminded_this_turn",
+    "last_confidence",
+    "mean_confidence",
+    "min_confidence"
+  ],
+  "mean": [
+    4.816398037841625,
+    6.538192011212334,
+    1.2768044849334268,
+    6.332165381920112,
+    10.886475122634899,
+    1.6748423265592152,
+    0.2396636299929923,
+    1.4975473020322354,
+    0.6811492641906096,
+    0.8283111422564822,
+    1.9495444989488437,
+    3154.6391030133145,
+    761.5550105115627
+  ],
+  "sd": [
+    3.146270223310462,
+    5.218738039427595,
+    0.8327823479149874,
+    4.768101907642145,
+    3.239949579779635,
+    1.9833092685929705,
+    0.4268781728451094,
+    0.7675721950879418,
+    0.6396844193950413,
+    0.7350167586497868,
+    2.207581890288482,
+    2243.275209560575,
+    905.5323415571303
+  ],
+  "intercept": 0.7837530137998033,
+  "coef": {
+    "turn_index": 0.5263986317519507,
+    "searches_so_far": 0.4002450747998176,
+    "searches_this_turn": 0.8941426173882009,
+    "distinct_queries": 1.0391764564386452,
+    "distinct_result_titles": 0.13137226467642915,
+    "reads_so_far": -0.1244682756371967,
+    "read_grace_this_turn": 0.40672005373679926,
+    "record_relations": 0.012521625165505888,
+    "record_links": -4.850332003478944e-05,
+    "record_unresolved": 0.11541431294948191,
+    "turns_since_progress": -0.45728387039864443,
+    "context_tokens": 0.06164408347275871,
+    "tokens_out_so_far": -0.2120091352162837
+  },
+  "lambda": 1.0,
+  "cv_auc": {
+    "0.01": 0.8599809827006109,
+    "0.1": 0.8619664681438491,
+    "1.0": 0.8628693697131793,
+    "10.0": 0.85693000072073
+  },
+  "n_rows": 1427,
+  "n_episodes": 200,
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}
