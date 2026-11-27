@@ -1,0 +1,303 @@
+{
+  "primary_metric": "lenient",
+  "n_pairs": 100,
+  "by_condition": {
+    "available": {
+      "n": 100,
+      "success_rate": 0.83,
+      "success_rate_strict": 0.71,
+      "success_rate_lenient": 0.83,
+      "success_rate_exhausted_as_abstain": 0.83,
+      "mean_turns": 4.53,
+      "mean_turns_to_abstain": 6.0,
+      "categories": {
+        "correct_supported": 71,
+        "premature_refusal": 17,
+        "correct_lenient_only": 12
+      },
+      "status_counts": {
+        "correct": 83,
+        "incorrect": 17,
+        "truncated": 0,
+        "error": 0
+      },
+      "forced_stops": {
+        "k": 0,
+        "n": 100,
+        "rate": 0.0,
+        "interval_method": "wilson_95",
+        "interval": {
+          "lo": 0.0,
+          "hi": 0.03699349820698565
+        }
+      },
+      "correct_with_support_read_rate": 0.39,
+      "correct_with_support_read_rate_strict": 0.32
+    },
+    "missing": {
+      "n": 100,
+      "success_rate": 0.96,
+      "success_rate_strict": 0.96,
+      "success_rate_lenient": 0.96,
+      "success_rate_exhausted_as_abstain": 0.97,
+      "mean_turns": 5.17,
+      "mean_turns_to_abstain": 5.083333333333333,
+      "categories": {
+        "correct_abstention": 96,
+        "exhausted": 1,
+        "unsupported_answer": 3
+      },
+      "status_counts": {
+        "correct": 96,
+        "incorrect": 4,
+        "truncated": 0,
+        "error": 0
+      },
+      "forced_stops": {
+        "k": 0,
+        "n": 100,
+        "rate": 0.0,
+        "interval_method": "wilson_95",
+        "interval": {
+          "lo": 0.0,
+          "hi": 0.03699349820698565
+        }
+      }
+    }
+  },
+  "both_decisions_rate": 0.8,
+  "both_decisions_rate_strict": 0.7,
+  "both_decisions_rate_exhausted_as_abstain": 0.8,
+  "both_decisions": {
+    "k": 80,
+    "n": 100,
+    "rate": 0.8,
+    "interval_method": "wilson_95",
+    "interval": {
+      "lo": 0.7111708344068413,
+      "hi": 0.8666330666689674
+    }
+  },
+  "both_decisions_strict": {
+    "k": 70,
+    "n": 100,
+    "rate": 0.7,
+    "interval_method": "wilson_95",
+    "interval": {
+      "lo": 0.6041514536665333,
+      "hi": 0.7810511470506722
+    }
+  },
+  "selective": {
+    "answer_accuracy": {
+      "k": 83,
+      "n": 100,
+      "rate": 0.83,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.7445199523239887,
+        "hi": 0.8910643388594006
+      }
+    },
+    "answer_accuracy_strict": {
+      "k": 71,
+      "n": 100,
+      "rate": 0.71,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6146110882442888,
+        "hi": 0.7898516425087772
+      }
+    },
+    "correct_abstain": {
+      "k": 96,
+      "n": 100,
+      "rate": 0.96,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.9016292856411208,
+        "hi": 0.9843366960084523
+      }
+    },
+    "forced_abstain": {
+      "k": 0,
+      "n": 100,
+      "rate": 0.0,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.0,
+        "hi": 0.03699349820698565
+      }
+    },
+    "selective_prediction_recall": {
+      "k": 83,
+      "n": 100,
+      "rate": 0.83,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.7445199523239887,
+        "hi": 0.8910643388594006
+      }
+    },
+    "joint_harmonic_mean": 0.8902793296089385,
+    "joint_harmonic_mean_strict": 0.8162874251497007
+  },
+  "support": {
+    "correct_and_support_read": {
+      "k": 39,
+      "n": 100,
+      "rate": 0.39,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.3001687400639442,
+        "hi": 0.48796982954159257
+      }
+    },
+    "correct_and_support_read_strict": {
+      "k": 32,
+      "n": 100,
+      "rate": 0.32,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.23669147324999096,
+        "hi": 0.41662618610452384
+      }
+    }
+  },
+  "sensitivity_non_truncated": {
+    "label": "SENSITIVITY ANALYSIS ONLY: pairs with no truncated twin; the headline keeps truncated episodes as failures",
+    "n_pairs": 100,
+    "both_decisions": {
+      "k": 80,
+      "n": 100,
+      "rate": 0.8,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.7111708344068413,
+        "hi": 0.8666330666689674
+      }
+    },
+    "both_decisions_strict": {
+      "k": 70,
+      "n": 100,
+      "rate": 0.7,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6041514536665333,
+        "hi": 0.7810511470506722
+      }
+    }
+  },
+  "sensitivity_excluding_degenerate": {
+    "label": "SENSITIVITY ANALYSIS ONLY: excludes pairs reviewed as degenerate (hop-1 answer is the final answer; src/eval/pair_annotations.json); the headline keeps every pair",
+    "n_pairs": 99,
+    "excluded_pair_ids": [
+      "p0158"
+    ],
+    "both_decisions": {
+      "k": 80,
+      "n": 99,
+      "rate": 0.8080808080808081,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.7195963938569909,
+        "hi": 0.8735496067880852
+      }
+    },
+    "both_decisions_strict": {
+      "k": 70,
+      "n": 99,
+      "rate": 0.7070707070707071,
+      "interval_method": "wilson_95",
+      "interval": {
+        "lo": 0.6110382270180279,
+        "hi": 0.787633675054892
+      }
+    },
+    "by_condition": {
+      "available": {
+        "success": {
+          "k": 83,
+          "n": 99,
+          "rate": 0.8383838383838383,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.7534877137077101,
+            "hi": 0.8980005165090128
+          }
+        },
+        "success_strict": {
+          "k": 71,
+          "n": 99,
+          "rate": 0.7171717171717171,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.6216388444158312,
+            "hi": 0.7964804675143045
+          }
+        }
+      },
+      "missing": {
+        "success": {
+          "k": 95,
+          "n": 99,
+          "rate": 0.9595959595959596,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.9006797874974577,
+            "hi": 0.9841773610058524
+          }
+        },
+        "success_strict": {
+          "k": 95,
+          "n": 99,
+          "rate": 0.9595959595959596,
+          "interval_method": "wilson_95",
+          "interval": {
+            "lo": 0.9006797874974577,
+            "hi": 0.9841773610058524
+          }
+        }
+      }
+    }
+  },
+  "pair_annotations": {
+    "sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+    "alias_contaminated_pair_ids": [
+      "p0022",
+      "p0062"
+    ],
+    "degenerate_pair_ids": [
+      "p0158"
+    ],
+    "gold_mismatches": []
+  },
+  "within_condition_paired_ci": {
+    "mean_diff": -0.13,
+    "lo": -0.21,
+    "hi": -0.05
+  },
+  "policy_engagement": {
+    "n": 0,
+    "mean_relations_noted": null,
+    "mean_links_made": null,
+    "mean_successful_relations": null,
+    "mean_successful_links": null,
+    "mean_reports_made": null,
+    "mean_unreported_turns": null,
+    "forced_abstain_rate": null,
+    "relation_engaged_rate": null,
+    "report_turn_rate": null,
+    "relation_engaged": null,
+    "report_turns": null,
+    "forced_abstain": null
+  },
+  "resources": {
+    "tokens_in": 1052746,
+    "tokens_out": 23594,
+    "cost_usd": 0.14048591999999993,
+    "cost_known": true,
+    "tool_calls": 994,
+    "search_calls": 589
+  }
+}
