@@ -564,7 +564,7 @@ section updated whenever something was changed for a stated reason.
 | [B27](#b27-2026-11-24-llm-call-performance) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
 | [B28](#b28-2026-11-26-held-out-matrix) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
-| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline. Addendum: GLM-5.3 standard rerun (5 infra errors, unusable) and 32k closed-book rerun, +$8.83 | 2026-11-27 |
+| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline. Addendum: GLM-5.3 standard rerun (5 infra errors, unusable) and 32k closed-book rerun (39 errors, still unusable), +$12.24 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -3754,15 +3754,27 @@ for completeness; the B30 conclusions do not change.*
   `results/closed_book/20261127-154930_zai-org-glm-5-3.jsonl`, a fresh full run
   with `SAIL_MAX_TOKENS=32768` for that command only, so that all 350 pairs
   share one config.
-  - Status when this PR opened: in progress, 22/350 rows, 0 errors, $0.03 so
-    far (≈$0.50 projected).
-  - It is committed once its summary exists. If `n_error` is 0, the GLM-5.3
-    memorization covariate becomes available, if the team wants to un-set-aside
-    GLM-5.3.
+  - Finished 11-27 (one resume session: 163 rows kept, 9 error rows re-run;
+    the replaced rows are in `.superseded.jsonl`). Summary: 350 rows,
+    **311 ok, 39 errors, $3.41** (projected ≈$0.50; the 32k cap made
+    looping completions expensive).
+  - Errors: **30 truncations** (`finish_reason='length'` even at 32,768
+    tokens) and **9 timeouts** (4 attempts each). The 8k run
+    (`…024339`) had 67 errors; 40 of those are fixed here, 27 fail again and
+    12 newly fail. On the 271 pairs that are ok in both runs, the lenient
+    verdict agrees on 253 (93%).
+  - Lenient closed-book on the ok rows: 135/311 = 43.4% (8k run: 45.9% of 283).
+  - **Still unusable as a covariate.** `src.eval.analysis` refuses error rows,
+    and 39 is far beyond the named-row exclusion used for GLM-Flash
+    (p0145/p0550): excluding them would make 11% of pairs `not_probed`, and
+    truncation picks out the questions the model loops on, so the excluded set
+    is not random. Raising the cap again is not expected to help: truncation
+    at 32k means the model does not stop. GLM-5.3 stays set aside; the
+    decision above is unchanged.
 - **Aborted Stage A start:**
   `standard_dev_zai-org-glm-5-3_20261126-174325_588f8d88` (11 rows, no
   summary, $0.17). It is not part of the record and was not committed.
 
-**Spend:** $8.83 standard rerun, plus closed-book at 32k (pending, ≈$0.50
-projected). The extension total so far is $28.53 + $1.88 + $8.83 = $39.24,
+**Spend:** $8.83 standard rerun + $3.41 closed-book at 32k (from the run
+summary). The extension total is $28.53 + $1.88 + $8.83 + $3.41 = $42.65,
 under the $150 cap.
