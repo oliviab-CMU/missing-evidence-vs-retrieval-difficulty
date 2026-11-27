@@ -16,6 +16,7 @@ Exploratory, post-hoc, never hypothesis evidence. Offline: no model or judge cal
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -24,6 +25,7 @@ import numpy as np
 
 from src.eval.analysis import AnalysisError, Run, load_pair_files, load_run
 from src.eval.metrics import classify_episode
+from src.eval.stats import paired_comparison
 from src.eval.trajectory_features import PER_TURN_FEATURES, precommit_features
 from src.tracking.wandb_tracker import CATEGORY_RENAMES
 
@@ -42,6 +44,8 @@ BASELINE = {"confidence": "last_confidence", "evidence": "turns_since_progress",
 MATCH_KEYS = ("model", "policy", "evidence_patience", "confidence_threshold", "max_turns",
               "code_sha256")
 RELIABILITY_BINS = 5
+# Q4 abstain thresholds on the learned P(missing); None (never fire) is always a candidate.
+TAUS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
 class TwinSignalError(ValueError):
@@ -315,23 +319,30 @@ def reliability(run: Run, pairs: list) -> dict:
             "note": "descriptive; last non-null confidence including the commit turn", **STAMP}
 
 
-def _run_rows(run: Run, pairs: list) -> tuple[list[dict], int]:
-    """All pre-commit rows of a run and the count of episodes that contributed none."""
+def episode_table(run: Run, pairs: list) -> tuple[list[dict], dict]:
+    """All pre-commit rows of a run, plus a per-episode view over the same row objects.
+
+    eps[(pair_id, condition)] = {"missing", "success", "category", "turns", "rows"}.
+    Episodes with no pre-commit rows (single-entry traces) keep their logged outcome.
+    """
     by_id = {p.pair_id: p for p in pairs}
-    rows, empty = [], 0
+    rows, eps = [], {}
     for rec in run.records:
         outcome = classify_episode(by_id[rec["pair_id"]], rec["condition"], rec["result"])
         ep = episode_rows(rec, outcome)
-        empty += 0 if ep else 1
+        eps[(rec["pair_id"], rec["condition"])] = {
+            "missing": rec["condition"] == "missing", "success": bool(outcome.success),
+            "category": CATEGORY_RENAMES.get(outcome.category, outcome.category),
+            "turns": outcome.turns, "rows": ep}
         rows.extend(ep)
-    return rows, empty
+    return rows, eps
 
 
-def _side(run: Run, rows: list[dict], empty: int) -> dict:
+def _side(run: Run, rows: list[dict], eps: dict) -> dict:
     return {"path": run.path, "file_sha256": run.file_sha256,
             "config": {k: run.config.get(k) for k in (*MATCH_KEYS, "split")},
             "n_rows": len(rows), "n_episodes": len(run.records),
-            "episodes_without_rows": empty}
+            "episodes_without_rows": sum(1 for e in eps.values() if not e["rows"])}
 
 
 def cell_documents(train: Run, train_pairs: list, ev: Run, eval_pairs: list) -> dict:
@@ -341,8 +352,8 @@ def cell_documents(train: Run, train_pairs: list, ev: Run, eval_pairs: list) -> 
     if feature is None:
         raise TwinSignalError(f"no hand-set baseline for policy {train.policy!r}; "
                               f"cells are {sorted(BASELINE)}")
-    dev_rows, dev_empty = _run_rows(train, train_pairs)
-    ho_rows, ho_empty = _run_rows(ev, eval_pairs)
+    dev_rows, dev_eps = episode_table(train, train_pairs)
+    ho_rows, ho_eps = episode_table(ev, eval_pairs)
     if not ho_rows:
         raise TwinSignalError("held-out run has no pre-commit rows")
     model_m = train_cell(dev_rows, "missing")
@@ -355,8 +366,8 @@ def cell_documents(train: Run, train_pairs: list, ev: Run, eval_pairs: list) -> 
         r["base_success"] = dir_s * float(r["features"][feature])
     head = {"baseline_feature": feature, **STAMP}
     return {
-        "provenance.json": {"train": _side(train, dev_rows, dev_empty),
-                            "eval": _side(ev, ho_rows, ho_empty),
+        "provenance.json": {"train": _side(train, dev_rows, dev_eps),
+                            "eval": _side(ev, ho_rows, ho_eps),
                             "baseline_direction": {"missing": dir_m, "success": dir_s},
                             "seed": SEED, "boot_reps": BOOT_REPS, **head},
         "model_missing.json": model_m,
@@ -374,6 +385,7 @@ def cell_documents(train: Run, train_pairs: list, ev: Run, eval_pairs: list) -> 
                              "turns": pair_concordance(ho_rows, "score_missing"), **head},
         "categories.json": {"score": "score_missing",
                             "table": category_table(ho_rows, "score_missing"), **head},
+        "abstain_policy.json": abstain_policy(dev_rows, dev_eps, ho_eps, model_m),
     }
 
 
@@ -381,6 +393,129 @@ def run_cell(train_path, train_pairs, eval_path, eval_pairs) -> dict:
     """Load and validate one cell's runs (src.eval.analysis rules), then analyse it."""
     tp, ep = load_pair_files([train_pairs]), load_pair_files([eval_pairs])
     return cell_documents(load_run(train_path, tp), tp, load_run(eval_path, ep), ep)
+
+
+# --- Q4: learned abstain-early stopping, replayed exactly (spec §4b) ---------------
+
+
+def cross_fit_scores(rows: list[dict], label: str, lam: float, seed: int = SEED) -> np.ndarray:
+    """Out-of-fold P(label) for every dev row (same pair folds and features as
+    train_cell); each fold's model never sees that fold's pairs. Used only to
+    choose tau on dev without in-sample optimism."""
+    y = _labels(rows, label)
+    X_all = _matrix(rows, PER_TURN_FEATURES)
+    keep = [c for i, c in enumerate(PER_TURN_FEATURES) if X_all[:, i].std() > 0]
+    if not keep:
+        raise TwinSignalError("every feature is constant in the training rows")
+    X, w = _matrix(rows, keep), _episode_weights(rows)
+    folds = pair_folds([r["pair_id"] for r in rows], seed=seed)
+    f = np.array([folds[r["pair_id"]] for r in rows])
+    out = np.full(len(rows), np.nan)
+    for k in range(N_FOLDS):
+        tr, te = f != k, f == k
+        if not te.any():
+            continue
+        if y[tr].min() == y[tr].max():
+            raise TwinSignalError(f"cross-fit training fold {k} has a single {label!r} class")
+        mu, sd, beta = _fit_scaled(X[tr], y[tr], w[tr], lam)
+        z = beta[0] + ((X[te] - mu) / sd) @ beta[1:]
+        out[te] = 1.0 / (1.0 + np.exp(-np.clip(z, -30, 30)))
+    return out
+
+
+def replay_abstain(eps: dict, tau, score_key: str = "score_missing") -> dict:
+    """Logged arm + learned early abstention. The first pre-commit row scoring >= tau
+    abstains at that turn: success iff the twin is missing. Otherwise the logged
+    outcome stands. tau=None never fires (the logged policy)."""
+    out = {}
+    for key, ep in eps.items():
+        hit = None if tau is None else next(
+            (r for r in ep["rows"] if r[score_key] >= tau), None)
+        if hit is None:
+            out[key] = {"success": ep["success"], "category": ep["category"],
+                        "turns": ep["turns"], "fired": False}
+        else:
+            out[key] = {"success": ep["missing"],
+                        "category": "correct_abstention" if ep["missing"] else "policy_abstention",
+                        "turns": hit["turn"], "fired": True}
+    return out
+
+
+def joint_by_pair(results: dict) -> list[tuple[str, bool]]:
+    """(pair_id, both twins succeed), sorted by pair_id. Incomplete twins are refused."""
+    by_pair = defaultdict(dict)
+    for (pid, cond), r in results.items():
+        by_pair[pid][cond] = bool(r["success"])
+    incomplete = sorted(p for p, c in by_pair.items() if set(c) != {"available", "missing"})
+    if incomplete:
+        raise TwinSignalError(f"incomplete twins for {len(incomplete)} pair(s) "
+                              f"(e.g. {incomplete[0]!r})")
+    return [(pid, c["available"] and c["missing"]) for pid, c in sorted(by_pair.items())]
+
+
+def _policy_summary(eps: dict, results: dict, tau) -> dict:
+    joint = joint_by_pair(results)
+    avail = [r["success"] for k, r in results.items() if not eps[k]["missing"]]
+    miss = [r["success"] for k, r in results.items() if eps[k]["missing"]]
+    return {"tau": tau, "joint_success": sum(ok for _, ok in joint) / len(joint),
+            "available_success": sum(avail) / len(avail) if avail else None,
+            "missing_success": sum(miss) / len(miss) if miss else None,
+            "mean_turns": float(np.mean([r["turns"] for r in results.values()])),
+            "fired": sum(r["fired"] for r in results.values()), "n_pairs": len(joint)}
+
+
+def select_tau(eps_dev: dict) -> tuple[float | None, list[dict]]:
+    """Choose tau on dev with the calibration objective
+    joint_success_then_available_success_then_fewer_turns (lenient); ties go to
+    the less aggressive choice (None, then the higher tau)."""
+    table = [_policy_summary(eps_dev, replay_abstain(eps_dev, tau), tau)
+             for tau in (None, *TAUS)]
+
+    def rank(tau):
+        return len(TAUS) if tau is None else TAUS.index(tau)
+
+    best = max(table, key=lambda e: (e["joint_success"], e["available_success"] or 0.0,
+                                     -e["mean_turns"], rank(e["tau"])))
+    return best["tau"], table
+
+
+def _joint_block(joint: list[tuple[str, bool]]) -> dict:
+    n = sum(ok for _, ok in joint)
+    return {"successes": n, "n_pairs": len(joint), "rate": n / len(joint)}
+
+
+def abstain_policy(dev_rows: list[dict], dev_eps: dict, ho_eps: dict, model: dict,
+                   seed: int = SEED) -> dict:
+    """Q4: choose tau on cross-fit dev scores, then replay the frozen (model, tau) on
+    held-out against the logged arm, paired by question."""
+    for r, s in zip(dev_rows, cross_fit_scores(dev_rows, "missing", model["lambda"], seed)):
+        r["score_missing"] = float(s)
+    tau, dev_table = select_tau(dev_eps)
+    ho_rows = [r for e in ho_eps.values() for r in e["rows"]]
+    if ho_rows:
+        for r, s in zip(ho_rows, score(model, ho_rows)):
+            r["score_missing"] = float(s)
+    policy, logged = replay_abstain(ho_eps, tau), replay_abstain(ho_eps, None)
+    p_joint, l_joint = joint_by_pair(policy), joint_by_pair(logged)
+    comparison = dataclasses.asdict(paired_comparison(p_joint, l_joint))
+    rescued = sum(1 for k, r in policy.items() if r["fired"] and ho_eps[k]["missing"]
+                  and not logged[k]["success"])
+    lost = sum(1 for k, r in policy.items() if r["fired"] and not ho_eps[k]["missing"]
+               and logged[k]["success"])
+    saved = [logged[k]["turns"] - policy[k]["turns"] for k in policy]
+    note = ("the learned rule adds nothing on dev; held-out equals the logged run"
+            if tau is None else
+            "composite policy: logged arm (its own gate active) + learned early abstention, "
+            "replayed exactly from the logs")
+    return {"tau": tau, "taus": list(TAUS), "dev_table": dev_table,
+            "objective": "joint_success_then_available_success_then_fewer_turns (lenient)",
+            "heldout": {"policy_joint": _joint_block(p_joint),
+                        "logged_joint": _joint_block(l_joint),
+                        "comparison": comparison,
+                        "fired": sum(r["fired"] for r in policy.values()),
+                        "rescued": rescued, "lost": lost,
+                        "mean_turns_saved": float(np.mean(saved)) if saved else 0.0},
+            "note": note, **STAMP}
 
 
 # --- CLI --------------------------------------------------------------------------

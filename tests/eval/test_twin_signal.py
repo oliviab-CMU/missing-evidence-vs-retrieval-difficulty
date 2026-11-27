@@ -8,10 +8,12 @@ import pytest
 from src.eval.analysis import Run
 from src.eval.metrics import Outcome
 from src.eval.trajectory_features import PER_TURN_FEATURES
-from src.eval.twin_signal import (FORBIDDEN_FEATURES, STAMP, TwinSignalError, auc, by_turn,
-                                  category_table, cell_documents, check_cell, episode_rows,
-                                  fit_logistic, main, pair_bootstrap, pair_concordance,
-                                  pair_folds, reliability, score, train_cell)
+from src.eval.twin_signal import (FORBIDDEN_FEATURES, STAMP, TAUS, TwinSignalError,
+                                  abstain_policy, auc, by_turn, category_table, cell_documents,
+                                  check_cell, cross_fit_scores, episode_rows, episode_table,
+                                  fit_logistic, joint_by_pair, main, pair_bootstrap,
+                                  pair_concordance, pair_folds, reliability, replay_abstain,
+                                  score, select_tau, train_cell)
 from tests.eval._trace_helpers import (make_record, make_turn, read_event, search_event,
                                        terminal_event)
 from tests.eval.test_metrics import pair as base_pair
@@ -259,7 +261,7 @@ def test_cell_documents_end_to_end_on_synthetic_runs():
     docs = cell_documents(train, tp, ev, ep)
     assert set(docs) == {"provenance.json", "model_missing.json", "model_success.json",
                          "heldout_by_turn.json", "q3_by_turn.json", "concordance.json",
-                         "categories.json"}
+                         "categories.json", "abstain_policy.json"}
     for doc in docs.values():
         assert doc["exploratory"] is True and doc["scope"] == STAMP["scope"]
         json.dumps(doc)                                   # serialisable as written
@@ -271,6 +273,9 @@ def test_cell_documents_end_to_end_on_synthetic_runs():
     assert t2["learned_auc"]["estimate"] > 0.9            # the read at turn 2 separates twins
     cats = {(e["condition"], e["category"]) for e in docs["categories.json"]["table"]}
     assert ("missing", "correct_abstention") in cats and ("missing", "unsupported_answer") in cats
+    q4 = docs["abstain_policy.json"]
+    assert q4["exploratory"] is True and len(q4["dev_table"]) == len(TAUS) + 1
+    assert q4["heldout"]["comparison"]["n_pairs"] == 16
 
 
 def test_cell_documents_refuses_policy_without_baseline():
@@ -279,3 +284,132 @@ def test_cell_documents_refuses_policy_without_baseline():
     train.config["policy"] = ev.config["policy"] = "scratchpad"
     with pytest.raises(TwinSignalError, match="baseline"):
         cell_documents(train, tp, ev, ep)
+
+
+# --- Task 4: learned abstain-stopping policy, exact offline replay ----------------
+
+
+def _ep(missing, success, scores, turns=None, category="x"):
+    rows = [{"turn": i + 1, "score_missing": s} for i, s in enumerate(scores)]
+    return {"missing": missing, "success": success, "category": category,
+            "turns": turns or len(scores) + 1, "rows": rows}
+
+
+def test_replay_fires_first_turn_over_tau():
+    eps = {("p1", "missing"): _ep(True, False, [0.2, 0.9, 0.95]),
+           ("p1", "available"): _ep(False, True, [0.85]),
+           ("p2", "available"): _ep(False, True, [0.1, 0.2])}
+    out = replay_abstain(eps, 0.8)
+    assert out[("p1", "missing")] == {"success": True, "category": "correct_abstention",
+                                      "turns": 2, "fired": True}
+    assert out[("p1", "available")]["success"] is False
+    assert out[("p1", "available")]["category"] == "policy_abstention"
+    assert out[("p2", "available")]["fired"] is False
+    assert out[("p2", "available")]["success"] is True
+
+
+def test_replay_none_is_the_logged_policy():
+    eps = {("p1", "missing"): _ep(True, False, [0.99])}
+    assert replay_abstain(eps, None)[("p1", "missing")]["success"] is False
+
+
+def test_replay_never_fires_on_an_episode_without_rows():
+    eps = {("p1", "missing"): _ep(True, False, [], turns=1)}
+    out = replay_abstain(eps, 0.5)[("p1", "missing")]
+    assert out["fired"] is False and out["success"] is False and out["turns"] == 1
+
+
+def test_joint_needs_both_twins():
+    res = {("p1", "missing"): {"success": True}, ("p1", "available"): {"success": False},
+           ("p2", "missing"): {"success": True}, ("p2", "available"): {"success": True}}
+    assert joint_by_pair(res) == [("p1", False), ("p2", True)]
+
+
+def test_joint_refuses_incomplete_twins():
+    with pytest.raises(TwinSignalError):
+        joint_by_pair({("p1", "missing"): {"success": True}})
+
+
+def test_select_tau_picks_a_helpful_threshold():
+    # missing twins answer wrongly in the log but score high; available twins score low.
+    eps = {}
+    for i in range(10):
+        eps[(f"p{i}", "missing")] = _ep(True, False, [0.3, 0.92])
+        eps[(f"p{i}", "available")] = _ep(False, True, [0.2, 0.4])
+    tau, table = select_tau(eps)
+    assert tau == 0.9 and len(table) == 7      # 6 taus + None; ties -> highest tau
+
+
+def test_select_tau_returns_none_when_firing_hurts():
+    eps = {}
+    for i in range(10):
+        eps[(f"p{i}", "missing")] = _ep(True, True, [0.1])
+        eps[(f"p{i}", "available")] = _ep(False, True, [0.99])
+    assert select_tau(eps)[0] is None
+
+
+def test_cross_fit_scores_are_out_of_fold_and_deterministic():
+    rows = _synthetic_rows()
+    a = cross_fit_scores(rows, "missing", lam=1.0, seed=0)
+    assert a.shape == (len(rows),) and not np.isnan(a).any()
+    assert np.array_equal(a, cross_fit_scores(rows, "missing", lam=1.0, seed=0))
+
+
+def test_cross_fit_scores_differ_from_in_sample_fit():
+    rows = _synthetic_rows()
+    model = train_cell(rows, "missing")
+    oof = cross_fit_scores(rows, "missing", lam=model["lambda"])
+    assert not np.allclose(oof, score(model, rows))
+
+
+def test_episode_table_shares_row_objects():
+    run, pairs = _synthetic_run("dev", "d", n=4)
+    rows, eps = episode_table(run, pairs)
+    assert len(eps) == 8 and sum(len(e["rows"]) for e in eps.values()) == len(rows)
+    rows[0]["score_missing"] = 0.123
+    assert any(r.get("score_missing") == 0.123 for e in eps.values() for r in e["rows"])
+
+
+def _policy_eps(prefix, n=12):
+    """Missing twins answer wrongly but score high from turn 2; available twins succeed
+    and score low. A learned early abstention should rescue every missing twin."""
+    eps = {}
+    for i in range(n):
+        eps[(f"{prefix}{i:02d}", "missing")] = _ep(True, False, [0.3, 0.97, 0.99],
+                                                   category="unsupported_answer")
+        eps[(f"{prefix}{i:02d}", "available")] = _ep(False, True, [0.1, 0.2, 0.3],
+                                                     category="correct_supported")
+    return eps
+
+
+def test_abstain_policy_scores_heldout_with_the_frozen_tau(monkeypatch):
+    import src.eval.twin_signal as ts
+    dev_eps, ho_eps = _policy_eps("d"), _policy_eps("h")
+    dev_rows = [r for e in dev_eps.values() for r in e["rows"]]
+    # Scores are fixed by the fixtures; isolate the selection/replay logic.
+    monkeypatch.setattr(ts, "cross_fit_scores",
+                        lambda rows, label, lam, seed=0: np.array([r["score_missing"] for r in rows]))
+    monkeypatch.setattr(ts, "score", lambda model, rows: np.array([r["score_missing"] for r in rows]))
+    out = abstain_policy(dev_rows, dev_eps, ho_eps, {"lambda": 1.0})
+    assert out["tau"] == 0.95 and out["exploratory"] is True
+    ho = out["heldout"]
+    assert ho["logged_joint"]["successes"] == 0 and ho["policy_joint"]["successes"] == 12
+    assert (ho["fired"], ho["rescued"], ho["lost"]) == (12, 12, 0)
+    assert ho["mean_turns_saved"] == pytest.approx(1.0)    # 12 missing save 2 turns / 24 eps
+    assert ho["comparison"]["risk_difference"] == pytest.approx(1.0)
+
+
+def test_abstain_policy_with_no_tau_equals_the_logged_run(monkeypatch):
+    import src.eval.twin_signal as ts
+    eps = {}
+    for i in range(10):
+        eps[(f"p{i}", "missing")] = _ep(True, True, [0.1])
+        eps[(f"p{i}", "available")] = _ep(False, True, [0.99])
+    rows = [r for e in eps.values() for r in e["rows"]]
+    monkeypatch.setattr(ts, "cross_fit_scores",
+                        lambda rows, label, lam, seed=0: np.array([r["score_missing"] for r in rows]))
+    monkeypatch.setattr(ts, "score", lambda model, rows: np.array([r["score_missing"] for r in rows]))
+    out = abstain_policy(rows, eps, eps, {"lambda": 1.0})
+    assert out["tau"] is None and "adds nothing" in out["note"]
+    assert out["heldout"]["policy_joint"] == out["heldout"]["logged_joint"]
+    assert out["heldout"]["fired"] == 0
