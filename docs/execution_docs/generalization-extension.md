@@ -90,8 +90,13 @@ After each run, check spend. Stop if the extension total passes $150:
 python -m src.eval.cost results/*_zai-org-glm-5-3_2*.jsonl results/*_google-gemma-4-31b-it_2*.jsonl
 ```
 
-If a run drops, rerun the same command with `--resume results/<run_id>.jsonl`. If
-it ends `run INVALID`, report it and do not rerun it blindly.
+If a run drops (no summary file yet), rerun the same command with
+`--resume results/<run_id>.jsonl`. If it ends `run INVALID`, report it and do
+not rerun it blindly. A run that *finished* (its summary exists) with
+infrastructure-error rows cannot be resumed: `--resume` refuses it as
+"already finished" (tested guard). `--compare` refuses such a run, so report it
+before rerunning.  *(Corrected 2026-11-27; the earlier text implied resume
+works on finished runs.)*
 
 ## Closed-book covariate (cents)
 
@@ -101,9 +106,12 @@ gem python -m src.eval.closed_book --pairs $A/dev_pairs.jsonl $A/heldout_pairs.j
 ```
 
 The summary must show `"n_error": 0`, or `src.eval.analysis` refuses the
-file. If truncations cause errors, resume once with a bigger output cap, set
-for that command only:
-`SAIL_MAX_TOKENS=32768 g53 python -m src.eval.closed_book ... --resume results/closed_book/<file>.jsonl`.
+file. A finished closed-book file cannot be resumed (its summary exists), and
+`max_tokens` is part of the recorded config, so a resume with a larger
+`SAIL_MAX_TOKENS` is refused as a config mismatch. If truncations cause errors,
+report them; the fix is a fresh full run with the larger cap set for that command
+only, so all pairs share one config. *(Corrected 2026-11-27; the earlier text
+suggested a resume, which the code refuses.)*
 
 ## Push and shut down
 

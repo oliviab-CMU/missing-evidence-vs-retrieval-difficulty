@@ -1,0 +1,51 @@
+{
+  "n": 350,
+  "n_ok": 283,
+  "n_error": 67,
+  "cost_usd": 1.876558,
+  "strict": {
+    "k": 55,
+    "n": 283,
+    "rate": 0.19434628975265017
+  },
+  "lenient": {
+    "k": 130,
+    "n": 283,
+    "rate": 0.45936395759717313
+  },
+  "unknown": {
+    "k": 27,
+    "n": 283,
+    "rate": 0.09540636042402827
+  },
+  "strict_by_difficulty": {
+    "hard": {
+      "k": 7,
+      "n": 73,
+      "rate": 0.0958904109589041
+    },
+    "easy": {
+      "k": 48,
+      "n": 210,
+      "rate": 0.22857142857142856
+    }
+  },
+  "run_config": {
+    "model": "zai-org/GLM-5.3",
+    "temperature": 0.0,
+    "max_tokens": 8192,
+    "pairs_files": [
+      "src/data/audit_20261122-035722/dev_pairs.jsonl",
+      "src/data/audit_20261122-035722/heldout_pairs.jsonl"
+    ],
+    "truncation_retries": 0,
+    "timeout_s": 600.0,
+    "reasoning_effort": null,
+    "workers": 8,
+    "pairs_sha256": "6380280ba9ffb3de71fd5a5e4e1646c0a9df218f5523d97fa6b304fca8211255",
+    "prompt": "Answer the question with only the short final answer. No tools, no documents are available. If you truly cannot determine the answer, reply exactly: UNKNOWN.",
+    "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+    "diagnostic": "closed_book",
+    "untracked": true
+  }
+}
