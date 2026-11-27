@@ -1,0 +1,41 @@
+{
+  "diagnosis_file": "results/failure_mode/diagnose_dev_new_models.json",
+  "alpha": 0.05,
+  "primary": "lenient joint both-decisions, mid-p McNemar, per model (one pre-registered test per model, not Holm-pooled)",
+  "verdicts": [
+    {
+      "model": "zai-org/GLM-5.3",
+      "compare_file": "results/compare/zai-org-glm-5-3_evidence_vs_confidence.json",
+      "predicted_better_gate": "confidence",
+      "rd_evidence_minus_confidence": 0.0040000000000000036,
+      "rd_ci": [
+        -0.03557092779932918,
+        0.04374077773205935
+      ],
+      "mcnemar_midp_p": 0.8388197422027588,
+      "verdict": "null",
+      "strict": {
+        "rd": 0.02400000000000002,
+        "mcnemar_midp_p": 0.18924713134765625,
+        "verdict": "null"
+      }
+    },
+    {
+      "model": "google/gemma-4-31B-it",
+      "compare_file": "results/compare/google-gemma-4-31b-it_evidence_vs_confidence.json",
+      "predicted_better_gate": "evidence",
+      "rd_evidence_minus_confidence": -0.020000000000000018,
+      "rd_ci": [
+        -0.06180218067571988,
+        0.021642234604127134
+      ],
+      "mcnemar_midp_p": 0.34492845088243484,
+      "verdict": "null",
+      "strict": {
+        "rd": 0.0,
+        "mcnemar_midp_p": 1.0,
+        "verdict": "null"
+      }
+    }
+  ]
+}
