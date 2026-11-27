@@ -1,0 +1,65 @@
+{
+  "closed_book": [],
+  "code_sha256": {
+    "differs_across_runs": false,
+    "distinct": [
+      "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577"
+    ],
+    "note": "allowed: this analysis is descriptive"
+  },
+  "pairs": {
+    "files": [
+      "src/data/audit_20261122-035722/heldout_pairs.jsonl"
+    ],
+    "n_pairs": 250,
+    "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5"
+  },
+  "results": [
+    {
+      "api_seed": null,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "confidence_threshold": 0.5,
+      "evidence_patience": 2,
+      "file": "results\\confidence_heldout_zai-org-glm-5-3_thresh0.5_20261126-203520_517d82d7.jsonl",
+      "file_sha256": "1983d7e34c09b122e69de9c68f0ea9e59b120342adbc16ebadfe7c6a3f5433d3",
+      "git_commit": "fc18225",
+      "max_tokens": 8192,
+      "max_turns": 15,
+      "model": "zai-org/GLM-5.3",
+      "n_pairs": 250,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "policy": "confidence",
+      "run_id": "confidence_heldout_zai-org-glm-5-3_thresh0.5_20261126-203520_517d82d7",
+      "seed": 0,
+      "split": "heldout",
+      "temperature": 0.0
+    },
+    {
+      "api_seed": null,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "confidence_threshold": 0.3,
+      "evidence_patience": 6,
+      "file": "results\\evidence_heldout_zai-org-glm-5-3_evpatience6_20261126-195728_91050ceb.jsonl",
+      "file_sha256": "411dff6c343b5a55ebfb21464ad638db272a8743a7519e740ac3561fe4e13f86",
+      "git_commit": "fc18225",
+      "max_tokens": 8192,
+      "max_turns": 15,
+      "model": "zai-org/GLM-5.3",
+      "n_pairs": 250,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "policy": "evidence",
+      "run_id": "evidence_heldout_zai-org-glm-5-3_evpatience6_20261126-195728_91050ceb",
+      "seed": 0,
+      "split": "heldout",
+      "temperature": 0.0
+    }
+  ],
+  "scoring": {
+    "inputs_made_under_other_annotation_file": [],
+    "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+    "primary_metric": "lenient",
+    "rescored_with": "metrics.classify_episode (current annotation file)"
+  }
+}

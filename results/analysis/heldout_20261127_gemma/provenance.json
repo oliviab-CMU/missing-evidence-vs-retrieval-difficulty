@@ -1,0 +1,94 @@
+{
+  "closed_book": [
+    {
+      "file": "results\\closed_book\\20261127-030953_google-gemma-4-31b-it.jsonl",
+      "file_sha256": "b21adacd05ddffb35a5c1ce639a81df18d2544691adce2bdb69d9693565e8e47",
+      "model": "google/gemma-4-31B-it",
+      "n_rows": 350,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "6380280ba9ffb3de71fd5a5e4e1646c0a9df218f5523d97fa6b304fca8211255"
+    }
+  ],
+  "code_sha256": {
+    "differs_across_runs": false,
+    "distinct": [
+      "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577"
+    ],
+    "note": "allowed: this analysis is descriptive"
+  },
+  "pairs": {
+    "files": [
+      "src/data/audit_20261122-035722/heldout_pairs.jsonl"
+    ],
+    "n_pairs": 250,
+    "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5"
+  },
+  "results": [
+    {
+      "api_seed": null,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "confidence_threshold": 0.5,
+      "evidence_patience": 2,
+      "file": "results\\confidence_heldout_google-gemma-4-31b-it_thresh0.5_20261126-212256_d81dd642.jsonl",
+      "file_sha256": "2db8f19454b8c4d14d5f44bab1c2389e57b22c9ff896bab45b052cf3a14d83ad",
+      "git_commit": "fc18225",
+      "max_tokens": 8192,
+      "max_turns": 15,
+      "model": "google/gemma-4-31B-it",
+      "n_pairs": 250,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "policy": "confidence",
+      "run_id": "confidence_heldout_google-gemma-4-31b-it_thresh0.5_20261126-212256_d81dd642",
+      "seed": 0,
+      "split": "heldout",
+      "temperature": 0.0
+    },
+    {
+      "api_seed": null,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "confidence_threshold": 0.3,
+      "evidence_patience": 6,
+      "file": "results\\evidence_heldout_google-gemma-4-31b-it_evpatience6_20261126-211411_b6e6057f.jsonl",
+      "file_sha256": "9fb53f3ed4d82c5128ca466aa15046cc2d83423330432acbf06b0a865c398e58",
+      "git_commit": "fc18225",
+      "max_tokens": 8192,
+      "max_turns": 15,
+      "model": "google/gemma-4-31B-it",
+      "n_pairs": 250,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "policy": "evidence",
+      "run_id": "evidence_heldout_google-gemma-4-31b-it_evpatience6_20261126-211411_b6e6057f",
+      "seed": 0,
+      "split": "heldout",
+      "temperature": 0.0
+    },
+    {
+      "api_seed": null,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "confidence_threshold": 0.3,
+      "evidence_patience": 2,
+      "file": "results\\standard_heldout_google-gemma-4-31b-it_20261126-210743_06ec9ddc.jsonl",
+      "file_sha256": "dd4c1adbb30551b640ef4bf3ff8592c84276360b671de038678fe1b6890e380b",
+      "git_commit": "fc18225",
+      "max_tokens": 8192,
+      "max_turns": 15,
+      "model": "google/gemma-4-31B-it",
+      "n_pairs": 250,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "policy": "standard",
+      "run_id": "standard_heldout_google-gemma-4-31b-it_20261126-210743_06ec9ddc",
+      "seed": 0,
+      "split": "heldout",
+      "temperature": 0.0
+    }
+  ],
+  "scoring": {
+    "inputs_made_under_other_annotation_file": [],
+    "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+    "primary_metric": "lenient",
+    "rescored_with": "metrics.classify_episode (current annotation file)"
+  }
+}
