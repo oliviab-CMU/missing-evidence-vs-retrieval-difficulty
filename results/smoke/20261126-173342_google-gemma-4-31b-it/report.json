@@ -1,0 +1,30 @@
+[
+  {
+    "level": "OK",
+    "message": "agent google/gemma-4-31B-it @ https://api.sailresearch.com/v1: reachable"
+  },
+  {
+    "level": "OK",
+    "message": "standard: 10 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "confidence: 10 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence: 18 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence_record: 18 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "scratchpad: 10 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "agent google/gemma-4-31B-it: 56805 in / 1513 out tokens, $0.00772"
+  }
+]
