@@ -32,6 +32,7 @@ offline analysis. Methods live in [METHODS.md](METHODS.md); results live in
   - [B5. Trial-pair pilot](#b5-trial-pair-pilot)
   - [B6. Held-out analysis (offline)](#b6-held-out-analysis-offline)
   - [B7. Generalization extension](#b7-generalization-extension)
+  - [B8. Offline learned-policy analysis (offline, $0)](#b8-offline-learned-policy-analysis-offline-0)
 
 ---
 
@@ -1306,3 +1307,60 @@ python -m src.eval.failure_mode verdict --diagnosis results/failure_mode/diagnos
 Note the GLM-5.3 globs end in `_2*` so that they do not match the GLM-5.3-Flash
 files. The E5.1/E5.2 analysis, the cross-model figure and the results doc
 follow [B6](#b6-held-out-analysis-offline).
+
+## B8. Offline learned-policy analysis (offline, $0)
+
+*Added 2026-11-27. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`.*
+
+**Exploratory, post-hoc analysis of the already-logged runs.** Two learned
+models — a per-turn stopping gate (A) and an episode-level policy selector (B) —
+trained on dev logs, evaluated once on held-out logs. No live runs, no judge
+calls, and **no change to any code the run fingerprint covers** (`src/agents/`,
+`src/env/`): the fingerprint `5e4d4255bc31` stays valid for every existing and
+future live run. Results are reported as exploratory; they are never hypothesis
+evidence.
+
+**Models in scope (11-27):** DeepSeek-V4.1-Flash, GLM-5.3-Flash,
+gemma-4-31B-it. GLM-5.3 is excluded (set aside 11-27).
+
+**Data (all read-only inputs; nothing is regenerated):**
+
+- **Train (dev):** the four calibration sweeps, the dev full-context controls,
+  and the two standard-on-dev runs (gemma, GLM-5.3) — dev pairs only.
+- **Eval (held-out):** the existing held-out arms for the three in-scope models,
+  plus the closed-book files for the memorization covariate.
+
+Every feature is computed from data available at the decision point
+(leakage-guarded; tests enforce this). Outcomes come from the existing scorer —
+no re-judging.
+
+### A. Learned stopping gate
+
+Per-turn model (logistic regression vs gradient-boosted trees; 5-fold CV on dev
+pairs selects) predicting answer-now vs continue/abstain. Applied to held-out
+logged trajectories as a decision-quality analysis: would the learned rule,
+imposed on the observed trajectories, have improved the joint score? The
+off-policy limitation (held-out logs were produced under the existing gates)
+is reported as its own paragraph.
+
+### B. Policy selector
+
+Episode-level model over the first-k-turns prefix (k ∈ {3, 4} by CV) predicting
+which arm (standard/evidence/confidence) scores best on this pair, evaluated
+off-policy against the existing held-out arms. The selector sees only
+trajectory information — never the twin label or the gold answer.
+
+### C. Analysis and figures
+
+Consolidated cross-model analysis for the report (Dec 4) and poster (Dec 1/3):
+pooled hard-pair covariates (e.g. p0039, p0339), confidence-policy reliability
+curves, feature-outcome regressions. Outputs land in
+`results/analysis/learned_gate_<date>/` and a RESULTS.md B31 entry records
+everything, spend $0.
+
+### Commands (after implementation)
+
+Commands live with the implementation; this section will be filled in by the
+plan (the exact module entry points are `src.eval.trajectory_features`, the
+gate trainer, and the selector trainer). All of them are offline and safe to
+run at any time; none touches the agent code.
