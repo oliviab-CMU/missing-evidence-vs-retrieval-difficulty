@@ -53,6 +53,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B27. 2026-11-24 LLM call performance](#b27-2026-11-24-llm-call-performance)
   - [B28. 2026-11-26 Held-out matrix](#b28-2026-11-26-held-out-matrix)
   - [B29. 2026-11-26 Generalization pre-registration](#b29-2026-11-26-generalization-pre-registration)
+  - [B30. 2026-11-27 Generalization Stage A + B](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule)
 
 ---
 
@@ -125,9 +126,9 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 12 | Blind second rater on the manual audit, before the report (Dec 4) | Olivia | `review_blind.html` → CSV to Claude | agreement and κ |
 | 13 | **Generalization extension (agreed 11-26, Juliana + Olivia).** A pre-registered rule (failure mode → better gate) is tested on GLM-5.3 and gemma-4-31B. Spec amendment 2026-11-26; [pre-registration doc](#b29-2026-11-26-generalization-pre-registration). The rule is consistent post hoc on the original models. | — | — | — |
 | 13a | Setup: wandb check, smoke test on both new models | Juliana | [RUNBOOK.md B7](RUNBOOK.md#b7-generalization-extension) §0 | "smoke OK" |
-| 13b | **Stage A:** standard on dev for both models, then `failure_mode diagnose`. **Push before Stage B.** | Juliana | §Stage A | "Stage A pushed" |
-| 13c | **Stage B:** standard, evidence and confidence held-out for both models, plus closed-book. Hard stop at $150. | Juliana | §Stage B | "Stage B done" |
-| 13d | Comparisons, Holm, verdict, analysis, cross-model figure, results doc | Claude | §Offline analysis | — |
+| 13b | ~~**Stage A:** standard on dev for both models, then `failure_mode diagnose`. **Push before Stage B.**~~ Done 11-26 (Juliana; predictions: GLM-5.3 confidence, gemma evidence) | Juliana | §Stage A | "Stage A pushed" |
+| 13c | ~~**Stage B:** standard, evidence and confidence held-out for both models, plus closed-book.~~ Done 11-26 (Juliana; **both verdicts null**, see B30). Hard stop at $150 respected | Juliana | §Stage B | "Stage B done" |
+| 13d | ~~Comparisons, Holm, verdict, analysis, cross-model figure, results doc~~ Done 11-27 (Claude, $0): verdicts + gemma Holm + E5.1/E5.2 in [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule); GLM-5.3 vs-standard contrasts refused (1 infra error) and closed-book refused (truncation) — set aside by decision 11-27 | Claude | §Offline analysis | — |
 
 **GLM calibration (2026-11-24, dev, 100 pairs, cap 15, `pairs_sha256` 03f89f3fe4ea, `code_sha256` 5e4d4255bc31). [measured]; selection only, not hypothesis evidence.**
 
@@ -546,6 +547,7 @@ section updated whenever something was changed for a stated reason.
 | [B27](#b27-2026-11-24-llm-call-performance) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
 | [B28](#b28-2026-11-26-held-out-matrix) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
+| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -3621,3 +3623,92 @@ offline, $0.
     it could answer.
   - Qwen3.6: flex-tier only.
   - gemma-4-12B: 16k context.
+
+## B30. 2026-11-27 Generalization Stage A + B (held-out test of the pre-registered rule)
+
+*Stage A: `results/failure_mode/diagnose_dev_new_models.json` (Juliana, pushed before any Stage B run). Stage B: six held-out runs, both verdicts, closed-book (Juliana). Offline analysis added 2026-11-27 (Claude, $0).*
+
+**The pre-registered rule did not transfer. Both new models returned null verdicts. [measured]**
+
+### Stage A: dev diagnosis (100 dev pairs, standard, max_turns 15, code 5e4d4255bc31)
+
+| Model | Standard dev: unsupported vs turn cap | Pre-registered prediction |
+|---|---|---|
+| GLM-5.3 | 5 vs 20 (truncated 6/100, within the 10% exclusion limit) | confidence beats evidence |
+| gemma-4-31B-it | 3 vs 1 | evidence beats confidence |
+
+### Stage B: held-out test (250 pairs × {standard, evidence p6, confidence t0.5} per model, tracked)
+
+Pre-registered test: evidence vs confidence, same model, same code. Lenient
+joint both-decisions, mid-p McNemar, α 0.05, one test per model.
+Source: `results/failure_mode/verdict_heldout_new_models.json`.
+
+| Model | Prediction | RD (evidence − confidence) [95% CI] | p | Strict RD / p | Verdict |
+|---|---|---|---|---|---|
+| GLM-5.3 | confidence | +0.004 [−0.036, +0.044] | 0.84 | +0.024 / 0.19 | **null** |
+| gemma-4-31B-it | evidence | −0.020 [−0.062, +0.022] | 0.34 | 0.000 / 1.00 | **null** |
+
+### gemma-4-31B-it: Holm vs standard (2 contrasts, lenient primary)
+
+| Arm | Joint lenient | RD vs standard [95% CI] | Holm p (lenient / strict) |
+|---|---|---|---|
+| standard | 0.728 | — | — |
+| evidence | 0.728 | +0.000 [−0.041, +0.041] | 1.00 / 0.33 |
+| confidence | 0.748 | +0.020 [−0.014, +0.054] | 0.24 / 0.21 |
+
+Neither gate moves gemma's joint rate materially. gemma's failure profile is
+unlike the original models: under standard it already abstains almost
+perfectly (2/250 unsupported answers on missing twins) and its dominant failure
+is *premature voluntary abstention on available twins* (63/250, 25.2%), which
+neither gate addresses — the evidence gate in fact converts 12/250 of those
+into forced abstentions (coverage loss).
+
+### GLM-5.3: known issues (analysis refused, pending decision; see B29 adaptations)
+
+- The held-out standard run has **1 infrastructure error** (p0351, Sail 503
+  `model_capacity_unavailable`; transient, not truncation). `--compare` and
+  `src.eval.analysis` refuse the file, so GLM-5.3 has **no vs-standard Holm
+  contrasts**. Evidence-vs-confidence (the pre-registered test) does not need
+  the standard run and is reported above.
+- Closed-book GLM-5.3: 67/350 errors, all output truncation at the 8192-token
+  cap — refused by analysis. **Decision (Olivia, 2026-11-27): not rerun.**
+  GLM-5.3 is set aside for the remaining analysis; the GLM family is
+  represented by GLM-5.3-Flash, which has a complete matrix (B28) and a clean
+  closed-book covariate. Both issues are reported as limitations, not repaired.
+- E5.1/E5.2 for the GLM-5.3 evidence and confidence arms (no standard baseline
+  in the group) is in `results/analysis/heldout_20261127_glm_no_standard/`.
+
+### Closed-book covariate
+
+- gemma-4-31B-it: n_error 0 (350 rows, $0.004). Memorization lenient ≈ 13.4%
+  overall, so gemma is largely not answering from memory; the evidence gain on
+  gemma (unlike DeepSeek) is not concentrated on known pairs
+  (`results/analysis/heldout_20261127_gemma/`).
+- GLM-5.3: refused (truncation, above).
+
+### Offline analysis outputs
+
+- `results/analysis/heldout_20261127_gemma/` — E5.1 taxonomy, E5.2
+  feature-outcome, closed-book strata, all three arms
+- `results/analysis/heldout_20261127_glm_no_standard/` — E5.1/E5.2 for
+  evidence + confidence arms only (standard refused: 1 infra error)
+- `results/compare/{zai-org-glm-5-3,google-gemma-4-31b-it}_evidence_vs_confidence.json`
+- `results/failure_mode/verdict_heldout_new_models.json`
+
+### Interpretation
+
+The failure-mode rule fit its source data (B29 post-hoc: both original models
+consistent) but did not discriminate on models it was not derived from: both
+predictions returned null. Combined with B28 — where the better gate differed
+by model (evidence for DeepSeek, confidence for GLM-Flash) — the honest
+conclusion is that **dev failure-mode counts do not reliably predict which
+gate helps a new model**, and gate choice should be validated per model rather
+than transferred. One plausible contributor, *interpretation not tested*:
+gemma under standard already abstains near-perfectly on missing twins (2/250
+unsupported), so the mechanism both gates target (unsupported answering) is
+nearly absent; there was little left for either gate to fix.
+
+### Spend
+
+Stage A + Stage B live runs: $28.53 episodes + $1.88 closed-book (Juliana,
+tracked, hard cap $150 respected). This section's offline analysis: $0.
