@@ -1,0 +1,125 @@
+{
+  "tau": 0.9,
+  "taus": [
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "dev_table": [
+    {
+      "tau": null,
+      "joint_success": 0.76,
+      "available_success": 0.93,
+      "missing_success": 0.81,
+      "mean_turns": 8.14,
+      "fired": 0,
+      "n_pairs": 100
+    },
+    {
+      "tau": 0.5,
+      "joint_success": 0.68,
+      "available_success": 0.69,
+      "missing_success": 0.99,
+      "mean_turns": 3.865,
+      "fired": 129,
+      "n_pairs": 100
+    },
+    {
+      "tau": 0.6,
+      "joint_success": 0.75,
+      "available_success": 0.76,
+      "missing_success": 0.99,
+      "mean_turns": 4.25,
+      "fired": 122,
+      "n_pairs": 100
+    },
+    {
+      "tau": 0.7,
+      "joint_success": 0.82,
+      "available_success": 0.83,
+      "missing_success": 0.99,
+      "mean_turns": 4.755,
+      "fired": 115,
+      "n_pairs": 100
+    },
+    {
+      "tau": 0.8,
+      "joint_success": 0.85,
+      "available_success": 0.86,
+      "missing_success": 0.99,
+      "mean_turns": 5.205,
+      "fired": 112,
+      "n_pairs": 100
+    },
+    {
+      "tau": 0.9,
+      "joint_success": 0.88,
+      "available_success": 0.91,
+      "missing_success": 0.97,
+      "mean_turns": 6.045,
+      "fired": 99,
+      "n_pairs": 100
+    },
+    {
+      "tau": 0.95,
+      "joint_success": 0.86,
+      "available_success": 0.92,
+      "missing_success": 0.94,
+      "mean_turns": 6.835,
+      "fired": 73,
+      "n_pairs": 100
+    }
+  ],
+  "objective": "joint_success_then_available_success_then_fewer_turns (lenient)",
+  "heldout": {
+    "policy_joint": {
+      "successes": 215,
+      "n_pairs": 250,
+      "rate": 0.86
+    },
+    "logged_joint": {
+      "successes": 186,
+      "n_pairs": 250,
+      "rate": 0.744
+    },
+    "comparison": {
+      "n_pairs": 250,
+      "a": 180,
+      "b": 35,
+      "c": 6,
+      "d": 29,
+      "mcnemar": {
+        "b": 35,
+        "c": 6,
+        "p_exact": 4.873598300036974e-06,
+        "p_midp": 2.8288777684792876e-06
+      },
+      "risk_difference": 0.11599999999999999,
+      "risk_difference_ci": [
+        0.0674802456292863,
+        0.16588487143311748
+      ],
+      "rate_a": 0.86,
+      "rate_a_ci": [
+        0.8115202816735541,
+        0.8975837426897257
+      ],
+      "rate_b": 0.744,
+      "rate_b_ci": [
+        0.6864931320715649,
+        0.7941218177746582
+      ],
+      "alpha": 0.05
+    },
+    "fired": 246,
+    "rescued": 42,
+    "lost": 9,
+    "mean_turns_saved": 2.148
+  },
+  "note": "composite policy: logged arm (its own gate active) + learned early abstention, replayed exactly from the logs",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

@@ -1,0 +1,473 @@
+{
+  "label": "success",
+  "baseline_direction": -1,
+  "success": [
+    {
+      "turn": "1",
+      "n_episodes": 498,
+      "n_positive": 432,
+      "n_negative": 66,
+      "learned_auc": {
+        "estimate": 0.5375455948372615,
+        "ci95": [
+          0.46295128041960737,
+          0.6103064825657037
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.5517676767676768,
+        "ci95": [
+          0.507181874313753,
+          0.5932540892055513
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": -0.014222081930415298,
+        "ci95": [
+          -0.07462510236113001,
+          0.04772628604048234
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "2",
+      "n_episodes": 498,
+      "n_positive": 432,
+      "n_negative": 66,
+      "learned_auc": {
+        "estimate": 0.5973975869809203,
+        "ci95": [
+          0.5373297938371948,
+          0.6631364124044129
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.42939814814814814,
+        "ci95": [
+          0.36566810832202623,
+          0.4992180654502703
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.16799943883277213,
+        "ci95": [
+          0.1131213477255756,
+          0.22315050542464895
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "3",
+      "n_episodes": 498,
+      "n_positive": 432,
+      "n_negative": 66,
+      "learned_auc": {
+        "estimate": 0.7598554994388328,
+        "ci95": [
+          0.6918907085561498,
+          0.8250866469761068
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.576932519640853,
+        "ci95": [
+          0.5118178654489153,
+          0.6425703259555189
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.18292297979797978,
+        "ci95": [
+          0.10079621766040564,
+          0.2645716901305943
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "4",
+      "n_episodes": 456,
+      "n_positive": 392,
+      "n_negative": 64,
+      "learned_auc": {
+        "estimate": 0.7918925382653061,
+        "ci95": [
+          0.7236970439826749,
+          0.8534964159128748
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.5720663265306123,
+        "ci95": [
+          0.5019403141505326,
+          0.6409900861805581
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.21982621173469385,
+        "ci95": [
+          0.13296733154566184,
+          0.30709237914219556
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "5",
+      "n_episodes": 343,
+      "n_positive": 286,
+      "n_negative": 57,
+      "learned_auc": {
+        "estimate": 0.8519200098147467,
+        "ci95": [
+          0.7853762539004373,
+          0.9100442553247561
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.5444423997055576,
+        "ci95": [
+          0.4730348170201203,
+          0.6129927341567089
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.30747761010918906,
+        "ci95": [
+          0.21000536562155164,
+          0.4007689485230503
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "6",
+      "n_episodes": 295,
+      "n_positive": 240,
+      "n_negative": 55,
+      "learned_auc": {
+        "estimate": 0.8475,
+        "ci95": [
+          0.7809562022960156,
+          0.9065559538360617
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.4895833333333333,
+        "ci95": [
+          0.4143672307407351,
+          0.5598057279680431
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.3579166666666667,
+        "ci95": [
+          0.26568118164471877,
+          0.4487500471569099
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "last",
+      "n_episodes": 498,
+      "n_positive": 432,
+      "n_negative": 66,
+      "learned_auc": {
+        "estimate": 0.8130962401795735,
+        "ci95": [
+          0.7354115424437527,
+          0.8838938710219291
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.7267992424242424,
+        "ci95": [
+          0.6457173271658122,
+          0.8054622335622086
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.08629699775533106,
+        "ci95": [
+          0.03340081448198472,
+          0.14463474482055125
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    }
+  ],
+  "success_strict": [
+    {
+      "turn": "1",
+      "n_episodes": 498,
+      "n_positive": 378,
+      "n_negative": 120,
+      "learned_auc": {
+        "estimate": 0.539373897707231,
+        "ci95": [
+          0.4824159907953365,
+          0.5940328159045769
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.5367063492063492,
+        "ci95": [
+          0.4988305972941842,
+          0.5719403342841547
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.0026675485008818,
+        "ci95": [
+          -0.03972071808242671,
+          0.045501598075127395
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "2",
+      "n_episodes": 498,
+      "n_positive": 378,
+      "n_negative": 120,
+      "learned_auc": {
+        "estimate": 0.5956018518518519,
+        "ci95": [
+          0.540090799723396,
+          0.6509139330659305
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.5038359788359789,
+        "ci95": [
+          0.44867435651734,
+          0.560463369721886
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.09176587301587302,
+        "ci95": [
+          0.047999217786319645,
+          0.13392427740780916
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "3",
+      "n_episodes": 498,
+      "n_positive": 378,
+      "n_negative": 120,
+      "learned_auc": {
+        "estimate": 0.6207231040564374,
+        "ci95": [
+          0.5581102623894456,
+          0.6826605845743396
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.5235119047619048,
+        "ci95": [
+          0.47243047025238666,
+          0.5734284554990637
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.09721119929453259,
+        "ci95": [
+          0.027796668178458692,
+          0.1683209982637278
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "4",
+      "n_episodes": 456,
+      "n_positive": 347,
+      "n_negative": 109,
+      "learned_auc": {
+        "estimate": 0.6680326785289374,
+        "ci95": [
+          0.6087887239165329,
+          0.7237144250362836
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.4667265949290115,
+        "ci95": [
+          0.406829510586168,
+          0.5248386008859611
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.20130608359992597,
+        "ci95": [
+          0.12397147730364941,
+          0.2743835373979676
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "5",
+      "n_episodes": 343,
+      "n_positive": 268,
+      "n_negative": 75,
+      "learned_auc": {
+        "estimate": 0.7539800995024876,
+        "ci95": [
+          0.6877171151160246,
+          0.8192923637051144
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.4502487562189055,
+        "ci95": [
+          0.382079768797302,
+          0.5208534665275522
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.3037313432835821,
+        "ci95": [
+          0.22149931109272034,
+          0.38243636195562797
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "6",
+      "n_episodes": 295,
+      "n_positive": 234,
+      "n_negative": 61,
+      "learned_auc": {
+        "estimate": 0.798795011909766,
+        "ci95": [
+          0.7265939490048836,
+          0.868009874929265
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.44952360935967495,
+        "ci95": [
+          0.3759254417777845,
+          0.5226944889715819
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.34927140255009104,
+        "ci95": [
+          0.26093669579268663,
+          0.4366359420121268
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "last",
+      "n_episodes": 498,
+      "n_positive": 378,
+      "n_negative": 120,
+      "learned_auc": {
+        "estimate": 0.5538359788359788,
+        "ci95": [
+          0.4827544975659656,
+          0.6254083008795223
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "baseline_auc": {
+        "estimate": 0.49718915343915343,
+        "ci95": [
+          0.4321884584379029,
+          0.5613733772216514
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      },
+      "delta_auc": {
+        "estimate": 0.05664682539682536,
+        "ci95": [
+          0.019444616788519598,
+          0.09754865437883921
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    }
+  ],
+  "baseline_feature": "turns_since_progress",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

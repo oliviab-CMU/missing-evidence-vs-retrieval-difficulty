@@ -1,0 +1,43 @@
+{
+  "train": {
+    "path": "results/standard_dev_google-gemma-4-31b-it_20261126-180539_b8d1c686.jsonl",
+    "file_sha256": "fff195d9486df619f5196126f395af3566a43ef45d1478e78cef39ec56e93754",
+    "config": {
+      "model": "google/gemma-4-31B-it",
+      "policy": "standard",
+      "evidence_patience": 2,
+      "confidence_threshold": 0.3,
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "split": "dev"
+    },
+    "n_rows": 770,
+    "n_episodes": 200,
+    "episodes_without_rows": 0
+  },
+  "eval": {
+    "path": "results/standard_heldout_google-gemma-4-31b-it_20261126-210743_06ec9ddc.jsonl",
+    "file_sha256": "dd4c1adbb30551b640ef4bf3ff8592c84276360b671de038678fe1b6890e380b",
+    "config": {
+      "model": "google/gemma-4-31B-it",
+      "policy": "standard",
+      "evidence_patience": 2,
+      "confidence_threshold": 0.3,
+      "max_turns": 15,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "split": "heldout"
+    },
+    "n_rows": 1983,
+    "n_episodes": 500,
+    "episodes_without_rows": 0
+  },
+  "baseline_direction": {
+    "missing": -1,
+    "success": -1
+  },
+  "seed": 0,
+  "boot_reps": 2000,
+  "baseline_feature": "reads_so_far",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

@@ -3,7 +3,14 @@
     python -m src.eval.analysis --results results/<run>.jsonl [...] \\
         --pairs src/data/audit_<v>/heldout_pairs.jsonl [...] \\
         [--closed-book results/closed_book/<model>.jsonl ...] \\
+        [--closed-book-exclude <pair_id> ...] \\
         [--out results/analysis/<timestamp>/]
+
+``--closed-book-exclude`` (decision 2026-11-27, findings step 3) excludes the
+named closed-book *error* rows from the covariate: those pairs fall in the
+``not_probed`` stratum and stay in every outcome table. Any other error row is
+still refused, a listed pair that is an error row in no file is refused, and
+provenance records what was excluded per file.
 
 No model calls, no network. Each ``--results`` file is one (model, policy) run
 written by ``src.run_experiment`` (episodes, ``--pilot`` or one
@@ -143,6 +150,7 @@ class ClosedBook:
     model: str
     config: dict
     rows: dict = field(default_factory=dict)  # pair_id -> row
+    excluded_error_pairs: list = field(default_factory=list)
 
 
 def _sha256(path: Path) -> str:
@@ -260,10 +268,17 @@ def check_runs(runs: list[Run]) -> None:
         labels[label] = model
 
 
-def load_closed_book(path, pairs: list) -> ClosedBook:
-    """Read one closed-book probe file (``src.eval.closed_book``)."""
+def load_closed_book(path, pairs: list, exclude=()) -> ClosedBook:
+    """Read one closed-book probe file (``src.eval.closed_book``).
+
+    Error rows whose pair_id is in ``exclude`` are dropped (recorded in
+    ``excluded_error_pairs``); every other error row is refused."""
     path = Path(path)
     rows = _read_jsonl(path, "closed-book")
+    exclude = set(exclude)
+    excluded = sorted(str(r.get("pair_id")) for r in rows
+                      if r.get("status") != "ok" and r.get("pair_id") in exclude)
+    rows = [r for r in rows if not (r.get("status") != "ok" and r.get("pair_id") in exclude)]
     models = sorted({str((r.get("run_config") or {}).get("model")) for r in rows})
     if len(models) != 1 or models[0] == "None":
         raise AnalysisError(f"closed-book file {path} must carry exactly one "
@@ -287,7 +302,7 @@ def load_closed_book(path, pairs: list) -> ClosedBook:
             raise AnalysisError(f"closed-book file {path}: pair {pid!r} does not match "
                                 f"--pairs (different musique_id/question; another audit?)")
     return ClosedBook(str(path), _sha256(path), models[0], rows[0].get("run_config") or {},
-                      out)
+                      out, excluded)
 
 
 def check_closed_books(books: list[ClosedBook]) -> None:
@@ -596,7 +611,7 @@ def provenance(runs, closed_books, pair_paths, pairs, annotations) -> dict:
     books = [{"file": b.path, "file_sha256": b.file_sha256, "model": b.model,
               "pairs_sha256": b.config.get("pairs_sha256"),
               "pair_annotations_sha256": b.config.get("pair_annotations_sha256"),
-              "n_rows": len(b.rows)}
+              "n_rows": len(b.rows), "excluded_error_pairs": b.excluded_error_pairs}
              for b in sorted(closed_books, key=lambda b: sanitize_model(b.model))]
     stale = sorted({x["file"] for x in run_rows + books
                     if x["pair_annotations_sha256"] != current})
@@ -614,7 +629,7 @@ def provenance(runs, closed_books, pair_paths, pairs, annotations) -> dict:
 
 # ------------------------------------------------------------------ driver
 
-def analyze(results_paths, pair_paths, closed_book_paths=()) -> dict:
+def analyze(results_paths, pair_paths, closed_book_paths=(), closed_book_exclude=()) -> dict:
     """Validate the inputs and build every table (pure apart from reading files)."""
     if not results_paths:
         raise AnalysisError("no --results files given")
@@ -622,8 +637,13 @@ def analyze(results_paths, pair_paths, closed_book_paths=()) -> dict:
     annotations = load_annotations()
     runs = [load_run(p, pairs) for p in results_paths]
     check_runs(runs)
-    books = [load_closed_book(p, pairs) for p in closed_book_paths]
+    books = [load_closed_book(p, pairs, closed_book_exclude) for p in closed_book_paths]
     check_closed_books(books)
+    unused = sorted(set(closed_book_exclude)
+                    - {pid for b in books for pid in b.excluded_error_pairs})
+    if unused:
+        raise AnalysisError(f"--closed-book-exclude {unused}: not an error row in any "
+                            f"closed-book file; only error rows can be excluded")
     used = set().union(*(r.pair_ids for r in runs))
     analysed = [p for p in pairs if p.pair_id in used]
     features = pair_features(analysed, books, annotations)
@@ -700,7 +720,10 @@ def summary_markdown(result: dict) -> str:
             + (" (**differs across runs**; allowed, descriptive)" if code["differs_across_runs"]
                else ""), ""]
     for b in prov["closed_book"]:
-        out.append(f"- closed-book `{b['file']}`: model {b['model']}, {b['n_rows']} rows")
+        out.append(f"- closed-book `{b['file']}`: model {b['model']}, {b['n_rows']} rows"
+                   + (f"; excluded error rows (not_probed): "
+                      f"{', '.join(b['excluded_error_pairs'])}"
+                      if b.get("excluded_error_pairs") else ""))
     if prov["scoring"]["inputs_made_under_other_annotation_file"]:
         out.append("- Inputs made under another annotation file (re-scored with the current "
                    "one): " + ", ".join(f"`{f}`" for f in
@@ -790,6 +813,9 @@ def main(argv=None) -> int:
     ap.add_argument("--pairs", nargs="+", required=True, help="frozen pair JSONL file(s)")
     ap.add_argument("--closed-book", nargs="*", default=[],
                     help="closed-book probe JSONL files (src.eval.closed_book), one per model")
+    ap.add_argument("--closed-book-exclude", nargs="*", default=[], metavar="PAIR_ID",
+                    help="closed-book ERROR rows to exclude from the covariate (they become "
+                         "not_probed); any other error row is still refused")
     ap.add_argument("--out", default=None,
                     help="output directory (default results/analysis/<timestamp>/); "
                          "an existing directory is refused")
@@ -798,7 +824,7 @@ def main(argv=None) -> int:
     try:
         if out.exists():
             raise AnalysisError(f"refusing to overwrite existing output directory {out}")
-        result = analyze(args.results, args.pairs, args.closed_book)
+        result = analyze(args.results, args.pairs, args.closed_book, args.closed_book_exclude)
         write_outputs(result, out)
     except AnalysisError as exc:
         raise SystemExit(f"analysis refused: {exc}")

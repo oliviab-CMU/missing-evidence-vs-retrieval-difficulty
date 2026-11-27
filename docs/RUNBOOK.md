@@ -32,7 +32,7 @@ offline analysis. Methods live in [METHODS.md](METHODS.md); results live in
   - [B5. Trial-pair pilot](#b5-trial-pair-pilot)
   - [B6. Held-out analysis (offline)](#b6-held-out-analysis-offline)
   - [B7. Generalization extension](#b7-generalization-extension)
-  - [B8. Offline learned-policy analysis (offline, $0)](#b8-offline-learned-policy-analysis-offline-0)
+  - [B8. Offline trajectory-signal analysis (offline, $0)](#b8-offline-trajectory-signal-analysis-offline-0)
 
 ---
 
@@ -1129,9 +1129,20 @@ python -m src.eval.analysis --pairs $P --out results/analysis/heldout_20261126_c
   --results <the four DeepSeek runs>
 ```
 
-GLM's closed-book file (`20261124-191819`) is refused because it has 2 error
-rows (p0145, p0550). It stays refused until the team decides how to treat
-those pairs (findings step 3).
+GLM-5.3-Flash's closed-book file (`20261124-191819`) has 2 error rows (p0145,
+p0550). The team decided 2026-11-27 to exclude them from the covariate
+(METHODS amendment 2026-11-27, RESULTS B33). Name them explicitly; any other
+error row is still refused:
+
+```sh
+python -m src.eval.analysis --pairs $P --out results/analysis/heldout_20261127_cb_glmflash \
+  --closed-book results/closed_book/20261124-191819_${GLM}.jsonl \
+  --closed-book-exclude p0145 p0550 \
+  --results results/standard_heldout_${GLM}_20261126-120311_04211df3.jsonl \
+            results/evidence_heldout_${GLM}_evpatience6_20261126-130203_e5e769e2.jsonl \
+            results/evidence_record_heldout_${GLM}_20261126-135746_e008b4d3.jsonl \
+            results/confidence_heldout_${GLM}_thresh0.5_20261126-151104_472ecbd8.jsonl
+```
 
 ### 4. Trace tally (GLM evidence_record review)
 
@@ -1308,114 +1319,119 @@ Note the GLM-5.3 globs end in `_2*` so that they do not match the GLM-5.3-Flash
 files. The E5.1/E5.2 analysis, the cross-model figure and the results doc
 follow [B6](#b6-held-out-analysis-offline).
 
-## B8. Offline learned-policy analysis (offline, $0)
+## B8. Offline trajectory-signal analysis (offline, $0)
 
-*Added 2026-11-27. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`.*
+*Added 2026-11-27; revised to v2 the same day (see RESULTS B31). Spec:
+`docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`. Plan:
+`docs/superpowers/plans/2026-11-27-learned-policy-analysis.md`.*
 
-**Exploratory, post-hoc analysis of the already-logged runs.** Two learned
-models — a per-turn stopping gate (A) and an episode-level policy selector (B) —
-trained on dev logs, evaluated once on held-out logs. No live runs, no judge
-calls, and **no change to any code the run fingerprint covers** (`src/agents/`,
-`src/env/`): the fingerprint `5e4d4255bc31` stays valid for every existing and
-future live run. Results are reported as exploratory; they are never hypothesis
-evidence.
+**Exploratory, post-hoc analysis of already-logged runs. $0, no live phase.**
+No model, judge or container calls. No change to `src/agents/`, `src/env/` or
+`src/run_experiment.py`; fingerprint `5e4d4255bc31` stays valid. Results are
+never hypothesis evidence.
 
-**Models in scope (11-27):** DeepSeek-V4.1-Flash, GLM-5.3-Flash,
-gemma-4-31B-it. GLM-5.3 is excluded (set aside 11-27).
+**Question.** Before the agent commits, does its trajectory separate the
+missing twin from the available twin, and from which turn? Does a learned
+feature combination beat the cell's hand-set stopping signal? How
+forecastable is success? Does a learned abstain-early stopping policy, scored
+exactly by replaying the logs, improve joint success over the logged arm?
 
-**Data (all read-only inputs; nothing is regenerated):**
+**Cells (never pooled).** Each cell trains on its dev file and is evaluated
+once on its held-out file:
+- DeepSeek × evidence p6;
+- DeepSeek × confidence 0.5;
+- GLM-5.3-Flash × evidence p6;
+- GLM-5.3-Flash × confidence 0.5;
+- gemma-4-31B-it × standard.
 
-- **Train (dev):** the four calibration sweeps, the dev full-context controls,
-  and the two standard-on-dev runs (gemma, GLM-5.3) — dev pairs only.
-- **Eval (held-out):** the existing held-out arms for the three in-scope models,
-  plus the closed-book files for the memorization covariate.
+GLM-5.3 (set aside 11-27) and the full-context controls are out of scope.
 
-Every feature is computed from data available at the decision point
-(leakage-guarded; tests enforce this). Outcomes come from the existing scorer —
-no re-judging.
+**Refusals you may hit (by design):**
+- train and eval runs whose model, policy, gate values, `max_turns` or
+  `code_sha256` differ;
+- a train split other than `dev`, or an eval split other than `heldout`;
+- overlapping pair IDs;
+- an existing `--out`.
 
-### A. Learned stopping gate
+Held-out is evaluated once. Do not rerun into a new directory to "try again"
+after seeing results.
 
-Per-turn model (logistic regression vs gradient-boosted trees; 5-fold CV on dev
-pairs selects) predicting answer-now vs continue/abstain. Applied to held-out
-logged trajectories as a decision-quality analysis: would the learned rule,
-imposed on the observed trajectories, have improved the joint score? The
-off-policy limitation (held-out logs were produced under the existing gates)
-is reported as its own paragraph.
+### Commands
 
-### B. Policy selector
+Entry point: `python -m src.eval.twin_signal {cell,reliability}`. Every
+command is offline ($0). First run: 2026-11-27, outputs in
+`results/analysis/twin_signal_20261127/` (RESULTS B32).
 
-Episode-level model over the first-k-turns prefix (k ∈ {3, 4} by CV) predicting
-which arm (standard/evidence/confidence) scores best on this pair, evaluated
-off-policy against the existing held-out arms. The selector sees only
-trajectory information — never the twin label or the gold answer.
+**Run these in bash, not zsh.** The `cell()` helper relies on `ls $2`
+expanding a glob held in a variable; zsh (the macOS default shell) does not
+glob-expand unquoted variables, so every `ls` fails. Use `bash` or wrap each
+block in `bash -c '…'`. Check that each glob lists exactly one file first; if
+one lists more, stop and pick the file named in RESULTS B28/B30, recording the
+choice in the results entry.
 
-### C. Analysis and figures
-
-Consolidated cross-model analysis for the report (Dec 4) and poster (Dec 1/3):
-pooled hard-pair covariates (e.g. p0039, p0339), confidence-policy reliability
-curves, feature-outcome regressions. Outputs land in
-`results/analysis/learned_gate_<date>/` and a RESULTS.md B31 entry records
-everything, spend $0.
-
-### Commands (after implementation)
-
-Commands live with the implementation; this section will be filled in by the
-plan (the exact module entry points are `src.eval.trajectory_features`, the
-gate trainer, and the selector trainer). All of them are offline and safe to
-run at any time; none touches the agent code.
-
-### Live phase 1: deploy the learned gate (added 2026-11-27; ~$4–6)
-
-**Requires team sign-off and the wandb check before the first command.**
-Projected $4–6, inside the $10–14 live-phase total (hard stop $25). The
-freeze that ran calibration → Stage B has ended, so this step changes agent
-code (new fingerprint) and that is expected.
-
-The gate trained in §A (dev logs only) is wired as a new `--policy learned`:
-the harness stops the agent when the learned gate fires. Feature extraction is
-shared with the offline evaluator (one module, two callers), so the deployed
-gate is exactly the offline-evaluated gate. The existing five policies are
-untouched; the gate model's SHA256 is recorded in `run_config`.
+**Step 1: the five cells.**
 
 ```sh
 A=src/data/audit_20261122-035722
-ds()  { SAIL_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017 SAIL_PRICE_IN=0.07 SAIL_PRICE_OUT=0.22 "$@"; }
-glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 "$@"; }
-gem() { SAIL_MODEL=google/gemma-4-31B-it SAIL_PRICE_IN=0.12 SAIL_PRICE_OUT=0.60 "$@"; }
-
-# smoke first (cents): the learned gate must fire in the smoke episode
-<ds|glm|gem> python -m src.smoke_test --policy learned   # exact flag per implementation plan
-
-# one run per in-scope model, tracked, same judge and scoring as every main run:
-<ds|glm|gem> python -m src.run_experiment --policy learned --split heldout \
-  --pairs $A/heldout_pairs.jsonl --max-turns 15 --workers 8
+D=results/analysis/twin_signal_$(date +%Y%m%d)
+DS=deepseek-ai-deepseek-v4-1-flash-1017; GF=zai-org-glm-5-3-flash; GE=google-gemma-4-31b-it
+cell() {  # name dev-glob heldout-glob
+  python -m src.eval.twin_signal cell --train $(ls $2) --train-pairs $A/dev_pairs.jsonl \
+    --eval $(ls $3) --eval-pairs $A/heldout_pairs.jsonl --out $D/$1
+}
+cell deepseek_evidence   "results/pilot/calibration_${DS}_evidence_*_6.jsonl"     "results/evidence_heldout_${DS}_evpatience6_*.jsonl"
+cell deepseek_confidence "results/pilot/calibration_${DS}_confidence_*_0.5.jsonl" "results/confidence_heldout_${DS}_thresh0.5_*.jsonl"
+cell glmflash_evidence   "results/pilot/calibration_${GF}_evidence_*_6.jsonl"     "results/evidence_heldout_${GF}_evpatience6_*.jsonl"
+cell glmflash_confidence "results/pilot/calibration_${GF}_confidence_*_0.5.jsonl" "results/confidence_heldout_${GF}_thresh0.5_*.jsonl"
+cell gemma_standard      "results/standard_dev_${GE}_*.jsonl"                     "results/standard_heldout_${GE}_*.jsonl"
 ```
 
-**Comparison (exploratory, cross-fingerprint).** The new runs have a new
-`code_sha256`; the standard `--compare` refuses them against the old arms by
-design. Use the explicit exploratory mode (added to `src/eval`; flags per the
-implementation plan): it emits the same paired statistics, stamps both
-fingerprints and an `exploratory_cross_fingerprint: true` flag into every
-output, and requires explicit acknowledgment. Compare each model's
-`learned` run against its existing held-out standard / evidence / confidence
-arms. Results go to RESULTS.md **B32**.
+Each cell directory holds `provenance.json`, `model_missing.json`,
+`model_success.json`, `heldout_by_turn.json` (Q1 + Q2), `q3_by_turn.json`,
+`concordance.json`, `categories.json` and `abstain_policy.json` (Q4). About
+20–60 s per cell.
 
-### Live phase 2: prompt-intervention v2 (added 2026-11-27; ~$2, optional +$4–6)
-
-**Requires team sign-off.** A revised standard prompt (`--policy standard_v2`)
-motivated by the B28/B30 trace reviews: (a) before abstaining, require at least
-one search touching each bridge entity and one support read (stall-and-abstain);
-(b) commit to an answer once a candidate is supported (persistence failure).
-Post-hoc, exploratory framing.
+**Step 2: section C.**
 
 ```sh
-# dev first, all three in-scope models (~$2 total):
-<ds|glm|gem> python -m src.run_experiment --policy standard_v2 --split dev \
-  --pairs $A/dev_pairs.jsonl --max-turns 15 --workers 8
+python -m src.eval.twin_signal reliability \
+  --results $(ls results/confidence_heldout_${DS}_thresh0.5_*.jsonl) \
+            $(ls results/confidence_heldout_${GF}_thresh0.5_*.jsonl) \
+            $(ls results/confidence_heldout_${GE}_thresh0.5_*.jsonl) \
+  --pairs $A/heldout_pairs.jsonl --out $D/reliability.json
+
+python -m src.eval.analysis \
+  --results results/{standard,evidence,confidence,evidence_record}_heldout_${DS}_*.jsonl \
+            results/standard_heldout_${GF}_2*.jsonl \
+            results/{evidence,confidence,evidence_record}_heldout_${GF}_*.jsonl \
+            results/{standard,evidence,confidence}_heldout_${GE}_*.jsonl \
+  --pairs $A/heldout_pairs.jsonl \
+  --closed-book results/closed_book/20261124-163350_${DS}.jsonl \
+                results/closed_book/20261127-030953_${GE}.jsonl \
+  --out $D/consolidated/
 ```
 
-Compare dev-on-dev against the logged standard dev runs via the §Live phase 1
-exploratory comparison path. **If dev shows no improvement, report it and
-stop.** A held-out confirmation (~$4–6) happens only if dev improves — team
-decision on Dec 2–3. Either way the outcome lands in RESULTS.md **B32**.
+`standard_heldout_${GF}_2*` excludes the `_max_turn8` variant; the `${GF}_`
+globs exclude GLM-5.3 (non-Flash). The `--results` globs must expand to
+exactly 11 runs. Only clean closed-book files are passed: the GLM-5.3-Flash
+file (`20261124-191819`) has 2 error rows (p0145, p0550). B32 ran before the
+2026-11-27 decision to exclude them, so it is not in this command. To include
+it now, add the file with `--closed-book-exclude p0145 p0550` (see B6). `analysis` refuses mixed or invalid inputs;
+never work around a refusal.
+
+**Post-hoc checks (checkpoint A; turn-cap baseline, hard-vs-easy Q1,
+commit-now headroom).** Run after the five cells exist. The script reads each
+cell's run files from its `provenance.json`, checks their sha256, and refuses
+if a refit differs from the saved model:
+
+```sh
+python scripts/twin_signal_posthoc.py --dir $D \
+  --dev-pairs $A/dev_pairs.jsonl --heldout-pairs $A/heldout_pairs.jsonl \
+  --out $D/posthoc_checkpoint_a.json
+```
+
+### Deferred (not before Dec 4)
+
+The v1 live phase is deferred: `--policy learned`, the cross-fingerprint
+compare mode and `standard_v2`. Spec §7 lists the prerequisites. Any of them
+needs a fresh team decision and budget before it gets a runbook section.

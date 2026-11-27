@@ -28,3 +28,8 @@ src/data/audit_20261122-035722/*
 !src/data/audit_20261122-035722/dev_pairs.jsonl
 !src/data/audit_20261122-035722/heldout_pairs.jsonl
 !src/data/audit_20261122-035722/pairs_fingerprint.json
+
+# Local tracking caches (2026-11-27): per-run meta.json and wandb logs. Result
+# rows already carry run_config; neither machine has ever committed these.
+runs/
+wandb/

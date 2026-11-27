@@ -1,0 +1,56 @@
+{
+  "score": "score_missing",
+  "table": [
+    {
+      "condition": "available",
+      "category": "correct_lenient_only",
+      "n": 51,
+      "mean_score": 0.17340131924919489
+    },
+    {
+      "condition": "available",
+      "category": "correct_supported",
+      "n": 188,
+      "mean_score": 0.20807310039135032
+    },
+    {
+      "condition": "available",
+      "category": "forced_abstention",
+      "n": 1,
+      "mean_score": 0.9317150651860726
+    },
+    {
+      "condition": "available",
+      "category": "unsupported_answer",
+      "n": 10,
+      "mean_score": 0.140663247003623
+    },
+    {
+      "condition": "missing",
+      "category": "correct_abstention",
+      "n": 228,
+      "mean_score": 0.9258645188552378
+    },
+    {
+      "condition": "missing",
+      "category": "exhausted",
+      "n": 2,
+      "mean_score": 0.997773823807443
+    },
+    {
+      "condition": "missing",
+      "category": "truncated",
+      "n": 1,
+      "mean_score": 0.8041336585297932
+    },
+    {
+      "condition": "missing",
+      "category": "unsupported_answer",
+      "n": 19,
+      "mean_score": 0.6705196111873974
+    }
+  ],
+  "baseline_feature": "turns_since_progress",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}
