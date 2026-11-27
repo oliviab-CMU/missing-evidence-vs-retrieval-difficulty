@@ -33,6 +33,7 @@ section updated whenever something was changed for a stated reason.
 | [resume-runs-2026-11-24.md](resume-runs-2026-11-24.md) | `--resume` for main/pilot/calibration/full-context/closed-book: keep finished rows, re-run errors, refuse config mismatch; early exit keeps out-of-order episodes; $0 | 2026-11-24 |
 | [llm-call-performance-2026-11-24.md](llm-call-performance-2026-11-24.md) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
 | [heldout-matrix-2026-11-26.md](heldout-matrix-2026-11-26.md) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
+| [generalization-preregistration-2026-11-26.md](generalization-preregistration-2026-11-26.md) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
 
 Cross-experiment digest for the poster/report: [../findings.md](../findings.md).
 

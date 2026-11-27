@@ -475,3 +475,100 @@ Source: [llm-call-performance-2026-11-24.md](../../pilot_results/llm-call-perfor
   carries `pair_id`/`condition`). Per-row cost is the calling thread's spend
   across all attempts (`thread_cost_usd` delta), which is correct under
   concurrency and includes the first attempt of a re-asked call.
+
+## Amendment 2026-11-26: generalization extension (pre-registration)
+Team decision (Juliana and Olivia), 2026-11-26. Tool:
+`src/eval/failure_mode.py`. Results doc:
+[generalization-preregistration-2026-11-26.md](../../pilot_results/generalization-preregistration-2026-11-26.md).
+Commands: [generalization-extension.md](../../execution_docs/generalization-extension.md).
+
+**Question.** On held-out, the best gate differed by model: evidence for
+DeepSeek and confidence for GLM. This amendment tests whether a rule fixed in
+advance predicts the better gate on models the rule was not derived from.
+
+**Rule (fixed here, before any new-model run).** Run the agent under the
+standard policy on the 100 dev pairs. Count its missing-twin outcomes using
+`metrics.classify_episode`:
+- if `unsupported_answer` > `exhausted`, predict that **evidence** beats
+  confidence;
+- if `exhausted` > `unsupported_answer`, predict that **confidence** beats
+  evidence;
+- if they are equal, make no prediction.
+
+Truncated outcomes and correct abstentions do not enter the rule. On the two
+original models the rule matches the held-out results (DeepSeek 36 vs 8 →
+evidence; GLM 16 vs 54 → confidence). That match is **post hoc**, because the
+rule was written after seeing those results. It is reported only as such and
+is not evidence for the rule.
+
+**New models.**
+- `zai-org/GLM-5.3`: tests scale within one family. Cost is accounted at
+  balanced prices, $0.50/$2.50 per M tokens.
+- `google/gemma-4-31B-it`: a third family. Cost is accounted at $0.12/$0.60
+  per M tokens.
+
+Both passed a one-call tool-use probe on 2026-11-26.
+
+Models excluded:
+- `moonshotai/Kimi-K3.1-Pro`, the audit judge. Gate 1 kept only pairs that
+  Kimi itself answered, so it would be a selected agent.
+- `Qwen/Qwen3.6-35B-A3B`: flex-tier only, so it cannot run the synchronous
+  loop.
+- `google/gemma-4-12B-it`: its 16k context is too short.
+
+**Fixed conditions.** Everything else is unchanged from the original runs:
+- `code_sha256` 5e4d4255bc31;
+- frozen pairs (`pairs_fingerprint.json` 9812ef09b184);
+- turn cap 15, agent output cap 8192 (`SAIL_MAX_TOKENS` unset);
+- `SAIL_REASONING_EFFORT` unset, temperature default.
+
+The frozen gate values **transfer without recalibration**: evidence_patience 6
+and confidence_threshold 0.5. This makes the test a transfer test. It also
+means a gate can underperform on a new model because its value was tuned on
+other models. That limitation is reported, not corrected.
+
+**Stage A: diagnosis (dev).**
+1. For each new model, run standard on the 100 dev pairs, tracked.
+2. Run `python -m src.eval.failure_mode diagnose` and commit its output to
+   `results/failure_mode/` in a PR **before any Stage B run starts.** The PR's
+   commit time, compared with the Stage B `run_id` timestamps, is the record
+   that the prediction came first.
+3. If a model makes no prediction (a tie), it still runs Stage B. Its verdict
+   is `no_prediction`.
+
+**Stage B: test (held-out, 250 pairs, tracked).** Run standard, evidence
+(patience 6) and confidence (threshold 0.5) for each new model.
+- **Primary, one test per new model.** Compare evidence (A) against confidence
+  (B) with `--compare`. Score it with `failure_mode verdict`: lenient joint
+  both-decisions, mid-p McNemar, α 0.05. Verdicts:
+  - `confirmed`: predicted sign and p < 0.05;
+  - `directional`: predicted sign, p ≥ 0.05;
+  - `contradicted`: opposite sign and p < 0.05;
+  - `null`: everything else.
+  The two models' tests answer one question each and are reported separately.
+  They are not pooled, and no "overall" p-value is computed. Strict scoring
+  is secondary.
+- **Secondary.** Each gate is compared with standard. Holm runs within each
+  new model over a family of 2 (evidence, confidence).
+- **Descriptive.**
+  - The closed-book covariate for each new model.
+  - The E5.1/E5.2 analysis.
+  - A cross-model figure. x-axis: the standard run's held-out shares of
+    unsupported answers and turn-cap hits. y-axis: each gate's RD vs.
+    standard. It covers 4 models, with the original 2 marked post hoc.
+
+**Exclusions, fixed now.**
+- A run that ends INVALID (10 consecutive truncations) or with infrastructure
+  errors is re-run, not interpreted.
+- If over 10% of a model's Stage A missing twins are truncated, it is
+  reported, and the model's prediction is labelled unreliable before Stage B.
+
+**Budget.** Hard stop at **$150** for the whole extension. The *projected*
+total is $40–75. The projection uses token counts from the original
+standard runs (about 14 M input and 0.9 M output tokens per 500 episodes):
+- GLM-5.3: about $9 per 500 episodes at balanced prices, up to $16 at the
+  default ASAP prices;
+- gemma-4-31B: about $2–6 per 500 episodes.
+
+Check spend after every run with `python -m src.eval.cost`. Check the Sail
+dashboard as well, because the billed tier is set on the account side.
