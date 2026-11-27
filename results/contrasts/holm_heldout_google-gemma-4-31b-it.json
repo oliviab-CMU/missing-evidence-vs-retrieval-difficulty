@@ -1,0 +1,103 @@
+{
+  "family_mode": "single",
+  "baseline": "standard",
+  "outcome": "both_decisions",
+  "primary": "lenient mid-p McNemar, Holm-adjusted within family",
+  "secondary": "strict mid-p McNemar, separately Holm-adjusted",
+  "families": [
+    {
+      "shared": {
+        "model": "google/gemma-4-31B-it",
+        "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+        "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577"
+      },
+      "m": 2,
+      "contrasts": [
+        {
+          "file": "results/compare/google-gemma-4-31b-it_evidence_vs_standard.json",
+          "policy_a": "evidence",
+          "policy_b": "standard",
+          "model": "google/gemma-4-31B-it",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 1.0,
+            "mcnemar_exact_p": 1.0,
+            "risk_difference": 0.0,
+            "risk_difference_ci": [
+              -0.04101240267514809,
+              0.04101240267514809
+            ],
+            "table": {
+              "a_success_b_success": 169,
+              "a_success_b_failure": 13,
+              "a_failure_b_success": 13,
+              "a_failure_b_failure": 55
+            },
+            "mcnemar_midp_p_holm": 1.0
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.32693958282470703,
+            "mcnemar_exact_p": 0.42435622215270996,
+            "risk_difference": 0.020000000000000018,
+            "risk_difference_ci": [
+              -0.019767081073023156,
+              0.05962847920372427
+            ],
+            "table": {
+              "a_success_b_success": 136,
+              "a_success_b_failure": 15,
+              "a_failure_b_success": 10,
+              "a_failure_b_failure": 89
+            },
+            "mcnemar_midp_p_holm": 0.42022705078125
+          }
+        },
+        {
+          "file": "results/compare/google-gemma-4-31b-it_confidence_vs_standard.json",
+          "policy_a": "confidence",
+          "policy_b": "standard",
+          "model": "google/gemma-4-31B-it",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 0.237884521484375,
+            "mcnemar_exact_p": 0.332305908203125,
+            "risk_difference": 0.020000000000000018,
+            "risk_difference_ci": [
+              -0.013531412417194126,
+              0.053859221091519326
+            ],
+            "table": {
+              "a_success_b_success": 176,
+              "a_success_b_failure": 11,
+              "a_failure_b_success": 6,
+              "a_failure_b_failure": 57
+            },
+            "mcnemar_midp_p_holm": 0.47576904296875
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.210113525390625,
+            "mcnemar_exact_p": 0.3017578125,
+            "risk_difference": 0.020000000000000018,
+            "risk_difference_ci": [
+              -0.011191935415624105,
+              0.05111623337791747
+            ],
+            "table": {
+              "a_success_b_success": 141,
+              "a_success_b_failure": 10,
+              "a_failure_b_success": 5,
+              "a_failure_b_failure": 94
+            },
+            "mcnemar_midp_p_holm": 0.42022705078125
+          }
+        }
+      ]
+    }
+  ]
+}
