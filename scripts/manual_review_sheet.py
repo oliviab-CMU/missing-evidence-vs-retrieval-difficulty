@@ -6,9 +6,9 @@ Pages contain pair text, so they are written inside the gitignored audit dir.
 Sample: `<audit_dir>/manual_review/sample.json` ({"seed", "design", "pair_ids"}).
 Create it once with `--make-sample` (seeded, stratified to the set's hard share).
 
-    python docs/execution_docs/manual_review_sheet.py <audit_dir> --make-sample
-    python docs/execution_docs/manual_review_sheet.py <audit_dir> --out review_blind.html
-    python docs/execution_docs/manual_review_sheet.py <audit_dir> \
+    python scripts/manual_review_sheet.py <audit_dir> --make-sample
+    python scripts/manual_review_sheet.py <audit_dir> --out review_blind.html
+    python scripts/manual_review_sheet.py <audit_dir> \
         --draft <audit_dir>/manual_review/draft_labels_claude.json --out review_with_draft.html
 
 The blind page is for independent raters. The draft page pre-selects a draft

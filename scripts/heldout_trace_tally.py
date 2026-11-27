@@ -1,6 +1,6 @@
 """Offline tally of missing-twin endings for the held-out evidence_record review (2026-11-26).
 
-    python docs/execution_docs/heldout_trace_tally.py <results.jsonl> [<results.jsonl> ...]
+    python scripts/heldout_trace_tally.py <results.jsonl> [<results.jsonl> ...]
 
 For each file, using only missing twins:
 - crosstab of (ending action, whether flag_unresolved was ever called);
