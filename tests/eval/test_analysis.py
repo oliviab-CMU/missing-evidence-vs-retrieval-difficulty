@@ -235,6 +235,51 @@ def test_refuses_closed_book_with_errors(tmp_path, pairs):
         an.analyze([write_run(tmp_path, "r", pairs)], [pp], [cb])
 
 
+def _with_error_rows(path, error_ids):
+    rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()]
+    for r in rows:
+        if r["pair_id"] in error_ids:
+            r.update(status="error", strict=None, lenient=None, answer=None)
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def test_excluded_error_rows_become_not_probed(tmp_path, pairs):
+    # Decision 2026-11-27 (findings step 3): named error rows are excluded from the
+    # covariate (stratum not_probed) instead of refusing the whole file.
+    pp = write_pairs(tmp_path, pairs)
+    cb = _with_error_rows(write_closed_book(tmp_path, "cb", pairs, "model-a",
+                                            known={"p001"}), {"p002"})
+    result = an.analyze([write_run(tmp_path, "r", pairs)], [pp], [cb],
+                        closed_book_exclude=["p002"])
+    f = {r["pair_id"]: r for r in result["pair_features"]}
+    assert f["p002"]["closed_book_lenient_model-a"] is None
+    assert f["p001"]["closed_book_lenient_model-a"] is True
+    assert {r["pair_id"] for r in result["pair_outcomes"]} >= {"p002"}  # outcomes kept
+    strata = {(r["family"], r["stratum"]): r["n_pairs"] for r in result["feature_outcome"]}
+    assert strata[("closed_book_lenient_model-a", "not_probed")] == 1
+    book = result["provenance"]["closed_book"][0]
+    assert book["excluded_error_pairs"] == ["p002"] and book["n_rows"] == len(pairs) - 1
+
+
+def test_exclusion_never_covers_an_unlisted_error_row(tmp_path, pairs):
+    pp = write_pairs(tmp_path, pairs)
+    cb = _with_error_rows(write_closed_book(tmp_path, "cb", pairs, "model-a"),
+                          {"p002", "p003"})
+    with pytest.raises(an.AnalysisError, match="error row"):
+        an.analyze([write_run(tmp_path, "r", pairs)], [pp], [cb],
+                   closed_book_exclude=["p002"])
+
+
+def test_exclusion_refuses_a_pair_that_is_not_an_error_row(tmp_path, pairs):
+    # Guard against using the flag to drop inconvenient but valid probe rows.
+    pp = write_pairs(tmp_path, pairs)
+    cb = write_closed_book(tmp_path, "cb", pairs, "model-a")
+    with pytest.raises(an.AnalysisError, match="not an error row"):
+        an.analyze([write_run(tmp_path, "r", pairs)], [pp], [cb],
+                   closed_book_exclude=["p001"])
+
+
 def test_refuses_two_closed_book_files_for_one_model(tmp_path, pairs):
     pp = write_pairs(tmp_path, pairs)
     a = write_closed_book(tmp_path, "cb1", pairs, "model-a")
