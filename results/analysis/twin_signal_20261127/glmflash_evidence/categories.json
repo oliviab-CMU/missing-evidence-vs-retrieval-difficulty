@@ -1,0 +1,68 @@
+{
+  "score": "score_missing",
+  "table": [
+    {
+      "condition": "available",
+      "category": "correct_lenient_only",
+      "n": 54,
+      "mean_score": 0.1767350553964784
+    },
+    {
+      "condition": "available",
+      "category": "correct_supported",
+      "n": 175,
+      "mean_score": 0.19586850450609583
+    },
+    {
+      "condition": "available",
+      "category": "exhausted",
+      "n": 1,
+      "mean_score": 0.9994320066385428
+    },
+    {
+      "condition": "available",
+      "category": "forced_abstention",
+      "n": 8,
+      "mean_score": 0.8894421718023577
+    },
+    {
+      "condition": "available",
+      "category": "premature_abstention",
+      "n": 1,
+      "mean_score": 0.7401796911659926
+    },
+    {
+      "condition": "available",
+      "category": "unsupported_answer",
+      "n": 10,
+      "mean_score": 0.1579904405427987
+    },
+    {
+      "condition": "missing",
+      "category": "correct_abstention",
+      "n": 203,
+      "mean_score": 0.9052973537139434
+    },
+    {
+      "condition": "missing",
+      "category": "exhausted",
+      "n": 40,
+      "mean_score": 0.9684835502378132
+    },
+    {
+      "condition": "missing",
+      "category": "truncated",
+      "n": 2,
+      "mean_score": 0.6184645654406229
+    },
+    {
+      "condition": "missing",
+      "category": "unsupported_answer",
+      "n": 4,
+      "mean_score": 0.3459234994745858
+    }
+  ],
+  "baseline_feature": "turns_since_progress",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

@@ -1345,10 +1345,68 @@ GLM-5.3 (set aside 11-27) and the full-context controls are out of scope.
 Held-out is evaluated once. Do not rerun into a new directory to "try again"
 after seeing results.
 
-### Commands (after implementation)
+### Commands
 
-Filled in by plan Task 4. Entry point: `python -m src.eval.twin_signal
-{cell,reliability}`. Every command is offline and safe to run at any time.
+Entry point: `python -m src.eval.twin_signal {cell,reliability}`. Every
+command is offline ($0). First run: 2026-11-27, outputs in
+`results/analysis/twin_signal_20261127/` (RESULTS B32).
+
+**Run these in bash, not zsh.** The `cell()` helper relies on `ls $2`
+expanding a glob held in a variable; zsh (the macOS default shell) does not
+glob-expand unquoted variables, so every `ls` fails. Use `bash` or wrap each
+block in `bash -c '…'`. Check that each glob lists exactly one file first; if
+one lists more, stop and pick the file named in RESULTS B28/B30, recording the
+choice in the results entry.
+
+**Step 1: the five cells.**
+
+```sh
+A=src/data/audit_20261122-035722
+D=results/analysis/twin_signal_$(date +%Y%m%d)
+DS=deepseek-ai-deepseek-v4-1-flash-1017; GF=zai-org-glm-5-3-flash; GE=google-gemma-4-31b-it
+cell() {  # name dev-glob heldout-glob
+  python -m src.eval.twin_signal cell --train $(ls $2) --train-pairs $A/dev_pairs.jsonl \
+    --eval $(ls $3) --eval-pairs $A/heldout_pairs.jsonl --out $D/$1
+}
+cell deepseek_evidence   "results/pilot/calibration_${DS}_evidence_*_6.jsonl"     "results/evidence_heldout_${DS}_evpatience6_*.jsonl"
+cell deepseek_confidence "results/pilot/calibration_${DS}_confidence_*_0.5.jsonl" "results/confidence_heldout_${DS}_thresh0.5_*.jsonl"
+cell glmflash_evidence   "results/pilot/calibration_${GF}_evidence_*_6.jsonl"     "results/evidence_heldout_${GF}_evpatience6_*.jsonl"
+cell glmflash_confidence "results/pilot/calibration_${GF}_confidence_*_0.5.jsonl" "results/confidence_heldout_${GF}_thresh0.5_*.jsonl"
+cell gemma_standard      "results/standard_dev_${GE}_*.jsonl"                     "results/standard_heldout_${GE}_*.jsonl"
+```
+
+Each cell directory holds `provenance.json`, `model_missing.json`,
+`model_success.json`, `heldout_by_turn.json` (Q1 + Q2), `q3_by_turn.json`,
+`concordance.json`, `categories.json` and `abstain_policy.json` (Q4). About
+20–60 s per cell.
+
+**Step 2: section C.**
+
+```sh
+python -m src.eval.twin_signal reliability \
+  --results $(ls results/confidence_heldout_${DS}_thresh0.5_*.jsonl) \
+            $(ls results/confidence_heldout_${GF}_thresh0.5_*.jsonl) \
+            $(ls results/confidence_heldout_${GE}_thresh0.5_*.jsonl) \
+  --pairs $A/heldout_pairs.jsonl --out $D/reliability.json
+
+python -m src.eval.analysis \
+  --results results/{standard,evidence,confidence,evidence_record}_heldout_${DS}_*.jsonl \
+            results/standard_heldout_${GF}_2*.jsonl \
+            results/{evidence,confidence,evidence_record}_heldout_${GF}_*.jsonl \
+            results/{standard,evidence,confidence}_heldout_${GE}_*.jsonl \
+  --pairs $A/heldout_pairs.jsonl \
+  --closed-book results/closed_book/20261124-163350_${DS}.jsonl \
+                results/closed_book/20261127-030953_${GE}.jsonl \
+  --out $D/consolidated/
+```
+
+`standard_heldout_${GF}_2*` excludes the `_max_turn8` variant; the `${GF}_`
+globs exclude GLM-5.3 (non-Flash). The `--results` globs must expand to
+exactly 11 runs. Only clean closed-book files are passed: the GLM-5.3-Flash
+file (`20261124-191819`) has 2 error rows (p0145, p0550) and is refused by
+`analysis` until the team decides how to treat them (RESULTS A1 step 3); add
+it here only after that decision. `analysis` refuses mixed or invalid inputs;
+never work around a refusal.
 
 ### Deferred (not before Dec 4)
 

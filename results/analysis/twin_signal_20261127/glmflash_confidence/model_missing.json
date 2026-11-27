@@ -1,0 +1,78 @@
+{
+  "label": "missing",
+  "features": [
+    "turn_index",
+    "searches_so_far",
+    "searches_this_turn",
+    "distinct_queries",
+    "distinct_result_titles",
+    "reads_so_far",
+    "read_grace_this_turn",
+    "last_confidence",
+    "mean_confidence",
+    "min_confidence",
+    "context_tokens",
+    "tokens_out_so_far"
+  ],
+  "dropped_constant": [
+    "reminded_this_turn",
+    "record_relations",
+    "record_links",
+    "record_unresolved",
+    "turns_since_progress"
+  ],
+  "mean": [
+    4.1015625,
+    6.2451171875,
+    1.431640625,
+    6.2236328125,
+    10.9482421875,
+    1.9658203125,
+    0.3359375,
+    0.5923339843750008,
+    0.6175791854087759,
+    0.5348632812500006,
+    3080.1884765625,
+    974.7255859375
+  ],
+  "sd": [
+    2.9717809363399836,
+    4.699721108948071,
+    0.8023493602225962,
+    4.642680319887784,
+    2.9225445148611877,
+    2.590133719803362,
+    0.472317156255995,
+    0.14288914032629405,
+    0.08287077797019064,
+    0.09601625869082527,
+    2738.914626039738,
+    1770.088501354271
+  ],
+  "intercept": 0.9961843872443417,
+  "coef": {
+    "turn_index": 0.2714511718551495,
+    "searches_so_far": 0.5693119737136404,
+    "searches_this_turn": 0.6930243335443322,
+    "distinct_queries": 0.5740956007752606,
+    "distinct_result_titles": 0.43300155151819014,
+    "reads_so_far": -0.1697030056271624,
+    "read_grace_this_turn": 0.5572612409840652,
+    "last_confidence": -0.8502018434904807,
+    "mean_confidence": 0.49170657337608004,
+    "min_confidence": -0.057191462066482825,
+    "context_tokens": 0.1460903948343082,
+    "tokens_out_so_far": -0.3029235219730967
+  },
+  "lambda": 1.0,
+  "cv_auc": {
+    "0.01": 0.8438720929285664,
+    "0.1": 0.8462760824426898,
+    "1.0": 0.8475519982794986,
+    "10.0": 0.8402855412725504
+  },
+  "n_rows": 1024,
+  "n_episodes": 200,
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

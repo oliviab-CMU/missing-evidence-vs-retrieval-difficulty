@@ -1,0 +1,99 @@
+{
+  "score": "score_missing",
+  "turns": [
+    {
+      "turn": "1",
+      "n_pairs": 249,
+      "concordance": {
+        "estimate": 0.4919678714859438,
+        "ci95": [
+          0.43373493975903615,
+          0.5522088353413654
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "2",
+      "n_pairs": 248,
+      "concordance": {
+        "estimate": 0.7298387096774194,
+        "ci95": [
+          0.6733870967741935,
+          0.7862903225806451
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "3",
+      "n_pairs": 121,
+      "concordance": {
+        "estimate": 0.768595041322314,
+        "ci95": [
+          0.6942148760330579,
+          0.8429752066115702
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "4",
+      "n_pairs": 49,
+      "concordance": {
+        "estimate": 0.7755102040816326,
+        "ci95": [
+          0.6530612244897959,
+          0.8979591836734694
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "5",
+      "n_pairs": 21,
+      "concordance": {
+        "estimate": 0.7142857142857143,
+        "ci95": [
+          0.5238095238095238,
+          0.9047619047619048
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "6",
+      "n_pairs": 11,
+      "concordance": {
+        "estimate": 0.36363636363636365,
+        "ci95": [
+          0.09090909090909091,
+          0.6363636363636364
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    },
+    {
+      "turn": "last",
+      "n_pairs": 249,
+      "concordance": {
+        "estimate": 0.9678714859437751,
+        "ci95": [
+          0.9437751004016064,
+          0.9879518072289156
+        ],
+        "reps_used": 2000,
+        "reps_skipped": 0
+      }
+    }
+  ],
+  "baseline_feature": "last_confidence",
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}

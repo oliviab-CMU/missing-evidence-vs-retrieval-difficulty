@@ -55,6 +55,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B29. 2026-11-26 Generalization pre-registration](#b29-2026-11-26-generalization-pre-registration)
   - [B30. 2026-11-27 Generalization Stage A + B](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule)
   - [B31. 2026-11-27 Step-14 plan revision (v2)](#b31-2026-11-27-step-14-plan-revision-v2)
+  - [B32. 2026-11-27 Offline trajectory-signal analysis](#b32-2026-11-27-offline-trajectory-signal-analysis)
 
 ---
 
@@ -64,7 +65,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
 
 *Formerly `docs/findings.md`.*
 
-**Findings so far (living digest; last updated 2026-11-26)**
+**Findings so far (living digest; last updated 2026-11-27)**
 
 This page collects the results to date for the poster (Dec 1/3) and the report
 (Dec 4). Every line links to the dated doc that holds the evidence.
@@ -98,6 +99,15 @@ wins.
   - Source:
     [B28](#b28-2026-11-26-held-out-matrix).
     Dev calibration numbers are for selection only.
+- **Step 14 offline trajectory-signal analysis done (2026-11-27, exploratory,
+  $0).** In all five (model, arm) cells the pre-commit trajectory separates
+  the missing from the available twin by turn 3 (held-out AUC 0.66–0.82; the
+  pre-stated rule passes everywhere, gemma narrowly). A learned early-abstention
+  rule added to the logged arm, replayed exactly, gains where the logged gate
+  misses the model's failure mode: GLM-Flash evidence +11.6 pp (all 40 turn-cap
+  misses rescued), DeepSeek confidence +8.4 pp; ≈ 0 elsewhere. Not hypothesis
+  evidence; no multiplicity correction. Source:
+  [B32](#b32-2026-11-27-offline-trajectory-signal-analysis).
 
 ### Next steps (who does what, in order)
 
@@ -131,11 +141,11 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 13c | ~~**Stage B:** standard, evidence and confidence held-out for both models, plus closed-book.~~ Done 11-26 (Juliana; **both verdicts null**, see B30). Hard stop at $150 respected | Juliana | §Stage B | "Stage B done" |
 | 13d | ~~Comparisons, Holm, verdict, analysis, cross-model figure, results doc~~ Done 11-27 (Claude, $0): verdicts + gemma Holm + E5.1/E5.2 in [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule); GLM-5.3 vs-standard contrasts refused (1 infra error) and closed-book refused (truncation) — set aside by decision 11-27 | Claude | §Offline analysis | — |
 | 14 | **Offline trajectory-signal analysis (v2, revised 11-27; replaces Olivia's v1 learned-policy plan once she signs off; see [B31](#b31-2026-11-27-step-14-plan-revision-v2)).** Exploratory, post-hoc, **$0, no live phase**. For five (model, arm) cells, measure from logged trajectories whether the agent's behaviour separates the missing twin from the available twin before it commits (Q1), whether a learned feature combination beats the cell's hand-set stopping signal (Q2), how forecastable success is (Q3), and whether a learned abstain-early stopping policy, scored exactly by replaying the logs, improves joint success over the logged arm (Q4). No change to `src/agents/`, `src/env/` or `src/run_experiment.py`, so fingerprint `5e4d4255bc31` stays valid. Train on each cell's dev file and evaluate once on its held-out file. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`; plan: `docs/superpowers/plans/2026-11-27-learned-policy-analysis.md`. | — | — | — |
-| 14a | Feature pipeline: `src/eval/trajectory_features.py`, per-turn features with a leakage guard (row *t* uses `trace[:t]` only; analyses use pre-commit rows, so the agent's decision never enters a feature). Plan Task 1. | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-trajectory-signal-analysis-offline-0) | "features done" |
-| 14b | Twin-signal model: `src/eval/twin_signal.py`, numpy L2 logistic regression with λ chosen by pair-grouped CV on dev (scikit-learn is not installed; no new packages). Plan Task 2. | Claude | Plan Task 2 | "model done" |
-| 14c | Held-out evaluation: AUC by turn with pair-cluster bootstrap CIs, ΔAUC vs the hand-set signal, pair concordance, outcome-category table, confidence reliability, provenance refusals, CLI. Plan Task 3. | Claude | Plan Task 3 | "evaluation done" |
-| 14d | **Learned abstain-stopping policy (Q4):** abstain at the first pre-commit turn where P(missing) ≥ τ; τ chosen on dev from out-of-fold scores; scored **exactly** on held-out by log replay (an early abstention's outcome is known without a model call). Reported against the logged arm with `stats.paired_comparison`. Plan Task 4. | Claude | Plan Task 4 | "abstain policy done" |
-| 14e | Run the five cells and section C (consolidated E5.1/E5.2 across the in-scope held-out matrix), write RESULTS B32 with the per-cell reading-rule verdict, and fill RUNBOOK B8 commands. Feeds the poster (Dec 1/3) and report (Dec 4). Plan Task 5. | Claude | Plan Task 5 | — |
+| 14a | ~~Feature pipeline: `src/eval/trajectory_features.py`, per-turn features with a leakage guard (row *t* uses `trace[:t]` only; analyses use pre-commit rows, so the agent's decision never enters a feature). Plan Task 1.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-trajectory-signal-analysis-offline-0) | "features done" |
+| 14b | ~~Twin-signal model: `src/eval/twin_signal.py`, numpy L2 logistic regression with λ chosen by pair-grouped CV on dev (scikit-learn is not installed; no new packages). Plan Task 2.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 2 | "model done" |
+| 14c | ~~Held-out evaluation: AUC by turn with pair-cluster bootstrap CIs, ΔAUC vs the hand-set signal, pair concordance, outcome-category table, confidence reliability, provenance refusals, CLI. Plan Task 3.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 3 | "evaluation done" |
+| 14d | ~~**Learned abstain-stopping policy (Q4):** abstain at the first pre-commit turn where P(missing) ≥ τ; τ chosen on dev from out-of-fold scores; scored **exactly** on held-out by log replay (an early abstention's outcome is known without a model call). Reported against the logged arm with `stats.paired_comparison`. Plan Task 4.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 4 | "abstain policy done" |
+| 14e | ~~Run the five cells and section C (consolidated E5.1/E5.2 across the in-scope held-out matrix), write RESULTS B32 with the per-cell reading-rule verdict, and fill RUNBOOK B8 commands. Feeds the poster (Dec 1/3) and report (Dec 4). Plan Task 5.~~ **Done 11-27** (Claude, $0): see [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Claude | Plan Task 5 | — |
 | 14f | **Deferred until after Dec 4 (v2):** live `--policy learned` gate, cross-fingerprint compare mode, `standard_v2` prompt intervention, per-episode policy selector, RL on the stopping controller (Sail-affordable; needs a harness change and team decision), RL fine-tuning (needs GPU budget). Prerequisites for each are in spec §7. | — | spec §7 | — |
 
 **Step 14 spends nothing.** v1's live-phase budget ($10–14, hard stop $25) is
@@ -563,6 +573,7 @@ section updated whenever something was changed for a stated reason.
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
 | [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline | 2026-11-27 |
 | [B31](#b31-2026-11-27-step-14-plan-revision-v2) | Step-14 plan revised: learned gate / selector / live phase replaced by an offline twin-signal analysis (5 cells, numpy logistic, AUC by turn); live phase deferred; pending Olivia sign-off; $0 | 2026-11-27 |
+| [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly); learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; learned early abstention + logged arm: GLM-Flash evidence +11.6 pp, DeepSeek confidence +8.4 pp, others ≈ 0; $0 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -3802,3 +3813,256 @@ version is implemented.
 - RUNBOOK B8 was renamed "Offline trajectory-signal analysis" and its live
   sections removed.
 - The step-14 results entry moves from B31 to **B32**.
+
+## B32. 2026-11-27 Offline trajectory-signal analysis
+
+*Step 14 (plan v2, Tasks 1–5). Code on branch `feat/twin-signal-analysis`:
+`src/eval/trajectory_features.py`, `src/eval/twin_signal.py`, 40 new offline
+tests. Commands: [RUNBOOK.md B8](RUNBOOK.md#b8-offline-trajectory-signal-analysis-offline-0).
+Artifacts: `results/analysis/twin_signal_20261127/`. Run at Juliana's request
+before Olivia's sign-off on v2 (B31).*
+
+**Exploratory, post-hoc, never hypothesis evidence.** Every output JSON carries
+`"exploratory": true`. No multiplicity correction across the five cells.
+
+### Purpose
+
+Measure from logged trajectories alone whether the agent's behaviour before it
+commits separates the missing twin from the available twin (Q1), whether a
+learned feature combination beats each arm's hand-set stopping signal (Q2),
+how forecastable success is (Q3), and whether a learned abstain-early rule,
+scored exactly by replaying the logs, improves joint success over the logged
+arm (Q4). Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`.
+
+### Design
+
+- **Five cells, never pooled.** Each trains on its dev file (100 pairs) and is
+  evaluated once on its held-out file (250 pairs). Each glob in RUNBOOK B8
+  matched exactly one file:
+
+  | Cell | Dev (train) | Held-out (eval) |
+  |---|---|---|
+  | DeepSeek × evidence p6 | `pilot/calibration_…deepseek…_evidence_20261124-200235_865b2761_6.jsonl` | `evidence_heldout_…deepseek…_evpatience6_20261126-105630_ea013400.jsonl` |
+  | DeepSeek × confidence 0.5 | `pilot/calibration_…deepseek…_confidence_20261126-074809_9a712136_0.5.jsonl` | `confidence_heldout_…deepseek…_thresh0.5_20261126-114134_8d63cb17.jsonl` |
+  | GLM-5.3-Flash × evidence p6 | `pilot/calibration_zai-org-glm-5-3-flash_evidence_20261124-143439_8858ce59_6.jsonl` | `evidence_heldout_zai-org-glm-5-3-flash_evpatience6_20261126-130203_e5e769e2.jsonl` |
+  | GLM-5.3-Flash × confidence 0.5 | `pilot/calibration_zai-org-glm-5-3-flash_confidence_20261124-160304_d97f9664_0.5.jsonl` | `confidence_heldout_zai-org-glm-5-3-flash_thresh0.5_20261126-151104_472ecbd8.jsonl` |
+  | gemma-4-31B-it × standard | `standard_dev_google-gemma-4-31b-it_20261126-180539_b8d1c686.jsonl` | `standard_heldout_google-gemma-4-31b-it_20261126-210743_06ec9ddc.jsonl` |
+
+  Every pair of files passed the cell checks (same model, policy, gate values,
+  `max_turns` 15, `code_sha256` 5e4d4255bc31; dev vs heldout; no shared pair).
+- **Rows:** one per (episode, pre-commit turn); the commit / forced-stop entry
+  never becomes a row. 17 features (searches, distinct queries and result
+  titles, reads, read grace, reminders, evidence-record sizes, turns since
+  progress, confidence so far, context and output tokens). Held-out rows:
+  3,112 / 2,737 / 3,599 / 2,548 / 1,983 (cell order above). Two GLM-Flash
+  held-out episodes per cell had a single trace entry and contribute no rows;
+  they keep their logged outcome.
+- **Model:** numpy L2 logistic regression, λ by 5-fold pair-grouped CV on dev,
+  episode-weighted. Hand-set baselines: evidence arms `turns_since_progress`,
+  confidence arms `last_confidence`, standard `reads_so_far` (naive). Baseline
+  direction fixed on dev.
+- **CIs:** 2,000-rep pair-cluster percentile bootstrap, seed 0.
+- **Q4:** abstain at the first pre-commit turn with P(missing) ≥ τ; τ ∈
+  {0.5, 0.6, 0.7, 0.8, 0.9, 0.95, never} chosen on dev with **out-of-fold**
+  scores and the calibration objective (joint, then available, then fewer
+  turns; ties to the less aggressive choice). The evaluated object is the
+  composite **logged arm (its own gate still active) + learned early
+  abstention**, replayed exactly: an early abstention's outcome is known, and
+  truncating a trajectory leaves earlier turns unchanged.
+- **Reading rule (stated in the spec before results):** "early twin signal"
+  = held-out learned AUC 95% CI lower bound > 0.6 at turn 3.
+
+### Results [measured, exploratory]
+
+**Dev fits** (`model_missing.json`, `model_success.json` per cell):
+
+| Cell | λ (twin) | Dev CV AUC (twin) | λ (success) | Dev CV AUC (success) | Dropped (constant on dev) | Largest standardised twin coefficients |
+|---|---|---|---|---|---|---|
+| DeepSeek evidence | 10 | 0.877 | 0.1 | 0.628 | 3 confidence features | searches_this_turn +0.55, searches_so_far +0.37, distinct_queries +0.37, turns_since_progress +0.32 |
+| DeepSeek confidence | 0.1 | 0.837 | 10 | 0.648 | reminded, 4 record features | turn_index +1.16, last_confidence −1.10, mean_confidence +0.63, searches_so_far +0.56 |
+| GLM-Flash evidence | 1 | 0.863 | 10 | 0.727 | reminded, 3 confidence features | distinct_queries +1.04, searches_this_turn +0.89, turn_index +0.53, turns_since_progress −0.46 |
+| GLM-Flash confidence | 1 | 0.848 | 10 | 0.666 | reminded, 4 record features | last_confidence −0.85, searches_this_turn +0.69, distinct_queries +0.57, searches_so_far +0.57 |
+| gemma standard | 1 | 0.651 | 0.1 | 0.684 | reminded, 4 record, 3 confidence features | read_grace_this_turn −0.39, context_tokens +0.20, searches_so_far +0.19, distinct_queries +0.19 |
+
+Four of the ten fits chose λ = 10, the edge of the grid. Twin-label CV AUC is
+nearly flat across λ in every cell (spread ≤ 0.007); for the λ = 10 success
+fits the spread is 0.005–0.026.
+
+**Q1 — held-out learned AUC for missing vs available, by turn**
+(`heldout_by_turn.json`; n = episodes still pre-commit at that turn,
+missing/available):
+
+| Cell | t=1 | t=2 | t=3 | t=4 | Last pre-commit |
+|---|---|---|---|---|---|
+| DeepSeek evidence | 0.498 (250/250) | 0.676 [0.636, 0.717] | **0.818 [0.787, 0.851]** (250/250) | 0.853 [0.810, 0.895] (250/158) | 0.988 [0.980, 0.994] |
+| DeepSeek confidence | 0.498 (250/250) | 0.729 [0.690, 0.767] | **0.752 [0.705, 0.798]** (248/131) | 0.772 [0.699, 0.837] (244/71) | 0.970 [0.956, 0.982] |
+| GLM-Flash evidence | 0.509 (249/249) | 0.673 [0.627, 0.719] | **0.795 [0.754, 0.834]** (249/249) | 0.893 [0.857, 0.925] (249/207) | 0.970 [0.952, 0.984] |
+| GLM-Flash confidence | 0.505 (249/249) | 0.722 [0.684, 0.760] | **0.784 [0.734, 0.833]** (249/121) | 0.741 [0.659, 0.818] (245/51) | 0.971 [0.954, 0.986] |
+| gemma standard | 0.497 (250/250) | 0.530 [0.506, 0.555] | **0.664 [0.625, 0.707]** (241/211) | 0.764 [0.717, 0.811] (179/138) | 0.828 [0.797, 0.860] |
+
+Turns 5–6 are in the JSON; by then 11–48 available twins remain per cell, so
+their CIs are wide.
+
+**Reading-rule verdict (turn 3, CI lower bound > 0.6): early twin signal in
+all five cells** — DeepSeek evidence 0.787, DeepSeek confidence 0.705,
+GLM-Flash evidence 0.754, GLM-Flash confidence 0.734, gemma standard 0.625
+(gemma passes narrowly).
+
+**Q2 — ΔAUC learned − hand-set baseline** (pair bootstrap):
+
+| Cell | Baseline | Baseline AUC t=3 | ΔAUC t=3 | Baseline AUC last | ΔAUC last |
+|---|---|---|---|---|---|
+| DeepSeek evidence | turns_since_progress | 0.572 | **+0.246** [0.206, 0.285] | 0.945 | +0.043 [0.025, 0.063] |
+| DeepSeek confidence | last_confidence (negated) | 0.675 | +0.077 [0.041, 0.115] | 0.932 | +0.038 [0.020, 0.057] |
+| GLM-Flash evidence | turns_since_progress | 0.594 | **+0.201** [0.155, 0.246] | 0.961 | +0.009 [−0.007, 0.027] |
+| GLM-Flash confidence | last_confidence (negated) | 0.749 | +0.036 [0.001, 0.071] | 0.955 | +0.016 [0.002, 0.031] |
+| gemma standard | reads_so_far (negated) | 0.616 | +0.048 [0.028, 0.068] | 0.676 | **+0.152** [0.120, 0.185] |
+
+At turn 2 the GLM-Flash evidence baseline is 0.387 on held-out: the dev-fixed
+direction reverses that early.
+
+**Pair concordance** (`concordance.json`; share of complete pairs where the
+missing twin scores higher), turn 3 / last: DeepSeek evidence 0.846 (250
+pairs) / 0.992; DeepSeek confidence 0.775 (129) / 0.962; GLM-Flash evidence
+0.778 (248) / 0.980; GLM-Flash confidence 0.769 (121) / 0.968; gemma 0.627
+(208) / 0.862. Turn 1 is 0.47–0.53 in every cell.
+
+**Diagnostic table — mean held-out P(missing) at the last pre-commit turn**
+(`categories.json`; selected rows, n in brackets):
+
+| Cell | Available, correct (strict) | Available, forced abstention | Available, premature abstention | Missing, correct abstention | Missing, unsupported answer | Missing, turn cap |
+|---|---|---|---|---|---|---|
+| DeepSeek evidence | 0.21 (188) | 0.93 (1) | — | 0.93 (228) | 0.67 (19) | 1.00 (2) |
+| DeepSeek confidence | 0.37 (187) | 0.79 (1) | 0.99 (1) | 0.95 (211) | 0.90 (33) | 1.00 (6) |
+| GLM-Flash evidence | 0.20 (175) | 0.89 (8) | 0.74 (1) | 0.91 (203) | 0.35 (4) | 0.97 (40) |
+| GLM-Flash confidence | 0.25 (170) | 0.92 (7) | 1.00 (1) | 0.95 (226) | 0.82 (11) | 0.97 (10) |
+| gemma standard | 0.40 (146) | — | **0.65 (63)** | **0.64 (248)** | 0.39 (2) | — |
+
+**Q3 — success forecast, learned AUC** (`q3_by_turn.json`), turn 3 / last,
+lenient: DeepSeek evidence 0.559 [0.456, 0.666] / 0.721 [0.618, 0.823];
+DeepSeek confidence 0.573 [0.483, 0.657] / 0.670 [0.587, 0.757]; GLM-Flash
+evidence 0.760 [0.692, 0.825] / 0.813 [0.735, 0.884]; GLM-Flash confidence
+0.541 [0.444, 0.642] / 0.648 [0.551, 0.747]; gemma 0.614 [0.540, 0.683] /
+0.647 [0.584, 0.709]. Strict, last: 0.681, 0.462, 0.554, 0.388, 0.548 (the
+model is trained on lenient success; strict forecasts are near or below
+chance in the confidence cells).
+
+**Q4 — learned early abstention, logged arm + rule, exact replay**
+(`abstain_policy.json`; paired by question, n = 250 pairs):
+
+| Cell | τ (dev) | Dev joint: rule / never | Held-out joint: composite / logged | RD [Newcombe 95% CI] | mid-p McNemar (b/c) | Fired | Rescued | Lost | Mean turns saved |
+|---|---|---|---|---|---|---|---|---|---|
+| DeepSeek evidence | 0.95 | 0.89 / 0.88 | 0.868 / 0.876 | −0.008 [−0.044, 0.027] | 0.65 (8/10) | 192 | 14 | 15 | 1.27 |
+| DeepSeek confidence | 0.95 | 0.89 / 0.80 | **0.880 / 0.796** | **+0.084** [0.038, 0.132] | 3.1e-4 (28/7) | 216 | 30 | 8 | 1.50 |
+| GLM-Flash evidence | 0.9 | 0.88 / 0.76 | **0.860 / 0.744** | **+0.116** [0.067, 0.166] | 2.8e-6 (35/6) | 246 | 42 | 9 | 2.15 |
+| GLM-Flash confidence | 0.95 | 0.90 / 0.81 | 0.884 / 0.848 | +0.036 [0.009, 0.066] | 0.006 (10/1) | 176 | 14 | 2 | 0.94 |
+| gemma standard | 0.9 | 0.80 / 0.80 | 0.728 / 0.728 | 0.000 [−0.010, 0.010] | 1.0 (0/0) | 11 | 0 | 0 | 0.06 |
+
+"Fired" counts every episode where the rule abstained, including missing
+twins that the log also abstained on (later); those only save turns. Where the
+rescued missing twins came from, by logged outcome (tallied offline with the
+same functions): DeepSeek confidence 24 unsupported answers + 6 turn cap;
+GLM-Flash evidence 40 turn cap + 1 truncated + 1 unsupported; GLM-Flash
+confidence 9 turn cap + 4 unsupported + 1 truncated; DeepSeek evidence 12
+unsupported + 2 turn cap. Lost available twins were almost all strict-correct
+answers.
+
+**Section C** (`reliability.json`, `consolidated/`):
+
+- *Confidence reliability* (last reported confidence including the commit
+  turn; lenient success rate, n):
+
+  | Model | Condition | 0.0–0.2 | 0.2–0.4 | 0.4–0.6 | 0.6–0.8 | 0.8–1.0 |
+  |---|---|---|---|---|---|---|
+  | DeepSeek | available | — | 0.00 (1) | 0.00 (1) | 1.00 (7) | 0.95 (241) |
+  | DeepSeek | missing | 1.00 (110) | 1.00 (80) | 0.88 (16) | **0.00 (22)** | **0.32 (22)** |
+  | GLM-Flash | available | — | 0.00 (1) | 0.00 (6) | 0.91 (11) | 0.96 (231) |
+  | GLM-Flash | missing | 1.00 (2) | 1.00 (35) | 0.93 (162) | 0.11 (9) | 0.93 (41) |
+  | gemma | available | — | — | — | — | 0.77 (250) |
+  | gemma | missing | — | — | — | — | 0.98 (250) |
+
+  GLM-Flash has 1 episode per condition with no confidence report.
+- *Consolidated E5.1/E5.2* across the in-scope held-out matrix (11 runs:
+  DeepSeek ×4 arms, GLM-Flash ×4 arms without the 8-turn run, gemma ×3 arms;
+  closed-book strata for DeepSeek and gemma):
+  `results/analysis/twin_signal_20261127/consolidated/summary.md` (tables in
+  the CSVs beside it). It re-scores the same runs as B28 and B30 into one
+  table; no paired difference was skipped. Descriptive only.
+
+### Survivorship
+
+Per-turn views include only episodes still searching at turn t. Those are a
+selected, harder subset, and the selection differs by condition: in the
+confidence cells, about half of the available twins have committed by turn 3
+(131 and 121 left, against 248–249 missing). AUCs at different turns
+therefore describe different populations and are not a curve for one fixed
+set of questions. "Last pre-commit turn" is the only population-complete
+view, and it sits right before the decision, so its near-ceiling AUCs
+(0.97–0.99 outside gemma) say the agent's behaviour just before committing
+reflects the decision it is about to make — not that the decision could have
+been made earlier. Turn 3 is the reading for "early".
+
+### Interpretation
+
+- **The trajectory carries the twin signal early, in every cell.** Turn 1 is at
+  chance everywhere (one search, results unseen), but by turn 3 the learned
+  score separates the twins (AUC 0.66–0.82; all pass the pre-stated rule).
+  Per spec §1 this makes a learned three-way gate worth building after Dec 4,
+  weakest case gemma. The signal is mostly behavioural: missing twins show
+  more searches and more distinct queries per turn and, in confidence arms,
+  lower reported confidence. This is *interpretation* of standardised
+  coefficients, not a causal claim.
+- **The hand-set evidence signal is a weak early discriminator.** Turns since
+  record progress trails the learned combination by 0.20–0.25 AUC at turn 3 on
+  both models; the confidence signal is close (+0.04–0.08). By the last
+  pre-commit turn both hand-set signals are near the learned score.
+- **gemma's premature abstentions look like missing twins.** Its 63
+  available-twin premature abstentions have the same mean P(missing) (0.65) as
+  its correct abstentions on missing twins (0.64). No stopping rule built on
+  these features can separate them, which fits B30: neither gate helped gemma.
+  gemma also reports confidence ≥ 0.8 on all 500 confidence-arm episodes, so
+  its confidence report carries no signal.
+- **Q4: the learned abstention adds most where the logged gate misses that
+  model's failure mode** (B28). On GLM-Flash evidence it converts all 40
+  turn-cap missing twins into abstentions (+11.6 pp joint). On DeepSeek
+  confidence it removes 24 of 33 unsupported answers (+8.4 pp). Where the
+  logged gate already targets the failure (DeepSeek evidence, GLM-Flash
+  confidence) it adds little or nothing; on gemma the rule barely fires.
+  Descriptively, the composites reach joint success similar to each model's
+  best logged arm (DeepSeek 0.880 vs evidence 0.876; GLM-Flash 0.860–0.884 vs
+  confidence 0.848); these cross-arm comparisons were **not** tested.
+- **Limits.** τ was chosen on 100 dev pairs; it is at 0.95, the top of the
+  grid, in three cells, and the grid was not extended after seeing results.
+  Five cells, no multiplicity correction, one held-out evaluation, no
+  significance claim (spec §1). The rule only abstains, so it can never fix
+  an available-twin failure.
+- **Confidence reliability (descriptive).** DeepSeek's wrong answers on
+  missing twins come with high confidence (44 missing twins at ≥ 0.6, success
+  0.00 and 0.32), which is why a 0.5 threshold does little for it (B28 +0.8
+  pp). GLM-Flash's missing-twin confidence clusters at 0.4–0.6 (162/250),
+  where its threshold sits.
+
+### Spend
+
+$0. Offline only: no model, judge or container calls.
+
+### Adaptations
+
+- **2026-11-27: GLM-5.3-Flash closed-book was left out of the consolidated
+  analysis.** `results/closed_book/20261124-191819_zai-org-glm-5-3-flash.jsonl`
+  still has 2 error rows (p0145, p0550), so `src.eval.analysis` refuses it, and
+  the team decision (A1 step 3) is open. It was not worked around. (B30 calls
+  this covariate "clean"; the file check says otherwise.)
+- **2026-11-27: implementation choices beyond the plan text** (all tested):
+  outcome categories use the tracker rename (`premature_abstention`); a turn
+  view with two rows for one episode is refused (never hit on real data);
+  `reliability` reports bins for all / available / missing plus a no-report
+  count; `run_cell` is split into a loader and a pure `cell_documents` for an
+  end-to-end synthetic test.
+- **2026-11-27: gemma τ = 0.9 instead of "never".** On dev both give joint
+  0.80 and available 0.83; the objective's third key (fewer turns, 4.76 vs
+  4.85) picks τ = 0.9 before the "less aggressive" tie-break is reached. This
+  follows the specified objective; held-out result is identical to the log.
+- **2026-11-27: RUNBOOK B8 commands must run in bash.** The plan's `cell()`
+  helper relies on `ls $2` glob expansion, which zsh (the macOS default) does
+  not do for unquoted variables.

@@ -1,0 +1,69 @@
+{
+  "label": "success",
+  "features": [
+    "turn_index",
+    "searches_so_far",
+    "searches_this_turn",
+    "distinct_queries",
+    "distinct_result_titles",
+    "reads_so_far",
+    "read_grace_this_turn",
+    "context_tokens",
+    "tokens_out_so_far"
+  ],
+  "dropped_constant": [
+    "reminded_this_turn",
+    "record_relations",
+    "record_links",
+    "record_unresolved",
+    "turns_since_progress",
+    "last_confidence",
+    "mean_confidence",
+    "min_confidence"
+  ],
+  "mean": [
+    2.7714285714285714,
+    2.222077922077922,
+    0.7636363636363637,
+    2.222077922077922,
+    7.316883116883117,
+    0.6090909090909091,
+    0.2532467532467532,
+    962.8636363636364,
+    54.27922077922078
+  ],
+  "sd": [
+    1.8025131908919632,
+    1.5319220909137146,
+    0.4628845444976854,
+    1.5319220909137146,
+    2.3699089027044,
+    0.6618906054279059,
+    0.4348710558507336,
+    557.222439999257,
+    38.56007233672667
+  ],
+  "intercept": 2.1867462228246732,
+  "coef": {
+    "turn_index": -1.9213388051421183,
+    "searches_so_far": -0.19397132350009844,
+    "searches_this_turn": 0.3192048310312384,
+    "distinct_queries": -0.19397132350009844,
+    "distinct_result_titles": 0.8501988484767359,
+    "reads_so_far": 0.24877211509166233,
+    "read_grace_this_turn": 0.4916804670957208,
+    "context_tokens": 0.07030629721041252,
+    "tokens_out_so_far": 0.9319856880568825
+  },
+  "lambda": 0.1,
+  "cv_auc": {
+    "0.01": 0.6759358372386044,
+    "0.1": 0.6837297276745845,
+    "1.0": 0.6678167706018792,
+    "10.0": 0.6104847393484768
+  },
+  "n_rows": 770,
+  "n_episodes": 200,
+  "exploratory": true,
+  "scope": "post-hoc, never hypothesis evidence"
+}
