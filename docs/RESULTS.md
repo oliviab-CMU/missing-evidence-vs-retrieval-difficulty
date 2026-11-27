@@ -54,6 +54,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B28. 2026-11-26 Held-out matrix](#b28-2026-11-26-held-out-matrix)
   - [B29. 2026-11-26 Generalization pre-registration](#b29-2026-11-26-generalization-pre-registration)
   - [B30. 2026-11-27 Generalization Stage A + B](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule)
+  - [B31. 2026-11-27 Step-14 plan revision (v2)](#b31-2026-11-27-step-14-plan-revision-v2)
 
 ---
 
@@ -129,21 +130,17 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 13b | ~~**Stage A:** standard on dev for both models, then `failure_mode diagnose`. **Push before Stage B.**~~ Done 11-26 (Juliana; predictions: GLM-5.3 confidence, gemma evidence) | Juliana | §Stage A | "Stage A pushed" |
 | 13c | ~~**Stage B:** standard, evidence and confidence held-out for both models, plus closed-book.~~ Done 11-26 (Juliana; **both verdicts null**, see B30). Hard stop at $150 respected | Juliana | §Stage B | "Stage B done" |
 | 13d | ~~Comparisons, Holm, verdict, analysis, cross-model figure, results doc~~ Done 11-27 (Claude, $0): verdicts + gemma Holm + E5.1/E5.2 in [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule); GLM-5.3 vs-standard contrasts refused (1 infra error) and closed-book refused (truncation) — set aside by decision 11-27 | Claude | §Offline analysis | — |
-| 14 | **Offline learned-policy analysis (agreed 11-27, Olivia).** Exploratory, post-hoc, $0: two learned models over the logged trajectories of the existing runs. **No live runs, and no change to any code the run fingerprint covers** (`src/agents/`, `src/env/`) — the fingerprint `5e4d4255bc31` stays valid. Train on dev logs only; evaluate once on held-out logs. Reported as exploratory, never hypothesis evidence. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`. | — | — | — |
-| 14a | Feature pipeline: `src/eval/trajectory_features.py` extracts per-turn and episode-prefix features from logged `.jsonl` runs (leakage-guarded: features at turn *t* use only data available at turn *t*). | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) | "features done" |
-| 14b | **(A) Learned stopping gate:** logistic regression vs gradient-boosted trees (CV on dev selects), predicting answer-now vs continue/abstain per turn; applied to held-out logged trajectories as a decision-quality analysis. | Claude | §A. Learned stopping gate | "gate done" |
-| 14c | **(B) Episode-level policy selector:** contextual-bandit framing; predicts best arm (standard/evidence/confidence) from the first-k-turns prefix; off-policy evaluation against the existing held-out arms. | Claude | §B. Policy selector | "selector done" |
-| 14d | Consolidated cross-model analysis + figures (hard-pair covariates, confidence reliability curves) + RESULTS.md B31 entry. Feeds the report (Dec 4) and poster. | Claude | §C. Analysis and figures | — |
-| 14e | **Live phase 1 (added 11-27, needs team sign-off):** wire the trained gate as a new `--policy learned` (shared feature code with the offline eval; existing five policies untouched). **Changes agent code → new fingerprint**; `--compare` gains an explicit exploratory cross-fingerprint mode (flagged in output). | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) §Live phase 1 | "gate wired" |
-| 14f | **Live phase 1 runs:** `--policy learned` on 250 held-out pairs × 3 models (~$4–6). Gate trained on dev only — held-out pairs never in training. Compare (exploratory) vs each model's existing held-out arms. RESULTS B32. | Olivia (tracked, wandb) | §Live phase 1 | "learned runs done" |
-| 14g | **Live phase 2:** prompt-intervention v2 (`--policy standard_v2`) targeting the diagnosed stall-and-abstain and persistence failures; dev test ~$2 first; held-out confirmation only if dev improves (team decision Dec 2–3). | Both | §Live phase 2 | "v2 verdict" |
+| 14 | **Offline trajectory-signal analysis (v2, revised 11-27; replaces Olivia's v1 learned-policy plan once she signs off; see [B31](#b31-2026-11-27-step-14-plan-revision-v2)).** Exploratory, post-hoc, **$0, no live phase**. For five (model, arm) cells, measure from logged trajectories whether the agent's behaviour separates the missing twin from the available twin before it commits (Q1), whether a learned feature combination beats the cell's hand-set stopping signal (Q2), how forecastable success is (Q3), and whether a learned abstain-early stopping policy, scored exactly by replaying the logs, improves joint success over the logged arm (Q4). No change to `src/agents/`, `src/env/` or `src/run_experiment.py`, so fingerprint `5e4d4255bc31` stays valid. Train on each cell's dev file and evaluate once on its held-out file. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`; plan: `docs/superpowers/plans/2026-11-27-learned-policy-analysis.md`. | — | — | — |
+| 14a | Feature pipeline: `src/eval/trajectory_features.py`, per-turn features with a leakage guard (row *t* uses `trace[:t]` only; analyses use pre-commit rows, so the agent's decision never enters a feature). Plan Task 1. | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-trajectory-signal-analysis-offline-0) | "features done" |
+| 14b | Twin-signal model: `src/eval/twin_signal.py`, numpy L2 logistic regression with λ chosen by pair-grouped CV on dev (scikit-learn is not installed; no new packages). Plan Task 2. | Claude | Plan Task 2 | "model done" |
+| 14c | Held-out evaluation: AUC by turn with pair-cluster bootstrap CIs, ΔAUC vs the hand-set signal, pair concordance, outcome-category table, confidence reliability, provenance refusals, CLI. Plan Task 3. | Claude | Plan Task 3 | "evaluation done" |
+| 14d | **Learned abstain-stopping policy (Q4):** abstain at the first pre-commit turn where P(missing) ≥ τ; τ chosen on dev from out-of-fold scores; scored **exactly** on held-out by log replay (an early abstention's outcome is known without a model call). Reported against the logged arm with `stats.paired_comparison`. Plan Task 4. | Claude | Plan Task 4 | "abstain policy done" |
+| 14e | Run the five cells and section C (consolidated E5.1/E5.2 across the in-scope held-out matrix), write RESULTS B32 with the per-cell reading-rule verdict, and fill RUNBOOK B8 commands. Feeds the poster (Dec 1/3) and report (Dec 4). Plan Task 5. | Claude | Plan Task 5 | — |
+| 14f | **Deferred until after Dec 4 (v2):** live `--policy learned` gate, cross-fingerprint compare mode, `standard_v2` prompt intervention, per-episode policy selector, RL on the stopping controller (Sail-affordable; needs a harness change and team decision), RL fine-tuning (needs GPU budget). Prerequisites for each are in spec §7. | — | spec §7 | — |
 
-**Live-phase budget (14e–14g): projected $10–14, hard stop $25.** Both phases are
-exploratory/post-hoc; never mixed with the pre-registered E-endpoint families.
-The freeze that ran from calibration through Stage B has ended (Stage B done
-11-26), so agent-code changes for these steps are allowed; every pre-existing
-run keeps its fingerprint `5e4d4255bc31` and `--compare` still refuses it
-against new-fingerprint runs by default.
+**Step 14 spends nothing.** v1's live-phase budget ($10–14, hard stop $25) is
+withdrawn along with the live phase; spec §0 gives the reasons. Any later live
+step needs a fresh team decision and its own budget.
 
 **Models in scope for step 14 (11-27 decision):** DeepSeek, GLM-5.3-Flash, gemma (per the three-model analysis scope). GLM-5.3 is excluded — set aside 11-27 after the Sail-503 episode.
 
@@ -565,6 +562,7 @@ section updated whenever something was changed for a stated reason.
 | [B28](#b28-2026-11-26-held-out-matrix) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
 | [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline | 2026-11-27 |
+| [B31](#b31-2026-11-27-step-14-plan-revision-v2) | Step-14 plan revised: learned gate / selector / live phase replaced by an offline twin-signal analysis (5 cells, numpy logistic, AUC by turn); live phase deferred; pending Olivia sign-off; $0 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -3729,3 +3727,78 @@ nearly absent; there was little left for either gate to fix.
 
 Stage A + Stage B live runs: $28.53 episodes + $1.88 closed-book (Juliana,
 tracked, hard cap $150 respected). This section's offline analysis: $0.
+
+## B31. 2026-11-27 Step-14 plan revision (v2)
+
+**Purpose.** Juliana asked for a review of Olivia's step-14 learned-policy plan
+(v1, PR #43), then for a fixed version. v2 rewrites the spec and plan in place
+(`docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`,
+`docs/superpowers/plans/2026-11-27-learned-policy-analysis.md`); v1 is at
+commit 497f9f0. **v2 replaces v1 once Olivia signs off.** Nothing from either
+version is implemented.
+
+**Problems found in v1 (each checked against code or data):**
+
+- **Gate label.** `label_rule` was positive only for `answer` + correct, so
+  correct abstentions on missing twins were negatives. The episode label was
+  copied to every turn, so the gate learned "this episode is going well", not
+  "stop now", and it had no way to say whether to answer or abstain.
+- **Held-out replay.** It could not score outcomes: when the gate fires before
+  the logged stop there is no logged answer. v1's `replay()` returned only stop
+  turns, although the spec promised joint scores.
+- **Training data.** One gate pooled models, arms, calibration grid values,
+  full-context controls and GLM-5.3 (AGENTS.md rule 7; B30 shows gate
+  behaviour does not transfer across models).
+- **Policy selector.** It had no training data. No in-scope model has
+  standard, evidence and confidence on dev: DeepSeek and GLM-5.3-Flash have
+  only the sweeps; gemma has only standard.
+- **Dependency.** scikit-learn ("already installed, 1.9.0") is not installed.
+- **`standard_v2`.** It was derived from B28 held-out traces, so its optional
+  held-out confirmation would reuse its design data. The live phase also
+  contradicted v1's own "no reruns before Dec 4" constraint.
+
+**Design (v2).**
+
+- **Five (model, arm) cells**, each trained on its own dev file at the
+  selected gate value and evaluated once on its held-out file:
+  DeepSeek × {evidence p6, confidence 0.5}, GLM-5.3-Flash × {evidence p6,
+  confidence 0.5}, gemma × standard.
+- **Pre-commit rows only.** The agent's decision never enters a feature.
+- **Model:** numpy L2 logistic regression; λ is chosen by pair-grouped CV.
+- **Q1:** AUC by turn for missing vs available, with pair-cluster bootstrap
+  CIs and pair concordance.
+- **Q2:** ΔAUC against the cell's hand-set signal.
+- **Q3:** success forecast.
+- **Q4 (added after review):** a learned abstain-early stopping policy. It
+  is the one part with an exact offline counterfactual: an early abstention's
+  outcome is known, and truncation leaves earlier turns unchanged.
+- **Section C:** kept from v1.
+- **Reading rule, stated before results:** a cell shows "early twin signal" if
+  the held-out AUC 95% CI lower bound is > 0.6 at turn 3.
+- **Deferred until after Dec 4:** the live gate, `standard_v2`, the selector
+  and RL fine-tuning, each with prerequisites (spec §7).
+
+**Feasibility checks (offline, 2026-11-27).**
+
+- All ten cell files load through `src.eval.analysis.load_run`: 200 dev and
+  500 held-out episodes each, and every cell's configs differ only in `split`.
+- The plan's Task 1–2 code and its 20 tests pass in a scratch copy of the
+  repo.
+- Dev-only fits on three cells:
+  - rows: 770 (gemma standard), 1,427 (GLM-Flash evidence), 1,032 (DeepSeek
+    confidence); 0 single-entry episodes;
+  - dev CV AUC for the twin label: 0.65, 0.86 and 0.84; for success: 0.68,
+    0.73 and 0.65.
+
+  These are dev cross-validation numbers pooled over turns, *not results*.
+  Held-out was not touched.
+
+**Spend.** $0.
+
+**Adaptations.**
+
+- Step 14 rows were rewritten as 14a–14f, and the live-phase budget paragraph
+  was withdrawn.
+- RUNBOOK B8 was renamed "Offline trajectory-signal analysis" and its live
+  sections removed.
+- The step-14 results entry moves from B31 to **B32**.
