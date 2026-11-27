@@ -133,6 +133,16 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 14b | **(A) Learned stopping gate:** logistic regression vs gradient-boosted trees (CV on dev selects), predicting answer-now vs continue/abstain per turn; applied to held-out logged trajectories as a decision-quality analysis. | Claude | §A. Learned stopping gate | "gate done" |
 | 14c | **(B) Episode-level policy selector:** contextual-bandit framing; predicts best arm (standard/evidence/confidence) from the first-k-turns prefix; off-policy evaluation against the existing held-out arms. | Claude | §B. Policy selector | "selector done" |
 | 14d | Consolidated cross-model analysis + figures (hard-pair covariates, confidence reliability curves) + RESULTS.md B31 entry. Feeds the report (Dec 4) and poster. | Claude | §C. Analysis and figures | — |
+| 14e | **Live phase 1 (added 11-27, needs team sign-off):** wire the trained gate as a new `--policy learned` (shared feature code with the offline eval; existing five policies untouched). **Changes agent code → new fingerprint**; `--compare` gains an explicit exploratory cross-fingerprint mode (flagged in output). | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) §Live phase 1 | "gate wired" |
+| 14f | **Live phase 1 runs:** `--policy learned` on 250 held-out pairs × 3 models (~$4–6). Gate trained on dev only — held-out pairs never in training. Compare (exploratory) vs each model's existing held-out arms. RESULTS B32. | Olivia (tracked, wandb) | §Live phase 1 | "learned runs done" |
+| 14g | **Live phase 2:** prompt-intervention v2 (`--policy standard_v2`) targeting the diagnosed stall-and-abstain and persistence failures; dev test ~$2 first; held-out confirmation only if dev improves (team decision Dec 2–3). | Both | §Live phase 2 | "v2 verdict" |
+
+**Live-phase budget (14e–14g): projected $10–14, hard stop $25.** Both phases are
+exploratory/post-hoc; never mixed with the pre-registered E-endpoint families.
+The freeze that ran from calibration through Stage B has ended (Stage B done
+11-26), so agent-code changes for these steps are allowed; every pre-existing
+run keeps its fingerprint `5e4d4255bc31` and `--compare` still refuses it
+against new-fingerprint runs by default.
 
 **Models in scope for step 14 (11-27 decision):** DeepSeek, GLM-5.3-Flash, gemma (per the three-model analysis scope). GLM-5.3 is excluded — set aside 11-27 after the Sail-503 episode.
 

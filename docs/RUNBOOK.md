@@ -1364,3 +1364,58 @@ Commands live with the implementation; this section will be filled in by the
 plan (the exact module entry points are `src.eval.trajectory_features`, the
 gate trainer, and the selector trainer). All of them are offline and safe to
 run at any time; none touches the agent code.
+
+### Live phase 1: deploy the learned gate (added 2026-11-27; ~$4–6)
+
+**Requires team sign-off and the wandb check before the first command.**
+Projected $4–6, inside the $10–14 live-phase total (hard stop $25). The
+freeze that ran calibration → Stage B has ended, so this step changes agent
+code (new fingerprint) and that is expected.
+
+The gate trained in §A (dev logs only) is wired as a new `--policy learned`:
+the harness stops the agent when the learned gate fires. Feature extraction is
+shared with the offline evaluator (one module, two callers), so the deployed
+gate is exactly the offline-evaluated gate. The existing five policies are
+untouched; the gate model's SHA256 is recorded in `run_config`.
+
+```sh
+A=src/data/audit_20261122-035722
+ds()  { SAIL_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017 SAIL_PRICE_IN=0.07 SAIL_PRICE_OUT=0.22 "$@"; }
+glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 "$@"; }
+gem() { SAIL_MODEL=google/gemma-4-31B-it SAIL_PRICE_IN=0.12 SAIL_PRICE_OUT=0.60 "$@"; }
+
+# smoke first (cents): the learned gate must fire in the smoke episode
+<ds|glm|gem> python -m src.smoke_test --policy learned   # exact flag per implementation plan
+
+# one run per in-scope model, tracked, same judge and scoring as every main run:
+<ds|glm|gem> python -m src.run_experiment --policy learned --split heldout \
+  --pairs $A/heldout_pairs.jsonl --max-turns 15 --workers 8
+```
+
+**Comparison (exploratory, cross-fingerprint).** The new runs have a new
+`code_sha256`; the standard `--compare` refuses them against the old arms by
+design. Use the explicit exploratory mode (added to `src/eval`; flags per the
+implementation plan): it emits the same paired statistics, stamps both
+fingerprints and an `exploratory_cross_fingerprint: true` flag into every
+output, and requires explicit acknowledgment. Compare each model's
+`learned` run against its existing held-out standard / evidence / confidence
+arms. Results go to RESULTS.md **B32**.
+
+### Live phase 2: prompt-intervention v2 (added 2026-11-27; ~$2, optional +$4–6)
+
+**Requires team sign-off.** A revised standard prompt (`--policy standard_v2`)
+motivated by the B28/B30 trace reviews: (a) before abstaining, require at least
+one search touching each bridge entity and one support read (stall-and-abstain);
+(b) commit to an answer once a candidate is supported (persistence failure).
+Post-hoc, exploratory framing.
+
+```sh
+# dev first, all three in-scope models (~$2 total):
+<ds|glm|gem> python -m src.run_experiment --policy standard_v2 --split dev \
+  --pairs $A/dev_pairs.jsonl --max-turns 15 --workers 8
+```
+
+Compare dev-on-dev against the logged standard dev runs via the §Live phase 1
+exploratory comparison path. **If dev shows no improvement, report it and
+stop.** A held-out confirmation (~$4–6) happens only if dev improves — team
+decision on Dec 2–3. Either way the outcome lands in RESULTS.md **B32**.

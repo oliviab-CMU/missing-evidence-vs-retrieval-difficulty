@@ -3,9 +3,11 @@
 **Date:** 2026-11-27 · **Owner:** Claude (implementation), Olivia + Juliana (decisions)
 **Status:** approved in conversation 2026-11-27; pending implementation plan
 **Deadline:** report Dec 4, 2026; poster Dec 1/3
-**Spend:** $0 — no live model calls, no judge calls, everything offline
+**Spend:** offline phase $0 (no model or judge calls). Live phase (added
+2026-11-27, §10–§11): projected **$10–14**, **hard stop $25**. Team sign-off
+required before the first live command.
 **Command reference:** [RUNBOOK.md B8](../../RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) ·
-**Work plan:** [RESULTS.md step 14](../../RESULTS.md) (rows 14a–14d)
+**Work plan:** [RESULTS.md step 14](../../RESULTS.md) (rows 14a–14g)
 
 ## 1. Purpose
 
@@ -25,11 +27,18 @@ discipline of the calibration sections in RESULTS.md.
 
 ## 2. Hard constraints (non-negotiable)
 
-1. **No code changes under the run fingerprint** (`src/agents/`, `src/env/`).
-   `code_sha256` stays `5e4d4255bc31`; existing and future live runs are
-   unaffected. All new code lives in `src/eval/` and `scripts/` (safe per the
-   merge rule; docs and `src/eval` changes are safe at any time).
-2. **No live runs.** Train and evaluate on logged artifacts only.
+1. **No code changes under the run fingerprint** (`src/agents/`, `src/env/`)
+   — **for the offline phase** (§3–§8). `code_sha256` stays `5e4d4255bc31`.
+   The freeze that ran from calibration through Stage B has ended (Stage B
+   finished 2026-11-26), so the **live phase (§10–§11) may change agent code**;
+   it produces a **new fingerprint**. `--compare` refuses cross-fingerprint
+   comparisons, which keeps all pre-existing results untouchable; §10.3 adds
+   an explicitly-flagged exploratory comparison path in `src/eval`.
+   The five existing policies are never modified — `--policy learned` is
+   new code, not a changed policy.
+2. **No live runs in the offline phase.** Train and evaluate on logged
+   artifacts only. The live phase (§10–§11) is separate, budgeted, and gated
+   on team sign-off.
 3. **No re-judging.** Outcomes come from the existing scorer (same lenient/
    strict matching as `src/eval`).
 4. **Train on dev, evaluate once on held-out.** Dev logs: the four calibration
@@ -110,6 +119,16 @@ and are never inputs.
 - Docs: RESULTS.md **B31** entry (exploratory, $0, adaptation notes);
   poster/report figures from section C.
 
+## 6b. Live phase outputs (added 2026-11-27)
+
+- Code: `--policy learned` in the harness (new policy; the existing five are
+  untouched), loading the trained gate from a model file whose SHA is recorded
+  in the run metadata.
+- Artifacts: `results/learned_heldout_<model>_<date>.jsonl` runs (tracked,
+  wandb required, same as every main run) and
+  `results/analysis/learned_gate_live_<date>/` for the comparisons.
+- Docs: RESULTS.md **B32** entry.
+
 ## 7. Section C — consolidated cross-model analysis
 
 Independent of A and B but sharing the feature pipeline: pooled cross-model
@@ -129,6 +148,83 @@ regardless of how A and B turn out.
 
 - Not fine-tuning or live RL training — that is future work after Dec 4
   (hundreds of rollouts, GPU budget, fingerprint discipline would all be
-  needed).
+  needed). The live phase trains nothing; it only *deploys* the offline-trained
+  gate.
 - Not hypothesis evidence for the pre-registered endpoints (E1.x–E5.x); it is
   an exploratory add-on reported after them.
+
+## 10. Live phase — learned gate deployed as `--policy learned` (added 2026-11-27)
+
+**Purpose:** turn the offline gate into the offline-to-online story: a policy
+learned from dev logs, deployed live, tested on held-out pairs it never saw.
+
+### 10.1 Harness change
+
+- `--policy learned`: the agent runs the standard loop, but the stopping
+  decision is the learned gate's — at each turn the harness extracts the same
+  features as `src/eval/trajectory_features.py`, runs the trained model, and
+  stops (forces answer or abstain) when the gate fires. The gate model file is
+  loaded by path; its SHA256 is recorded in `run_config`.
+- Feature extraction is **shared code** between offline evaluation and the
+  live policy (one module, two callers) so the deployed gate is exactly the
+  offline-evaluated gate.
+- The existing five policies and their prompts are not modified. This is a new
+  branch of the policy dispatch, so no existing behavior can change.
+- This changes agent code → **new `code_sha256`**. Expected and recorded; all
+  pre-existing runs keep their fingerprint and `--compare` still refuses them
+  against the new ones by default.
+
+### 10.2 Live runs
+
+- **Arm:** `--policy learned` on the 250 held-out pairs × 3 in-scope models
+  (DeepSeek, GLM-5.3-Flash, gemma), `--max-turns 15`, tracked, same judge and
+  scoring as every main run.
+- **No leakage:** the gate trains on dev logs only (constraint 4); the held-out
+  pairs were never in training.
+- **Budget:** projected $4–6 (three runs at the matrix's ~$1.4–2/run), inside
+  the $10–14 live-phase total; hard stop $25.
+
+### 10.3 Comparing across fingerprints
+
+`--compare` refuses fingerprint mismatches by design. Add an explicit
+exploratory mode to the comparison path in `src/eval`:
+`--allow-cross-fingerprint` (or equivalent), which:
+- emits the same paired statistics (lenient joint, mid-p McNemar, Wilson CIs);
+- stamps every output file with both fingerprints and an
+  `exploratory_cross_fingerprint: true` flag;
+- is refused unless the user also passes an explicit acknowledgment flag.
+
+The live learned-gate runs compare against the existing held-out standard /
+evidence / confidence arms of the same model. All such comparisons are
+exploratory, post-hoc — reported in B32, never mixed with the pre-registered
+families.
+
+## 11. Live phase — prompt-intervention v2 (added 2026-11-27)
+
+**Purpose:** a second, independent "show change within the agent" result,
+motivated by the diagnosed failure modes in the B28/B30 trace reviews:
+stall-and-abstain on hard available twins (GLM evidence: 5 forced abstains,
+two without reading either support) and persistence failures / turn-cap
+exhaustion under the confidence policy (GLM: 6 turn-cap exhaustions).
+
+### 11.1 Design
+
+- A **revised standard-policy prompt** (new prompt variant, e.g.
+  `--policy standard_v2`): targeted prompt additions only — (a) before
+  abstaining, require at least one search touching each bridge entity and one
+  support read, addressing stall-and-abstain; (b) encourage answer commitment
+  when a candidate is supported, addressing persistence failure.
+- **Dev-only test first:** dev pairs × 3 models, `--policy standard_v2`,
+  ~$2 total. Compare dev-on-dev against the logged standard dev runs
+  (same-fingerprint comparisons are impossible — new fingerprint — so this
+  uses the §10.3 exploratory comparison path too).
+- **Gate:** if dev shows no improvement, report that and stop; if it improves,
+  an optional held-out confirmation (~$4–6) is a team decision on Dec 2–3.
+- **Honesty:** the prompt edits are post-hoc, derived from traces the team
+  already reviewed; exploratory framing, same as everything in step 14.
+
+### 11.2 Budget
+
+$2 (dev, 3 models) + optional $4–6 held-out confirmation. Combined with
+§10.2: **$10–14 projected, hard stop $25**. Every live command requires the
+wandb check and is tracked.
