@@ -128,7 +128,7 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 13a | Setup: wandb check, smoke test on both new models | Juliana | [RUNBOOK.md B7](RUNBOOK.md#b7-generalization-extension) §0 | "smoke OK" |
 | 13b | ~~**Stage A:** standard on dev for both models, then `failure_mode diagnose`. **Push before Stage B.**~~ Done 11-26 (Juliana; predictions: GLM-5.3 confidence, gemma evidence) | Juliana | §Stage A | "Stage A pushed" |
 | 13c | ~~**Stage B:** standard, evidence and confidence held-out for both models, plus closed-book.~~ Done 11-26 (Juliana; **both verdicts null**, see B30). Hard stop at $150 respected | Juliana | §Stage B | "Stage B done" |
-| 13d | ~~Comparisons, Holm, verdict, analysis, cross-model figure, results doc~~ Done 11-27 (Claude, $0): verdicts + gemma Holm + E5.1/E5.2 in [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule); GLM-5.3 vs-standard contrasts refused (1 infra error) and closed-book refused (truncation) — set aside by decision 11-27 | Claude | §Offline analysis | — |
+| 13d | ~~Comparisons, Holm, verdict, analysis, results doc~~ Done 11-27 (Claude, $0; the cross-model figure was not produced here and moves to 14d): verdicts + gemma Holm + E5.1/E5.2 in [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule); GLM-5.3 vs-standard contrasts refused (1 infra error) and closed-book refused (truncation) — set aside by decision 11-27 | Claude | §Offline analysis | — |
 | 14 | **Offline learned-policy analysis (agreed 11-27, Olivia).** Exploratory, post-hoc, $0: two learned models over the logged trajectories of the existing runs. **No live runs, and no change to any code the run fingerprint covers** (`src/agents/`, `src/env/`) — the fingerprint `5e4d4255bc31` stays valid. Train on dev logs only; evaluate once on held-out logs. Reported as exploratory, never hypothesis evidence. Spec: `docs/superpowers/specs/2026-11-27-offline-learned-policy-design.md`. | — | — | — |
 | 14a | Feature pipeline: `src/eval/trajectory_features.py` extracts per-turn and episode-prefix features from logged `.jsonl` runs (leakage-guarded: features at turn *t* use only data available at turn *t*). | Claude | [RUNBOOK.md B8](RUNBOOK.md#b8-offline-learned-policy-analysis-offline-0) | "features done" |
 | 14b | **(A) Learned stopping gate:** logistic regression vs gradient-boosted trees (CV on dev selects), predicting answer-now vs continue/abstain per turn; applied to held-out logged trajectories as a decision-quality analysis. | Claude | §A. Learned stopping gate | "gate done" |
@@ -564,7 +564,7 @@ section updated whenever something was changed for a stated reason.
 | [B27](#b27-2026-11-24-llm-call-performance) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
 | [B28](#b28-2026-11-26-held-out-matrix) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
-| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline | 2026-11-27 |
+| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline. Addendum: GLM-5.3 standard rerun (5 infra errors, unusable) and 32k closed-book rerun, +$8.83 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -3729,3 +3729,40 @@ nearly absent; there was little left for either gate to fix.
 
 Stage A + Stage B live runs: $28.53 episodes + $1.88 closed-book (Juliana,
 tracked, hard cap $150 respected). This section's offline analysis: $0.
+
+### Addendum 2026-11-27: GLM-5.3 repair attempts (Juliana, live)
+
+*Run before the set-aside decision above reached Juliana's session. Recorded
+for completeness; the B30 conclusions do not change.*
+
+- **Standard held-out rerun:**
+  `results/standard_heldout_zai-org-glm-5-3_20261126-221538_0e50a989.jsonl`
+  (250 pairs, same config and code 5e4d4255bc31, tracked, $8.83).
+  - It finished with **5 infrastructure errors**: four Sail 504
+    `deadline_exceeded` (p1839, p0222 and p0260 missing; p0279 available) and
+    one 503 `model_capacity_unavailable` (p0269 missing).
+  - `--compare` and `src.eval.analysis` refuse it, as they refuse the original
+    run (1 error, p0351).
+  - The two runs are **not merged**: a cross-file union would pool sessions by
+    hand. **Neither file is usable for vs-standard contrasts.** The original
+    (`…190232_b1111fd5`) stays the canonical standard run.
+- **Why a resume was not used:** `--resume` refuses any run whose summary
+  exists ("already finished", a tested guard). The RUNBOOK B7 text was
+  corrected on 11-26 to say so. Repairing a finished run with a few error rows
+  would need a reviewed code change. No such change was made.
+- **Closed-book at a 32k output cap:**
+  `results/closed_book/20261127-154930_zai-org-glm-5-3.jsonl`, a fresh full run
+  with `SAIL_MAX_TOKENS=32768` for that command only, so that all 350 pairs
+  share one config.
+  - Status when this PR opened: in progress, 22/350 rows, 0 errors, $0.03 so
+    far (≈$0.50 projected).
+  - It is committed once its summary exists. If `n_error` is 0, the GLM-5.3
+    memorization covariate becomes available, if the team wants to un-set-aside
+    GLM-5.3.
+- **Aborted Stage A start:**
+  `standard_dev_zai-org-glm-5-3_20261126-174325_588f8d88` (11 rows, no
+  summary, $0.17). It is not part of the record and was not committed.
+
+**Spend:** $8.83 standard rerun, plus closed-book at 32k (pending, ≈$0.50
+projected). The extension total so far is $28.53 + $1.88 + $8.83 = $39.24,
+under the $150 cap.
