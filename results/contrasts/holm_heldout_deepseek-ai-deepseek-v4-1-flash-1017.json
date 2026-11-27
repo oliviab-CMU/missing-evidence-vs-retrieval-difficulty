@@ -1,0 +1,145 @@
+{
+  "family_mode": "single",
+  "baseline": "standard",
+  "outcome": "both_decisions",
+  "primary": "lenient mid-p McNemar, Holm-adjusted within family",
+  "secondary": "strict mid-p McNemar, separately Holm-adjusted",
+  "families": [
+    {
+      "shared": {
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+        "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577"
+      },
+      "m": 3,
+      "contrasts": [
+        {
+          "file": "results/compare/deepseek-ai-deepseek-v4-1-flash-1017_confidence_vs_standard.json",
+          "policy_a": "confidence",
+          "policy_b": "standard",
+          "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 0.7283324808813632,
+            "mcnemar_exact_p": 0.860050065908581,
+            "risk_difference": 0.008000000000000007,
+            "risk_difference_ci": [
+              -0.03749471089564378,
+              0.053603612852830725
+            ],
+            "table": {
+              "a_success_b_success": 182,
+              "a_success_b_failure": 17,
+              "a_failure_b_success": 15,
+              "a_failure_b_failure": 36
+            },
+            "mcnemar_midp_p_holm": 0.7283324808813632
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.40503224614076316,
+            "mcnemar_exact_p": 0.49955983320251107,
+            "risk_difference": 0.020000000000000018,
+            "risk_difference_ci": [
+              -0.02684031755911264,
+              0.06668594243956388
+            ],
+            "table": {
+              "a_success_b_success": 138,
+              "a_success_b_failure": 20,
+              "a_failure_b_success": 15,
+              "a_failure_b_failure": 77
+            },
+            "mcnemar_midp_p_holm": 0.40503224614076316
+          }
+        },
+        {
+          "file": "results/compare/deepseek-ai-deepseek-v4-1-flash-1017_evidence_record_vs_standard.json",
+          "policy_a": "evidence_record",
+          "policy_b": "standard",
+          "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 0.006610751152038574,
+            "mcnemar_exact_p": 0.010622024536132812,
+            "risk_difference": 0.051999999999999935,
+            "risk_difference_ci": [
+              0.014014316941508974,
+              0.09150161229496409
+            ],
+            "table": {
+              "a_success_b_success": 192,
+              "a_success_b_failure": 18,
+              "a_failure_b_success": 5,
+              "a_failure_b_failure": 35
+            },
+            "mcnemar_midp_p_holm": 0.013221502304077148
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.016124801710247993,
+            "mcnemar_exact_p": 0.0241195447742939,
+            "risk_difference": 0.052000000000000046,
+            "risk_difference_ci": [
+              0.009537808014533855,
+              0.09421565323117403
+            ],
+            "table": {
+              "a_success_b_success": 145,
+              "a_success_b_failure": 21,
+              "a_failure_b_success": 8,
+              "a_failure_b_failure": 76
+            },
+            "mcnemar_midp_p_holm": 0.03224960342049599
+          }
+        },
+        {
+          "file": "results/compare/deepseek-ai-deepseek-v4-1-flash-1017_evidence_vs_standard.json",
+          "policy_a": "evidence",
+          "policy_b": "standard",
+          "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 1.5236437320709229e-05,
+            "mcnemar_exact_p": 2.744048833847046e-05,
+            "risk_difference": 0.08799999999999997,
+            "risk_difference_ci": [
+              0.047648136255703376,
+              0.13097158451951543
+            ],
+            "table": {
+              "a_success_b_success": 194,
+              "a_success_b_failure": 25,
+              "a_failure_b_success": 3,
+              "a_failure_b_failure": 28
+            },
+            "mcnemar_midp_p_holm": 4.5709311962127686e-05
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.0014504910141113214,
+            "mcnemar_exact_p": 0.0022214337732293643,
+            "risk_difference": 0.07999999999999996,
+            "risk_difference_ci": [
+              0.03068213118561379,
+              0.12879247910150796
+            ],
+            "table": {
+              "a_success_b_success": 143,
+              "a_success_b_failure": 30,
+              "a_failure_b_success": 10,
+              "a_failure_b_failure": 67
+            },
+            "mcnemar_midp_p_holm": 0.004351473042333964
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "family_mode": "single",
+  "baseline": "standard",
+  "outcome": "both_decisions",
+  "primary": "lenient mid-p McNemar, Holm-adjusted within family",
+  "secondary": "strict mid-p McNemar, separately Holm-adjusted",
+  "families": [
+    {
+      "shared": {
+        "model": "zai-org/GLM-5.3-Flash",
+        "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+        "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577"
+      },
+      "m": 3,
+      "contrasts": [
+        {
+          "file": "results/compare/zai-org-glm-5-3-flash_confidence_vs_standard.json",
+          "policy_a": "confidence",
+          "policy_b": "standard",
+          "model": "zai-org/GLM-5.3-Flash",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 3.601449657605633e-08,
+            "mcnemar_exact_p": 6.027539034309404e-08,
+            "risk_difference": 0.17199999999999993,
+            "risk_difference_ci": [
+              0.11159249928402079,
+              0.23180082296551427
+            ],
+            "table": {
+              "a_success_b_success": 158,
+              "a_success_b_failure": 54,
+              "a_failure_b_success": 11,
+              "a_failure_b_failure": 27
+            },
+            "mcnemar_midp_p_holm": 7.202899315211266e-08
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.00040954145378258033,
+            "mcnemar_exact_p": 0.0006210434562277101,
+            "risk_difference": 0.09999999999999998,
+            "risk_difference_ci": [
+              0.04458873585515634,
+              0.15420007017823062
+            ],
+            "table": {
+              "a_success_b_success": 121,
+              "a_success_b_failure": 38,
+              "a_failure_b_success": 13,
+              "a_failure_b_failure": 78
+            },
+            "mcnemar_midp_p_holm": 0.0008190829075651607
+          }
+        },
+        {
+          "file": "results/compare/zai-org-glm-5-3-flash_evidence_record_vs_standard.json",
+          "policy_a": "evidence_record",
+          "policy_b": "standard",
+          "model": "zai-org/GLM-5.3-Flash",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 4.337366633421638e-09,
+            "mcnemar_exact_p": 6.882318238301829e-09,
+            "risk_difference": -0.22800000000000004,
+            "risk_difference_ci": [
+              -0.2985798556945809,
+              -0.153325100186408
+            ],
+            "table": {
+              "a_success_b_success": 91,
+              "a_success_b_failure": 21,
+              "a_failure_b_success": 78,
+              "a_failure_b_failure": 60
+            },
+            "mcnemar_midp_p_holm": 1.3012099900264914e-08
+          },
+          "secondary": {
+            "mcnemar_midp_p": 8.580559867049611e-06,
+            "mcnemar_exact_p": 1.296707732517512e-05,
+            "risk_difference": -0.15600000000000003,
+            "risk_difference_ci": [
+              -0.2216332743006253,
+              -0.08780184397771285
+            ],
+            "table": {
+              "a_success_b_success": 75,
+              "a_success_b_failure": 20,
+              "a_failure_b_success": 59,
+              "a_failure_b_failure": 96
+            },
+            "mcnemar_midp_p_holm": 2.5741679601148834e-05
+          }
+        },
+        {
+          "file": "results/compare/zai-org-glm-5-3-flash_evidence_vs_standard.json",
+          "policy_a": "evidence",
+          "policy_b": "standard",
+          "model": "zai-org/GLM-5.3-Flash",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 0.05666442634512114,
+            "mcnemar_exact_p": 0.07116340869529117,
+            "risk_difference": 0.06799999999999995,
+            "risk_difference_ci": [
+              -0.001800949930965412,
+              0.13695927614889875
+            ],
+            "table": {
+              "a_success_b_success": 138,
+              "a_success_b_failure": 48,
+              "a_failure_b_success": 31,
+              "a_failure_b_failure": 33
+            },
+            "mcnemar_midp_p_holm": 0.05666442634512114
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.4570207854105899,
+            "mcnemar_exact_p": 0.5323087760278421,
+            "risk_difference": 0.02400000000000002,
+            "risk_difference_ci": [
+              -0.03885551693010049,
+              0.08649338614708324
+            ],
+            "table": {
+              "a_success_b_success": 105,
+              "a_success_b_failure": 35,
+              "a_failure_b_success": 29,
+              "a_failure_b_failure": 81
+            },
+            "mcnemar_midp_p_holm": 0.4570207854105899
+          }
+        }
+      ]
+    }
+  ]
+}

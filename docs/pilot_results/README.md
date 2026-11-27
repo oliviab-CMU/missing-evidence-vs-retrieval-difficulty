@@ -32,6 +32,7 @@ section updated whenever something was changed for a stated reason.
 | [controls-findings-2026-11-24.md](controls-findings-2026-11-24.md) | Complete controls, both models: closed-book memorization 43% DeepSeek / 36% GLM lenient (reruns clear truncation errors; run-to-run κ ≥ 0.78); full-context joint 90% DeepSeek / 85% GLM; memorized answers did not override abstention; no real leakage |  2026-11-24 |
 | [resume-runs-2026-11-24.md](resume-runs-2026-11-24.md) | `--resume` for main/pilot/calibration/full-context/closed-book: keep finished rows, re-run errors, refuse config mismatch; early exit keeps out-of-order episodes; $0 | 2026-11-24 |
 | [llm-call-performance-2026-11-24.md](llm-call-performance-2026-11-24.md) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
+| [heldout-matrix-2026-11-26.md](heldout-matrix-2026-11-26.md) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
 
 Cross-experiment digest for the poster/report: [../findings.md](../findings.md).
 
