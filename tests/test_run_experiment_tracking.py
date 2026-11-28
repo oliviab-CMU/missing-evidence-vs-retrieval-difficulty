@@ -78,7 +78,7 @@ def _run(tmp_path, monkeypatch, argv, env=None, fail_after=None,
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
     # Runner resolves the fingerprint/meta/out paths relative to cwd; keep the
     # audit gate satisfied inside tmp_path so no real data files are needed.
-    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data").mkdir(parents=True, exist_ok=True)
     (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text(
         "{}", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
