@@ -59,6 +59,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B33. 2026-11-27 Closed-book exclusion and scoring edge cases](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases)
   - [B34. 2026-11-27 Live learned abstain gate deployment](#b34-2026-11-27-live-learned-abstain-gate-deployment)
   - [B35. 2026-11-28 Live gate run 1/4: deepseek_evidence](#b35-2026-11-28-live-gate-run-14-deepseek_evidence)
+  - [B36. 2026-11-28 Live gate run 2/4: deepseek_confidence](#b36-2026-11-28-live-gate-run-24-deepseek_confidence)
 
 ---
 
@@ -592,6 +593,7 @@ section updated whenever something was changed for a stated reason.
 | [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Steps 3–4 decided: GLM closed-book error rows excluded (`--closed-book-exclude`), p0060 kept as a limitation, p0089/p0213 not duplicates; GLM-Flash covariate: confidence gain holds on non-memorized pairs (+14.1 pp) as well as memorized (+22.1 pp); $0 | 2026-11-27 |
 | [B34](#b34-2026-11-27-live-learned-abstain-gate-deployment) | Live deployment of the B32 Q4 composite gate (arm + learned early abstention): loader, harness firing, `--gate-model` CLI, cross-fingerprint compare mode, offline fidelity PASS on all five cells; live runs pending; $0 | 2026-11-27 |
 | [B35](#b35-2026-11-28-live-gate-run-14-deepseek_evidence) | Live composite run 1/4 (deepseek evidence p6 + gate, τ=0.95): joint 90.4% vs 87.6% logged (RD +2.8 pp, mid-p 0.115); missing +6.4 pp (mid-p 1.5e-5), available −2.8 pp; gate fired 191/500 vs replay 192; 0 errors, $0.888; exploratory | 2026-11-28 |
+| [B36](#b36-2026-11-28-live-gate-run-24-deepseek_confidence) | Live composite run 2/4 (deepseek confidence 0.5 + gate, τ=0.95): joint 87.2% vs 79.6% logged (RD +7.6 pp, mid-p 0.0029); missing +11.6 pp (mid-p 2.3e-7), available −3.6 pp; gate fired 226/500 vs replay 216; live within ~1 pp of the offline prediction; 0 errors, $0.676; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4476,3 +4478,59 @@ $0.888 (live episodes, 500 calls' worth).
 
 - None. The gate ran as deployed (B34); no config or code changes during
   the run.
+
+## B36. 2026-11-28 Live gate run 2/4: deepseek_confidence
+
+*Second live composite-gate run (B34 deployment). Run
+`confidence_heldout_deepseek-ai-deepseek-v4-1-flash-1017_gatelearned_thresh0.5_20261128-001110_ddc15057`.
+Cross-fingerprint by construction — **exploratory, never hypothesis
+evidence**.*
+
+### Purpose
+
+Deploy the composite on the DeepSeek confidence 0.5 arm + learned early
+abstention (τ = 0.95). The offline Q4 replay predicted joint success 220
+vs logged 199 (RD +8.4 pp, mid-p 3.1e-4) — the strongest DeepSeek
+prediction.
+
+### Results
+
+500/500 episodes, 0 errors, **$0.676**. The gate fired on 226/500
+episodes (45.2%; replay: 216/500).
+
+| Contrast (lenient, both decisions) | gate run | logged arm | RD | mid-p | RD CI |
+|---|---|---|---|---|---|
+| joint success | 87.2% (218/250) | 79.6% (199/250) | **+7.6 pp** | 0.0029 | [+2.6, +12.2] |
+
+By condition (lenient):
+
+| | gate run | logged arm | RD | mid-p |
+|---|---|---|---|---|
+| available | 90.8% | 94.4% | −3.6 pp | 0.013 |
+| missing | 96.0% | 84.4% | **+11.6 pp** | 2.3e-7 |
+
+Strict: joint 67.2% vs 63.2% (+4.0 pp, mid-p 0.13); missing +11.6 pp
+(mid-p 2.3e-7, condition-identical across metrics).
+
+### Interpretation
+
+- The live composite matches the offline Q4 prediction closely: joint
+  +7.6 pp live vs +8.4 pp replay, missing +11.6 pp live vs the replay's
+  rescued-30/lost-8 profile (live paired table: 30 rescued, 3 lost on
+  missing — the arm never succeeded on those episodes).
+- Second cell where the live effect is within ~1 pp of the offline
+  replay's prediction, supporting the deployment-equivalence claim of
+  B34 beyond the fired-count check.
+- The available-condition cost (−3.6 pp) is again smaller than the
+  replay's worst case.
+- Exploratory: cross-fingerprint, one cell of a four-cell sweep — Holm
+  correction would not survive the number of contrasts; checkpoint A's
+  turn-cap parity caveat applies.
+
+### Spend
+
+$0.676.
+
+### Adaptations
+
+- None. The gate ran as deployed (B34).
