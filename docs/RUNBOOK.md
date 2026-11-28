@@ -1430,8 +1430,75 @@ python scripts/twin_signal_posthoc.py --dir $D \
   --out $D/posthoc_checkpoint_a.json
 ```
 
-### Deferred (not before Dec 4)
+### Live phase: deploy the composite gate (step 14f; team go 11-27)
 
-The v1 live phase is deferred: `--policy learned`, the cross-fingerprint
-compare mode and `standard_v2`. Spec §7 lists the prerequisites. Any of them
-needs a fresh team decision and budget before it gets a runbook section.
+Added 2026-11-27. The learned gate deploys as a **composite over a logged
+arm**, not a standalone policy: `--gate-model <cell dir>` with
+`--policy standard|confidence|evidence`. The harness fires a forced
+abstention at the first completed non-terminal turn where P(missing) ≥ τ
+(the B32 Q4 composite, evaluated live). This changes `src/agents/harness.py`
+→ **new fingerprint**; comparisons against the logged arm are
+cross-fingerprint and exploratory only.
+
+**Precondition (offline, $0, required before any live gate run):**
+
+```sh
+python scripts/gate_fidelity.py    # must print FIDELITY: PASS
+```
+
+It proves the deployed gate object fires on exactly the episodes and turns
+the B32 Q4 replay recorded, over all five cells, and reproduces the saved
+joint-success counts. The same check runs in CI
+(`tests/test_gate_fidelity.py`).
+
+**Live run (one cell, e.g. glmflash_evidence — the strongest offline: RD
++11.6 pp, mid-p 2.8e-6):**
+
+```sh
+# shell env: no SAIL_MAX_TOKENS / SAIL_REASONING_EFFORT left over from
+# closed-book repairs (workplan rule 6a)
+unset SAIL_MAX_TOKENS SAIL_REASONING_EFFORT
+env $(grep -E '^(SAIL_BASE_URL|SAIL_API_KEY|WANDB_API_KEY|WANDB_ENTITY)=' .env | tr '\n' ' ') \
+  python -m src.run_experiment --policy evidence --evidence-patience 6 \
+    --split heldout --pairs src/data/audit_20261122-035722/heldout_pairs.jsonl \
+    --max-turns 15 --workers 8 \
+    --gate-model results/analysis/twin_signal_20261127/glmflash_evidence
+```
+
+The run name and results stem carry a `gatelearned` tag, so they cannot
+collide with the plain arm's artifacts. `run_config` records
+`gate_model_sha256` and `gate_tau`.
+
+**Comparison vs the logged arm (exploratory only):**
+
+```sh
+env $(grep -E '^(SAIL_BASE_URL|SAIL_API_KEY|WANDB_API_KEY|WANDB_ENTITY)=' .env | tr '\n' ' ') \
+  python -m src.run_experiment --compare \
+    --compare-a results/evidence_heldout_zai-org-glm-5-3-flash_evpatience6_20261126-130203_e5e769e2.jsonl \
+    --compare-b results/evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_<stamp>_<hash>.jsonl \
+    --pairs src/data/audit_20261122-035722/heldout_pairs.jsonl \
+    --allow-cross-fingerprint --cross-fingerprint-ack \
+    --out results/compare/glmflash_evidence_gate_vs_logged.json
+```
+
+The payload is stamped `exploratory_cross_fingerprint: true` and
+"never hypothesis evidence". Holm across gate contrasts is **not** valid
+pre-registered evidence — report it as exploratory, beside checkpoint A's
+turn-cap parity caveat (RESULTS B32).
+
+**Refusals you may hit (by design):** `--gate-model` with
+`--audit/--full-context/--pilot/--calibrate/--compare`; with a policy other
+than standard/confidence/evidence; a spec dir lacking
+`model_missing.json`/`abstain_policy.json`; a τ of None (the cell's dev chose
+never-fire — nothing to deploy); `--allow-cross-fingerprint` without
+`--cross-fingerprint-ack` or vice versa; a cross-fingerprint compare where
+anything other than the code digest differs.
+
+**Budget:** held-out gate runs cost the same per episode as their logged arm
+minus saved turns (the gate only shortens episodes). The five-cell sweep
+would be ~$4–6 at the B32-projected rates; the team decision of 11-28
+(start early) covers the cells the team names.
+
+**Still deferred:** `standard_v2`, per-episode policy selection, and RL on
+the stopping controller (checkpoint A: a turn cap matches the learned
+abstention in every cell — a live gate run does not change that verdict).
