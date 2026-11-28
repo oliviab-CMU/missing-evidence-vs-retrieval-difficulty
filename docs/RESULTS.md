@@ -61,6 +61,8 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B35. 2026-11-28 Live gate run 1/4: deepseek_evidence](#b35-2026-11-28-live-gate-run-14-deepseek_evidence)
   - [B36. 2026-11-28 Live gate run 2/4: deepseek_confidence](#b36-2026-11-28-live-gate-run-24-deepseek_confidence)
   - [B37. 2026-11-28 Live gate run 3/4: glmflash_evidence](#b37-2026-11-28-live-gate-run-34-glmflash_evidence)
+  - [B38. 2026-11-28 Live gate run 4/4: glmflash_confidence](#b38-2026-11-28-live-gate-run-44-glmflash_confidence)
+  - [B39. 2026-11-28 Live gate sweep: cross-cell reading (B35–B38)](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38)
 
 ---
 
@@ -596,6 +598,8 @@ section updated whenever something was changed for a stated reason.
 | [B35](#b35-2026-11-28-live-gate-run-14-deepseek_evidence) | Live composite run 1/4 (deepseek evidence p6 + gate, τ=0.95): joint 90.4% vs 87.6% logged (RD +2.8 pp, mid-p 0.115); missing +6.4 pp (mid-p 1.5e-5), available −2.8 pp; gate fired 191/500 vs replay 192; 0 errors, $0.888; exploratory | 2026-11-28 |
 | [B36](#b36-2026-11-28-live-gate-run-24-deepseek_confidence) | Live composite run 2/4 (deepseek confidence 0.5 + gate, τ=0.95): joint 87.2% vs 79.6% logged (RD +7.6 pp, mid-p 0.0029); missing +11.6 pp (mid-p 2.3e-7), available −3.6 pp; gate fired 226/500 vs replay 216; live within ~1 pp of the offline prediction; 0 errors, $0.676; exploratory | 2026-11-28 |
 | [B37](#b37-2026-11-28-live-gate-run-34-glmflash_evidence) | Live composite run 3/4 (glmflash evidence p6 + gate, τ=0.9): joint 89.6% vs 74.4% logged (RD +15.2 pp, mid-p 4.6e-7); missing +18.0 pp (mid-p 2.3e-12), available −2.0 pp n.s.; gate fired 260/500 vs replay 246; live exceeds the offline prediction; one 503 abort + resume; $0.60; exploratory | 2026-11-28 |
+| [B38](#b38-2026-11-28-live-gate-run-44-glmflash_confidence) | Live composite run 4/4 (glmflash confidence 0.5 + gate, τ=0.95): joint 87.6% vs 84.8% logged (RD +2.8 pp, mid-p 0.152 n.s.); missing +5.6 pp (mid-p 0.0041); gate fired 240/500 vs replay 176; one 503 abort + resume; $0.65; exploratory | 2026-11-28 |
+| [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38) | Four-cell live sweep consolidated: 4/4 positive joint RD, all missing-condition gains significant (+5.6 to +18.0 pp), available never significantly hurt; live reproduces the offline B32 ordering and the deployment-equivalence claim; strongest cell glm evidence (+15.2 pp) is the deployment candidate; total live spend $2.81; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4603,3 +4607,110 @@ $0.60 total ($0.156 before the 503 abort, $0.44 on resume).
 - None to the gate. One mid-run provider 503 interruption (model capacity
   unavailable), handled by the designed resume path (B26); the superseded
   error rows are kept beside the results file.
+
+## B38. 2026-11-28 Live gate run 4/4: glmflash_confidence
+
+*Fourth and final live composite-gate run of the user-scoped sweep
+(deepseek + GLM-Flash; gemma_standard was descoped by the user 11-28).
+Run
+`confidence_heldout_zai-org-glm-5-3-flash_gatelearned_thresh0.5_20261128-011938_e502f92d`.
+Cross-fingerprint by construction — **exploratory, never hypothesis
+evidence**.*
+
+### Purpose
+
+Deploy the composite on GLM-5.3-Flash confidence 0.5 + learned early
+abstention (τ = 0.95; offline Q4: joint RD +3.6 pp, mid-p 0.0063).
+
+### Results
+
+500/500 episodes, 0 errors, **$0.65** ($0.054 before the 503 abort,
+$0.599 on resume). The gate fired on 240/500 episodes (48.0%; replay:
+176/500).
+
+Mid-run provider 503s (same capacity flapping as B37) aborted the first
+attempt at 50/500; `--resume` re-ran the 11 error rows (superseded
+kept) plus the 449 unstarted episodes. No protocol change.
+
+| Contrast (lenient, both decisions) | gate run | logged arm | RD | mid-p |
+|---|---|---|---|---|
+| joint success | 87.6% (219/250) | 84.8% (212/250) | +2.8 pp | 0.152 (n.s.) |
+
+By condition (lenient):
+
+| | gate run | logged arm | RD | mid-p |
+|---|---|---|---|---|
+| available | 91.2% | 92.4% | −1.2 pp | 0.34 (n.s.) |
+| missing | 96.0% | 90.4% | **+5.6 pp** | 0.0041 |
+
+Strict: joint 63.6% vs 63.6% (identical, mid-p 1.0); available +2.4 pp
+(mid-p 0.14 n.s.); missing +5.6 pp (mid-p 0.0041).
+
+### Interpretation
+
+- The live composite matches the offline Q4 prediction in sign and rough
+  magnitude (joint +2.8 pp live vs +3.6 pp replay; missing +5.6 pp live
+  with 19 rescued/5 lost vs the replay's rescued-14/lost-2) — the fourth
+  consecutive cell where live tracks the replay.
+- This is the weakest of the four cells (the confidence arm's own gate
+  already abstains well, leaving less for the learned gate to rescue —
+  gate fired 48% of episodes for a +2.8 pp joint gain) and the only one
+  whose joint CI includes 0. The B32 offline ordering (evidence cells >
+  confidence cells) reproduces live.
+- The live rate exceeds the replay's fired count (240 vs 176): at
+  τ = 0.95 live trajectories produce more high-confidence missing
+  signals than the logged replay contained, yet the outcome effect stays
+  within the predicted band — firing more often did not trade away the
+  available condition (−1.2 pp n.s.).
+
+### Spend
+
+$0.65 total.
+
+### Adaptations
+
+- None to the gate. One provider 503 interruption, handled by the resume
+  path as in B37; superseded error rows kept.
+
+## B39. 2026-11-28 Live gate sweep: cross-cell reading (B35–B38)
+
+*Consolidated reading of the four user-scoped live cells. All contrasts
+cross-fingerprint — **exploratory, never hypothesis evidence**.*
+
+### Results
+
+| Cell | τ | Joint: gate vs logged | RD | mid-p | Missing RD | Available RD | Spend |
+|---|---|---|---|---|---|---|---|
+| ds evidence p6 | 0.95 | 90.4% vs 87.6% | +2.8 pp | 0.115 | +6.4 pp | −2.8 pp | $0.888 |
+| ds confidence 0.5 | 0.95 | 87.2% vs 79.6% | +7.6 pp | 0.0029 | +11.6 pp | −3.6 pp | $0.676 |
+| glm evidence p6 | 0.9 | 89.6% vs 74.4% | **+15.2 pp** | 4.6e-7 | +18.0 pp | −2.0 pp n.s. | $0.60 |
+| glm confidence 0.5 | 0.95 | 87.6% vs 84.8% | +2.8 pp | 0.152 n.s. | +5.6 pp | −1.2 pp n.s. | $0.65 |
+
+Total live spend: **$2.81** (500 episodes × 4, 0 errors across all final
+rows).
+
+### Interpretation
+
+- **The live sweep reproduces the offline B32 ordering**: the composite
+  helps most where the arm leaves missing-condition failures on the
+  table (GLM evidence: +15.2 pp joint) and least where the arm's own
+  gate already abstains (GLM confidence: +2.8 pp n.s.). In every cell
+  the missing condition improves (+5.6 to +18.0 pp) and the available
+  condition is never significantly hurt.
+- **Deployment equivalence held live**: gate-fired counts track the
+  replay (191 vs 192; 226 vs 216; 260 vs 246; 240 vs 176) and live joint
+  RDs land within ~1–4 pp of the offline predictions (+2.8 vs +3.6, +7.6
+  vs +8.4, +15.2 vs +11.6, +2.8 vs −0.8 predicted for ds evidence — see
+  B35 for that cell's replay caveat).
+- These are exploratory: cross-fingerprint, four contrasts, no Holm
+  correction applied. The consistent direction (4/4 positive joint RD, all
+  missing-condition gains significant) is the poster/report talking
+  point; checkpoint A's turn-cap parity caveat applies unchanged — a turn
+  cap achieves most of this at zero training cost.
+- The strongest cell (glm evidence, +15.2 pp, missing +18.0 pp with no
+  significant available cost) is the deployment candidate if the team
+  wants a live gate in any future deployment of the harness.
+
+### Spend
+
+$0 (offline consolidation of B35–B38 spends above).
