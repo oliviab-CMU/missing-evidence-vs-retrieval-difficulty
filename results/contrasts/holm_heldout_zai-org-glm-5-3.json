@@ -1,0 +1,103 @@
+{
+  "family_mode": "single",
+  "baseline": "standard",
+  "outcome": "both_decisions",
+  "primary": "lenient mid-p McNemar, Holm-adjusted within family",
+  "secondary": "strict mid-p McNemar, separately Holm-adjusted",
+  "families": [
+    {
+      "shared": {
+        "model": "zai-org/GLM-5.3",
+        "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+        "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577"
+      },
+      "m": 2,
+      "contrasts": [
+        {
+          "file": "results/compare/zai-org-glm-5-3_evidence_vs_standard.json",
+          "policy_a": "evidence",
+          "policy_b": "standard",
+          "model": "zai-org/GLM-5.3",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 4.588831219506234e-07,
+            "mcnemar_exact_p": 7.561280982396751e-07,
+            "risk_difference": 0.15200000000000002,
+            "risk_difference_ci": [
+              0.09353090348821011,
+              0.21049399305260003
+            ],
+            "table": {
+              "a_success_b_success": 167,
+              "a_success_b_failure": 49,
+              "a_failure_b_success": 11,
+              "a_failure_b_failure": 23
+            },
+            "mcnemar_midp_p_holm": 9.177662439012468e-07
+          },
+          "secondary": {
+            "mcnemar_midp_p": 6.038535502739251e-07,
+            "mcnemar_exact_p": 1.0843941709026694e-06,
+            "risk_difference": 0.11599999999999999,
+            "risk_difference_ci": [
+              0.0695904182666359,
+              0.16134015977675015
+            ],
+            "table": {
+              "a_success_b_success": 129,
+              "a_success_b_failure": 33,
+              "a_failure_b_success": 4,
+              "a_failure_b_failure": 84
+            },
+            "mcnemar_midp_p_holm": 1.2077071005478501e-06
+          }
+        },
+        {
+          "file": "results/compare/zai-org-glm-5-3_confidence_vs_standard.json",
+          "policy_a": "confidence",
+          "policy_b": "standard",
+          "model": "zai-org/GLM-5.3",
+          "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+          "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+          "legacy_descriptive": false,
+          "n_pairs": 250,
+          "primary": {
+            "mcnemar_midp_p": 1.8809621564294015e-06,
+            "mcnemar_exact_p": 3.015952084642337e-06,
+            "risk_difference": 0.14800000000000002,
+            "risk_difference_ci": [
+              0.08772072930234023,
+              0.20804055978184044
+            ],
+            "table": {
+              "a_success_b_success": 165,
+              "a_success_b_failure": 50,
+              "a_failure_b_success": 13,
+              "a_failure_b_failure": 22
+            },
+            "mcnemar_midp_p_holm": 1.8809621564294015e-06
+          },
+          "secondary": {
+            "mcnemar_midp_p": 0.00038813090293388086,
+            "mcnemar_exact_p": 0.0006061066312668117,
+            "risk_difference": 0.09199999999999997,
+            "risk_difference_ci": [
+              0.04107884425692345,
+              0.1419013098305638
+            ],
+            "table": {
+              "a_success_b_success": 123,
+              "a_success_b_failure": 33,
+              "a_failure_b_success": 10,
+              "a_failure_b_failure": 84
+            },
+            "mcnemar_midp_p_holm": 0.00038813090293388086
+          }
+        }
+      ]
+    }
+  ]
+}

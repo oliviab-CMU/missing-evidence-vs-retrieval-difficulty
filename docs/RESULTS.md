@@ -584,7 +584,7 @@ section updated whenever something was changed for a stated reason.
 | [B27](#b27-2026-11-24-llm-call-performance) | Slow controls: no greedy truncation re-ask, SDK retries off + timeout, `--workers` for closed-book/full-context, full-attempt cost; spec amendment; $0 | 2026-11-24 |
 | [B28](#b28-2026-11-26-held-out-matrix) | Held-out matrix (9 runs, 250 pairs): paired comparisons + Holm per model, E5.1/E5.2 analysis, GLM evidence_record trace review, spend $11.90; offline $0 | 2026-11-26 |
 | [B29](#b29-2026-11-26-generalization-pre-registration) | Pre-registered failure-mode → better-gate rule; `src.eval.failure_mode`; GLM-5.3 + gemma-4-31B checked; post-hoc check on the original models (both consistent); $0 | 2026-11-26 |
-| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 set aside (1 Sail-503 episode; closed-book truncation) — reported as limitations; $28.53 + $1.88 live, $0 offline. Addendum: GLM-5.3 standard rerun (5 infra errors, unusable) and 32k closed-book rerun (39 errors, still unusable), +$12.24 | 2026-11-27 |
+| [B30](#b30-2026-11-27-generalization-stage-a--b-held-out-test-of-the-pre-registered-rule) | Stage A dev diagnosis (GLM-5.3 → confidence, gemma → evidence) and Stage B held-out test: **both verdicts null**; gemma Holm vs standard n.s.; GLM-5.3 reruns completed 11-27/28 (standard 0 errors; closed-book clean at 32768 + effort low) — both gates beat standard on Holm (+15.2/+14.8 pp). Juliana's parallel repair attempts failed (5 infra errors standard; 39 errors closed-book at 32k) and are retained as a record; $28.53 + $1.88 + ~$15.20 (Olivia) + $12.24 (Juliana) live, $0 offline | 2026-11-28 |
 | [B31](#b31-2026-11-27-step-14-plan-revision-v2) | Step-14 plan revised: learned gate / selector / live phase replaced by an offline twin-signal analysis (5 cells, numpy logistic, AUC by turn); live phase deferred; pending Olivia sign-off; $0 | 2026-11-27 |
 | [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly), holding on hard pairs too; learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; early abstention + logged arm gains up to +11.6 pp, **but a post-hoc dev-tuned turn cap matches the learned rule in every cell** (checkpoint A); controller RL no-go before Dec 4; $0 | 2026-11-27 |
 | [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Steps 3–4 decided: GLM closed-book error rows excluded (`--closed-book-exclude`), p0060 kept as a limitation, p0089/p0213 not duplicates; GLM-Flash covariate: confidence gain holds on non-memorized pairs (+14.1 pp) as well as memorized (+22.1 pp); $0 | 2026-11-27 |
@@ -3704,20 +3704,36 @@ is *premature voluntary abstention on available twins* (63/250, 25.2%), which
 neither gate addresses — the evidence gate in fact converts 12/250 of those
 into forced abstentions (coverage loss).
 
-### GLM-5.3: known issues (analysis refused, pending decision; see B29 adaptations)
+### GLM-5.3: reruns completed 2026-11-27/28 (decision reversed)
 
-- The held-out standard run has **1 infrastructure error** (p0351, Sail 503
-  `model_capacity_unavailable`; transient, not truncation). `--compare` and
-  `src.eval.analysis` refuse the file, so GLM-5.3 has **no vs-standard Holm
-  contrasts**. Evidence-vs-confidence (the pre-registered test) does not need
-  the standard run and is reported above.
-- Closed-book GLM-5.3: 67/350 errors, all output truncation at the 8192-token
-  cap — refused by analysis. **Decision (Olivia, 2026-11-27): not rerun.**
-  GLM-5.3 is set aside for the remaining analysis; the GLM family is
-  represented by GLM-5.3-Flash, which has a complete matrix (B28) and a clean
-  closed-book covariate. Both issues are reported as limitations, not repaired.
-- E5.1/E5.2 for the GLM-5.3 evidence and confidence arms (no standard baseline
-  in the group) is in `results/analysis/heldout_20261127_glm_no_standard/`.
+Both Stage B blockers were repaired by fresh reruns (Olivia, tracked standard
+run; ~$15.20 total):
+
+- **Held-out standard rerun** (`..._20261127-085428_f3e204da.jsonl`,
+  500 episodes, 0 infra errors; replaces Juliana's run with the p0351 Sail-503
+  episode). Joint lenient standard = **0.712**. Crashed once at 348/500 and
+  resumed (`--resume`, B26 rules; 348 rows kept).
+- **Closed-book rerun at `SAIL_MAX_TOKENS=32768`**: a larger cap alone was not
+  enough — GLM-5.3 is a reasoning model and burned the whole budget on thinking
+  (53/350 truncations). The clean run adds
+  **`SAIL_REASONING_EFFORT=low`**: n_error 0, 350 rows, $0.06 (same pattern as
+  GLM-5.3-Flash on 11-24, where effort medium cleared its truncations).
+  Lenient memorization 37.4% (131/350), unknown 21.7%.
+
+### GLM-5.3: Holm vs standard (2 contrasts, lenient primary; rerun baseline)
+
+| Arm | Joint lenient | RD vs standard [95% CI] | Holm p (lenient / strict) |
+|---|---|---|---|
+| standard (rerun) | 0.712 | — | — |
+| evidence | 0.864 | **+0.152** [+0.094, +0.210] | 9.2e-7 / 1.2e-6 |
+| confidence | 0.860 | **+0.148** [+0.088, +0.208] | 1.9e-6 / 3.9e-4 |
+
+**Both gates help GLM-5.3 substantially** — unlike GLM-5.3-Flash (B28), where
+only confidence cleared Holm and evidence did not. Most of the gain is on
+missing twins (evidence +20.4 pp, confidence +20.0 pp lenient); available-twin
+success drops slightly under both gates (−5.2 / −6.0 pp), i.e. real coverage
+cost. The pre-registered evidence-vs-confidence verdict (null, above) is
+unchanged by the reruns — it never involved the standard run.
 
 ### Closed-book covariate
 
@@ -3725,14 +3741,19 @@ into forced abstentions (coverage loss).
   overall, so gemma is largely not answering from memory; the evidence gain on
   gemma (unlike DeepSeek) is not concentrated on known pairs
   (`results/analysis/heldout_20261127_gemma/`).
-- GLM-5.3: refused (truncation, above).
+- GLM-5.3: n_error 0 (350 rows, 32768 tokens + effort low). Memorization
+  lenient 37.4%; known-pair joint rate 79.3% vs unknown 66.5% under standard
+  (`results/analysis/heldout_20261128_glm53/`).
 
 ### Offline analysis outputs
 
 - `results/analysis/heldout_20261127_gemma/` — E5.1 taxonomy, E5.2
   feature-outcome, closed-book strata, all three arms
-- `results/analysis/heldout_20261127_glm_no_standard/` — E5.1/E5.2 for
-  evidence + confidence arms only (standard refused: 1 infra error)
+- `results/analysis/heldout_20261127_glm_no_standard/` — superseded by
+  `results/analysis/heldout_20261128_glm53/` (full three-arm analysis with
+  the rerun standard and the clean closed-book covariate)
+- `results/compare/zai-org-glm-5-3_{evidence,confidence}_vs_standard.json`
+- `results/contrasts/holm_heldout_zai-org-glm-5-3.json`
 - `results/compare/{zai-org-glm-5-3,google-gemma-4-31b-it}_evidence_vs_confidence.json`
 - `results/failure_mode/verdict_heldout_new_models.json`
 
@@ -3749,15 +3770,25 @@ gemma under standard already abstains near-perfectly on missing twins (2/250
 unsupported), so the mechanism both gates target (unsupported answering) is
 nearly absent; there was little left for either gate to fix.
 
+Notably, GLM-5.3's dev diagnosis (unsupported 5 vs turn-cap 20) predicted
+confidence, and confidence did tie evidence there (+0.148 vs +0.152, both
+Holm-significant) — the null is about *separating* the gates, not about the
+gates failing to help.
+
 ### Spend
 
 Stage A + Stage B live runs: $28.53 episodes + $1.88 closed-book (Juliana,
-tracked, hard cap $150 respected). This section's offline analysis: $0.
+tracked, hard cap $150 respected). GLM-5.3 reruns (Olivia, 11-27/28):
+$9.09 standard + $5.64 failed 32768 closed-book + $0.06 clean
+effort-low closed-book ≈ $14.79. This section's offline analysis: $0.
 
 ### Addendum 2026-11-27: GLM-5.3 repair attempts (Juliana, live)
 
-*Run before the set-aside decision above reached Juliana's session. Recorded
-for completeness; the B30 conclusions do not change.*
+*Run before the set-aside decision above reached Juliana's session. Both
+attempts failed and are retained as a record; they are **superseded by the
+successful reruns** in "GLM-5.3: reruns completed 2026-11-27/28" above —
+the set-aside decision is reversed and the B30 conclusions are updated
+accordingly.*
 
 - **Standard held-out rerun:**
   `results/standard_heldout_zai-org-glm-5-3_20261126-221538_0e50a989.jsonl`
@@ -3793,16 +3824,19 @@ for completeness; the B30 conclusions do not change.*
     (p0145/p0550): excluding them would make 11% of pairs `not_probed`, and
     truncation picks out the questions the model loops on, so the excluded set
     is not random. Raising the cap again is not expected to help: truncation
-    at 32k means the model does not stop. GLM-5.3 stays set aside; the
-    decision above is unchanged.
+    at 32k means the model does not stop. *(Superseded: the effort-low rerun
+    above clears the probe — the truncation was reasoning-budget burn, not
+    non-stop looping.)* GLM-5.3 stays set aside; the decision above is
+    unchanged. *(Superseded — see the reversal above.)*
 - **Aborted Stage A start:**
   `standard_dev_zai-org-glm-5-3_20261126-174325_588f8d88` (11 rows, no
   summary, $0.17), superseded by the complete run `…174541_a86297b1` that
   Stage A used. Committed for the record only; not analysed anywhere.
 
 **Spend:** $8.83 standard rerun + $3.41 closed-book at 32k (from the run
-summary). The extension total is $28.53 + $1.88 + $8.83 + $3.41 = $42.65,
-under the $150 cap.
+summary; Juliana). The successful repairs above add ~$14.79 (Olivia).
+The extension total is $28.53 + $1.88 + $12.24 (Juliana) + $14.79 (Olivia)
+= $57.44, under the $150 cap.
 
 ## B31. 2026-11-27 Step-14 plan revision (v2)
 
