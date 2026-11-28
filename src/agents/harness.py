@@ -15,7 +15,8 @@ class Harness:
     def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15,
                  episode_id: str | None = None, model: str | None = None,
                  seed: int | None = None, evidence_patience: int = 2,
-                 confidence_threshold: float = 0.3, conf_patience: int = 2):
+                 confidence_threshold: float = 0.3, conf_patience: int = 2,
+                 gate=None):
         assert policy in {"standard", "confidence", "evidence", "evidence_record", "scratchpad"}
         if max_turns < 1 or evidence_patience < 1 or conf_patience < 1:
             raise ValueError("turn and patience budgets must be positive")
@@ -31,6 +32,7 @@ class Harness:
         self.evidence_patience = evidence_patience
         self.confidence_threshold = confidence_threshold
         self.conf_patience = conf_patience
+        self.gate = gate
 
     def run_episode(self, twin) -> dict:
         record = EvidenceRecord() if self.policy in {"evidence", "evidence_record"} else None
@@ -197,6 +199,22 @@ class Harness:
                         reports_made, unreported_turns,
                         relations_noted=relations_noted, links_made=links_made,
                         forced_abstain=True, progress_stall_turn=turn))
+            # Learned abstain gate (step 14f): fires at the first completed
+            # non-terminal turn where P(missing) >= tau — exactly the composite
+            # the B32 Q4 replay evaluated (logged arm + learned early
+            # abstention). The turn just appended is a pre-commit row; the
+            # agent's own terminal action and the arm gate above take
+            # precedence. Scored as a forced abstention.
+            if self.gate is not None and self.gate.should_abstain(trace):
+                trace[-1]["gate_fired"] = True
+                return self._finish(
+                    {"action": "abstain",
+                     "reason": "learned abstain gate: P(missing) >= "
+                               f"{self.gate.tau:g}"},
+                    turn, trace, unreported_turns,
+                    self._engagement(
+                        reports_made, unreported_turns, relations_noted=relations_noted,
+                        links_made=links_made, forced_abstain=True, gate_fired=True))
         return self._finish({"action": "exhausted", "answer": None, "reason": "turn cap"},
                             turn, trace, unreported_turns,
                             self._engagement(
@@ -207,7 +225,21 @@ class Harness:
     def _engagement(self, reports_made: int, unreported_turns: int,
                     forced_abstain: bool = False,
                     relations_noted: int = 0, links_made: int = 0,
-                    progress_stall_turn: int | None = None) -> dict | None:
+                    progress_stall_turn: int | None = None,
+                    gate_fired: bool = False) -> dict | None:
+        # The learned abstain gate fires under any arm; its forced abstention
+        # must carry forced_abstain for scoring (metrics.forced_stop) even
+        # under policies whose own engagement block would be None (standard).
+        if gate_fired:
+            block = (self._engagement(reports_made, unreported_turns,
+                                      forced_abstain=False,
+                                      relations_noted=relations_noted,
+                                      links_made=links_made,
+                                      progress_stall_turn=progress_stall_turn)
+                     or {})
+            block["forced_abstain"] = True
+            block["gate_fired"] = True
+            return block
         if self.policy in {"evidence", "evidence_record"}:
             return {"relations_noted": relations_noted, "links_made": links_made,
                     "forced_abstain": forced_abstain,
