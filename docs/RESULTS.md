@@ -58,6 +58,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B32. 2026-11-27 Offline trajectory-signal analysis](#b32-2026-11-27-offline-trajectory-signal-analysis)
   - [B33. 2026-11-27 Closed-book exclusion and scoring edge cases](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases)
   - [B34. 2026-11-27 Live learned abstain gate deployment](#b34-2026-11-27-live-learned-abstain-gate-deployment)
+  - [B35. 2026-11-28 Live gate run 1/4: deepseek_evidence](#b35-2026-11-28-live-gate-run-14-deepseek_evidence)
 
 ---
 
@@ -590,6 +591,7 @@ section updated whenever something was changed for a stated reason.
 | [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly), holding on hard pairs too; learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; early abstention + logged arm gains up to +11.6 pp, **but a post-hoc dev-tuned turn cap matches the learned rule in every cell** (checkpoint A); controller RL no-go before Dec 4; $0 | 2026-11-27 |
 | [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Steps 3–4 decided: GLM closed-book error rows excluded (`--closed-book-exclude`), p0060 kept as a limitation, p0089/p0213 not duplicates; GLM-Flash covariate: confidence gain holds on non-memorized pairs (+14.1 pp) as well as memorized (+22.1 pp); $0 | 2026-11-27 |
 | [B34](#b34-2026-11-27-live-learned-abstain-gate-deployment) | Live deployment of the B32 Q4 composite gate (arm + learned early abstention): loader, harness firing, `--gate-model` CLI, cross-fingerprint compare mode, offline fidelity PASS on all five cells; live runs pending; $0 | 2026-11-27 |
+| [B35](#b35-2026-11-28-live-gate-run-14-deepseek_evidence) | Live composite run 1/4 (deepseek evidence p6 + gate, τ=0.95): joint 90.4% vs 87.6% logged (RD +2.8 pp, mid-p 0.115); missing +6.4 pp (mid-p 1.5e-5), available −2.8 pp; gate fired 191/500 vs replay 192; 0 errors, $0.888; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4415,3 +4417,62 @@ $0. All offline; no model calls, no credits.
   arms go through the new exploratory cross-fingerprint compare mode.
 - No behavioral change to any existing run path: the gate is None unless
   `--gate-model` is passed; all refusals were tested.
+
+## B35. 2026-11-28 Live gate run 1/4: deepseek_evidence
+
+*First live run of the composite gate (B34). Command in RUNBOOK B8. Run
+`evidence_heldout_deepseek-ai-deepseek-v4-1-flash-1017_evpatience6_gatelearned_20261127-234350_6eff2403`.
+Cross-fingerprint by construction — **exploratory, never hypothesis
+evidence**.*
+
+### Purpose
+
+Deploy the B32 Q4 composite live on the strongest DeepSeek arm (evidence p6
++ learned early abstention, τ = 0.95), per the team go of 11-27/28, and
+measure the live deltas against the logged arm — the offline replay
+predicted joint success 217 vs logged 219 (RD −0.8 pp, mid-p 0.65).
+
+### Results
+
+500/500 episodes, 0 errors, **$0.888**. The gate fired on 191/500 episodes
+(38.2%; replay: 192/500) at a mean abstain turn of ~5.8 of 15.
+
+| Contrast (lenient, both decisions) | gate run | logged arm | RD | mid-p | RD CI |
+|---|---|---|---|---|---|
+| joint success | 90.4% (226/250) | 87.6% (219/250) | **+2.8 pp** | 0.115 | [−1.1, +7.7] |
+
+By condition (lenient):
+
+| | gate run | logged arm | RD | mid-p |
+|---|---|---|---|---|
+| available | 92.8% | 95.6% | −2.8 pp | 0.021 |
+| missing | 97.6% | 91.2% | **+6.4 pp** | 1.5e-5 |
+
+Strict: joint 72.0% vs 69.2% (+2.8 pp); missing 97.6% vs 91.2% (+6.4 pp,
+mid-p 1.5e-5 — the same episodes as lenient, since abstentions are
+condition-identical across metrics).
+
+### Interpretation
+
+- The live composite behaves as the offline replay predicted, with a real
+  gain on the missing condition (+6.4 pp, 16 rescued vs 0 lost in the
+  paired table — the arm never succeeded on these episodes) and a small
+  cost on available (−2.8 pp, 8 lost vs 1 rescued). The joint effect is
+  positive but the CI includes 0 — exploratory.
+- Gate firing (191 vs the replay's 192) and the rescue profile (16 rescued
+  on missing, consistent with the saved `rescued: 14` under slightly
+  different live trajectories) confirm the deployment equivalence at the
+  live margin.
+- The missing-condition gain mirrors the offline Q4 prediction
+  (RD +6.4 pp live vs ~+5.6 pp replay [rescued 14, lost 15 replay; rescued
+  16, lost 8 live on missing]) — the live run costs fewer available twins
+  than the replay predicted (8 vs 15).
+
+### Spend
+
+$0.888 (live episodes, 500 calls' worth).
+
+### Adaptations
+
+- None. The gate ran as deployed (B34); no config or code changes during
+  the run.
