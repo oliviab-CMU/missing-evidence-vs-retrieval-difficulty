@@ -129,6 +129,18 @@ wins.
   memorization. evidence_record loses in both strata (−20.9 / −24.5 pp).
   p0550 is excluded (truncated probe). Source: [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases).
 
+- **Live gate sweep extended 11-28 (B35–B40, exploratory, $3.15 total).** Four
+  user-scoped cells (B35–B39) run live with the deployed composite gate: 4/4
+  positive joint RD (+2.8 to +15.2 pp), all missing-condition gains
+  significant, available never significantly hurt; the strongest cell (GLM
+  evidence, +15.2 pp, missing +18.0 pp) is the deployment candidate. The fifth
+  cell (B40, gemma standard) is the **negative control**: the offline B32
+  replay predicted null and the live gate reproduced it (RD −0.4 pp n.s.,
+  gate fired 11/500 vs 0 replay) — deployment equivalence holds for both
+  signs of the offline prediction. Sources:
+  [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38),
+  [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell).
+
 ### Next steps (who does what, in order)
 
 Shell setup used by the commands below. Leave `SAIL_MAX_TOKENS` unset so agents
