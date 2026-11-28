@@ -873,10 +873,16 @@ def _read_results(path: str) -> list[dict]:
     return records
 
 
-def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dict:
+def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False,
+             allow_cross_fingerprint: bool = False) -> dict:
     """Cross-policy paired CI per condition over two results files.
 
     Runs offline: no tracker, no model client, no network.
+
+    ``allow_cross_fingerprint`` lifts ONLY the episode-code digest check
+    (step 14f): a gate run's harness differs from the logged arm's, so the
+    digests cannot match. Everything else (model, pairs, seeds, coverage)
+    still must. The payload is stamped exploratory.
     """
     by_id = {p.pair_id: p for p in pairs}
     outs = {}
@@ -933,7 +939,13 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                     else "git_commit")
         for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", "truncation_retries", "reasoning_effort", code_key):
             if configurations[0].get(key) != configurations[1].get(key):
+                if key == code_key and allow_cross_fingerprint:
+                    continue
                 raise SystemExit(f"incompatible comparison configurations: {key}")
+    if allow_cross_fingerprint:
+        if not all(configurations):
+            raise SystemExit("--allow-cross-fingerprint requires provenance "
+                             "on both runs")
     a_out, b_out = outs[path_a], outs[path_b]
 
     def provenance(path, config):
@@ -962,6 +974,10 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                            "scoring": {"primary_metric": PRIMARY_METRIC,
                                        "pair_annotations_sha256": annotations["sha256"]}},
             "pair_annotations": annotations,
+            "exploratory_cross_fingerprint": bool(allow_cross_fingerprint),
+            "scope": ("cross-fingerprint exploratory comparison; never "
+                      "hypothesis evidence" if allow_cross_fingerprint
+                      else "same-fingerprint comparison"),
             "paired": paired_inference(a_out, b_out),
             "inference": {
                 "primary": "paired: mid-p McNemar (exact p beside it), Newcombe "
@@ -1122,6 +1138,13 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--max-turns", type=int, default=15)
     ap.add_argument("--evidence-patience-grid", default="2,3,4,6")
     ap.add_argument("--allow-legacy-results", action="store_true")
+    ap.add_argument("--allow-cross-fingerprint", action="store_true",
+                    help="Compare across episode-code digests (e.g. a --gate-model "
+                         "run vs its logged arm). Exploratory only; the payload is "
+                         "stamped as never hypothesis evidence.")
+    ap.add_argument("--cross-fingerprint-ack", action="store_true",
+                    help="Required with --allow-cross-fingerprint: acknowledges "
+                         "the comparison is exploratory.")
     ap.add_argument("--threshold-grid", type=str, default="0.2,0.3,0.4,0.5")
     # Harness stopping knobs. --calibrate ignores --confidence-threshold: its
     # grid owns that value (the flag only applies to pilot/main runs).
@@ -1172,6 +1195,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
             raise SystemExit(
                 "--gate-model is only valid with an episode run "
                 "(not --audit/--full-context/--pilot/--calibrate/--compare)")
+    if args.cross_fingerprint_ack and not args.compare:
+        raise SystemExit("--cross-fingerprint-ack requires --compare")
     if args.n is not None and args.n < 1:
         ap.error("--n must be positive")
     if args.hard_quota is None:
@@ -1219,6 +1244,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     if args.calibrate and args.policy not in {"confidence", "evidence"}:
         raise SystemExit("--calibrate requires --policy confidence or evidence")
 
+    if args.allow_cross_fingerprint and not args.cross_fingerprint_ack:
+        raise SystemExit("--allow-cross-fingerprint requires --cross-fingerprint-ack "
+                         "(exploratory comparisons only)")
+    if args.cross_fingerprint_ack and not args.allow_cross_fingerprint:
+        raise SystemExit("--cross-fingerprint-ack is meaningless without "
+                         "--allow-cross-fingerprint")
     if args.compare:
         # Offline analysis path: no model client, no tracker, and deliberately
         # before the audit-fingerprint gate (comparing existing results must
@@ -1229,7 +1260,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
             raise SystemExit(f"refusing to overwrite {args.out}")
         payload = json.dumps(_compare(args.compare_a, args.compare_b,
                                       load_pairs(args.pairs),
-                                      allow_legacy=args.allow_legacy_results))
+                                      allow_legacy=args.allow_legacy_results,
+                                      allow_cross_fingerprint=args.allow_cross_fingerprint))
         if args.out:
             # Saved comparisons feed `python -m src.eval.contrasts` (Holm).
             Path(args.out).parent.mkdir(parents=True, exist_ok=True)
