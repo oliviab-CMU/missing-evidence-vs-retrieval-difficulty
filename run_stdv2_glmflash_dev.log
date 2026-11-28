@@ -1,0 +1,58 @@
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run 6ke5g6ef
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_153445-6ke5g6ef
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run standard_v2_dev_20261128-153437
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/6ke5g6ef
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\standard_v2_dev_zai-org-glm-5-3-flash_20261128-153437_58c78b8b.jsonl (resume with --resume results\standard_v2_dev_zai-org-glm-5-3-flash_20261128-153437_58c78b8b.jsonl)
+episodes [standard_v2]: 1/200 (0%) | 0m16s elapsed | ~52m08s left | $0.002
+episodes [standard_v2]: 10/200 (5%) | 1m57s elapsed | ~37m11s left | $0.032
+episodes [standard_v2]: 20/200 (10%) | 7m33s elapsed | ~1h07m left | $0.132
+episodes [standard_v2]: 30/200 (15%) | 7m33s elapsed | ~42m46s left | $0.132
+episodes [standard_v2]: 40/200 (20%) | 11m03s elapsed | ~44m12s left | $0.188
+episodes [standard_v2]: 50/200 (25%) | 14m50s elapsed | ~44m29s left | $0.242
+episodes [standard_v2]: 60/200 (30%) | 17m30s elapsed | ~40m49s left | $0.290
+episodes [standard_v2]: 70/200 (35%) | 17m30s elapsed | ~32m29s left | $0.290
+episodes [standard_v2]: 80/200 (40%) | 17m30s elapsed | ~26m14s left | $0.290
+episodes [standard_v2]: 90/200 (45%) | 18m00s elapsed | ~22m00s left | $0.300
+episodes [standard_v2]: 100/200 (50%) | 19m19s elapsed | ~19m19s left | $0.319
+episodes [standard_v2]: 110/200 (55%) | 24m32s elapsed | ~20m04s left | $0.391
+episodes [standard_v2]: 120/200 (60%) | 24m32s elapsed | ~16m21s left | $0.391
+episodes [standard_v2]: 130/200 (65%) | 24m43s elapsed | ~13m19s left | $0.396
+episodes [standard_v2]: 140/200 (70%) | 29m29s elapsed | ~12m38s left | $0.458
+episodes [standard_v2]: 150/200 (75%) | 29m29s elapsed | ~9m50s left | $0.458
+episodes [standard_v2]: 160/200 (80%) | 29m52s elapsed | ~7m28s left | $0.468
+episodes [standard_v2]: 170/200 (85%) | 29m52s elapsed | ~5m16s left | $0.468
+episodes [standard_v2]: 180/200 (90%) | 29m52s elapsed | ~3m19s left | $0.468
+episodes [standard_v2]: 190/200 (95%) | 31m56s elapsed | ~1m41s left | $0.498
+episodes [standard_v2]: 200/200 (100%) | 32m22s elapsed | $0.499
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: uploading history steps 191-199, summary, console lines 24-24
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 77
+wandb:                  action/answer 107
+wandb:               action/exhausted 16
+wandb: available/correct_lenient_only 15
+wandb:    available/correct_supported 82
+wandb: available/premature_abstention 2
+wandb:       available/status/correct 97
+wandb:         available/status/error 0
+wandb:     available/status/incorrect 3
+wandb:     available/status/truncated 0
+wandb:                            +59 ...
+wandb: 
+wandb:  View run standard_v2_dev_20261128-153437 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/6ke5g6ef
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_153445-6ke5g6ef\logs
+running 100 pairs
+{"mean_diff": 0.22, "lo": 0.12, "hi": 0.31}
+{"n": 0, "mean_relations_noted": null, "mean_links_made": null, "mean_successful_relations": null, "mean_successful_links": null, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": null, "relation_engaged_rate": null, "report_turn_rate": null, "relation_engaged": null, "report_turns": null, "forced_abstain": null}

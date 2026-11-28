@@ -65,6 +65,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B39. 2026-11-28 Live gate sweep: cross-cell reading (B35–B38)](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38)
   - [B40. 2026-11-28 Live gate run 5: gemma standard (negative-control cell)](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell)
   - [B41. 2026-11-28 Live turn-cap baseline: checkpoint A's parity does not survive live testing](#b41-2026-11-28-live-turn-cap-baseline-checkpoint-as-parity-does-not-survive-live-testing)
+  - [B42. 2026-11-28 standard_v2: dev-derived prompt intervention, dev gate + held-out (glmflash)](#b42-2026-11-28-standard_v2-dev-derived-prompt-intervention-dev-gate--held-out-glmflash)
 
 ---
 
@@ -616,6 +617,7 @@ section updated whenever something was changed for a stated reason.
 | [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38) | Four-cell live sweep consolidated: 4/4 positive joint RD, all missing-condition gains significant (+5.6 to +18.0 pp), available never significantly hurt; live reproduces the offline B32 ordering and the deployment-equivalence claim; strongest cell glm evidence (+15.2 pp) is the deployment candidate; total live spend $2.81; exploratory | 2026-11-28 |
 | [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell) | Live gate run 5 (gemma standard + gate, τ=0.9): joint 72.4% vs 72.8% logged (RD −0.4 pp n.s.) — the live gate reproduces the offline B32 predicted null (0.728/0.728/0.728); gate fired 11/500 vs 0 replay, net ≈ 0; deployment equivalence now covers both signs of the offline prediction; $0.34; exploratory | 2026-11-28 |
 | [B41](#b41-2026-11-28-live-turn-cap-baseline-checkpoint-as-parity-does-not-survive-live-testing) | Live turn-cap baseline (glmflash evidence p6, cap 8): **checkpoint A's turn-cap parity does not survive live testing** — joint 14.4% primary (207/250 missing episodes end exhausted, never deciding) vs gate 89.6%; parity reappears only under exhausted-as-abstain scoring (87.6% ≈ replay 86.0%), a convention a deployed agent cannot use. The gate's live advantage is decision conversion, not stopping time. Reverses the step-14 negative finding for the live setting; $0.87; exploratory | 2026-11-28 |
+| [B42](#b42-2026-11-28-standard_v2-dev-derived-prompt-intervention-dev-gate--held-out-glmflash) | standard_v2 prompt intervention (dev-derived, fixes v1's held-out circularity): dev gate positive (missing 68→75%, exhausted 24→16, decision conversion as in B41); held-out pending | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4882,3 +4884,64 @@ $4.02.
   (`src.eval.analysis.classify_episode`) and the same paired statistics the
   CLI uses, plus a both-twins joint per pair. Newcombe paired CIs are the
   primary reported interval, as in every gate-cell doc.
+
+
+## B42. 2026-11-28 standard_v2: dev-derived prompt intervention, dev gate + held-out (glmflash)
+
+*Team decision 2026-11-28 (budget round). v1's `standard_v2` was derived from
+B28 held-out traces — circular (RESULTS.md §14f deferred list). This version
+is derived from **dev calibration traces only** and tests the cheapest
+possible question: **is the gate's gain just a prompt away?** Two additions
+to the standard task text (prompts.py, `SYSTEM_STANDARD_V2`):
+(a) per-hop passage grounding required before answering; (b) repeated
+unsuccessful searches on a hop are evidence of absence — abstain rather than
+answer from a partial chain. New fingerprint `772a2f38fa5d`; all contrasts
+cross-fingerprint, exploratory.*
+
+### Derivation (dev only, $0)
+
+Dev calibration files, current frozen pair set. Dominant dev failure on
+missing twins: `unsupported_answer` (agents declare "both relations
+resolved" over partial chains) and `exhausted` (never decide). Negative-
+evidence language is abundant in reasoning even on episodes that answer
+("no passage" 32–136 hits per 100 missing episodes). The twin-model weights
+(glmflash evidence) name the same behaviours: searches_so_far +0.40,
+searches_this_turn +0.89, distinct_queries +1.04.
+
+### Dev gate (100 pairs, paired, cross-fingerprint)
+
+A standard dev baseline on the current pair set did not exist (spec §7
+noted the gap), so one was run first (fingerprint `d6c9b30b6a7a` — the
+gate-deployment tree; cross-fingerprint vs v2 either way).
+
+| | standard | standard_v2 | RD [95%] | mid-p |
+|---|---|---|---|---|
+| Joint | 67% | 72% | +5.0 pp [−3.7, +13.6] | 0.26 |
+| Missing | 68% | 75% | +7.0 pp [−1.7, +15.6] | 0.12 |
+| Available | 97% | 97% | 0.0 | 1.0 |
+
+Mechanism: missing-condition `exhausted` 24 → 16, `abstain` 68 → 75 —
+the same decision-conversion effect B41 shows the primary metric rewards.
+Direction positive, not significant at n=100; the v1 plan's gate
+("if dev improves, held-out confirmation") fires.
+
+### Held-out (250 pairs, paired, cross-fingerprint)
+
+[TO BE FILLED WHEN RUN COMPLETES]
+
+### Interpretation
+
+[TO BE FILLED]
+
+### Spend
+
+Dev baseline $0.55 ($0.53 + $0.02 resume); v2 dev $0.50; held-out $0.65
+projected. Cumulative: $5.2 projected.
+
+### Adaptations
+
+- **2026-11-28: derived from dev only.** The old v1 prompt (B28 held-out
+  traces) is not used; the v1 text survives only in git history.
+- **2026-11-28: baseline superseded summary.** The standard dev baseline
+  wrote its summary with 3 transient 503/504 error rows; renamed
+  `.superseded.json`, repaired by `--resume` (3 episodes, 0 errors final).
