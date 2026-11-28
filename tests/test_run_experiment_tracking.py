@@ -1203,7 +1203,9 @@ def test_compare_emits_lenient_primary_and_strict_secondary(monkeypatch, tmp_pat
                             "legacy_descriptive", "joint_cross_policy_exhausted_as_abstain",
                             "cross_policy_exhausted_as_abstain",
                             # Amendment 2026-11-23: reviewed pair annotations.
-                            "pair_annotations", "sensitivity_excluding_degenerate"}
+                            "pair_annotations", "sensitivity_excluding_degenerate",
+                            # Step 14f: cross-fingerprint exploratory mode stamp.
+                            "exploratory_cross_fingerprint", "scope"}
     assert payload["primary_metric"] == "lenient"
     assert payload["joint_cross_policy"]["metric"] == "both_decisions_rate"
     assert payload["joint_cross_policy_strict"]["metric"] == "both_decisions_rate_strict"
