@@ -1,5 +1,14 @@
 {
-  "closed_book": [],
+  "closed_book": [
+    {
+      "file": "results\\closed_book\\20261128-013055_zai-org-glm-5-3.jsonl",
+      "file_sha256": "ce82ecdb4415b2e6ea66f7de0917e03ac6099dadc80007aef477e3fc33d1ee80",
+      "model": "zai-org/GLM-5.3",
+      "n_rows": 350,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "6380280ba9ffb3de71fd5a5e4e1646c0a9df218f5523d97fa6b304fca8211255"
+    }
+  ],
   "code_sha256": {
     "differs_across_runs": false,
     "distinct": [
@@ -51,6 +60,26 @@
       "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
       "policy": "evidence",
       "run_id": "evidence_heldout_zai-org-glm-5-3_evpatience6_20261126-195728_91050ceb",
+      "seed": 0,
+      "split": "heldout",
+      "temperature": 0.0
+    },
+    {
+      "api_seed": null,
+      "code_sha256": "5e4d4255bc312d4e2dc4ecdd22b6c6b681a0415f8e1787dfd193db8fcc2b9577",
+      "confidence_threshold": 0.3,
+      "evidence_patience": 2,
+      "file": "results\\standard_heldout_zai-org-glm-5-3_20261127-085428_f3e204da.jsonl",
+      "file_sha256": "46fab424f396b950a54f15575a2b0564650cbd3804c1eca72f9694f040808704",
+      "git_commit": "5750cb2",
+      "max_tokens": 8192,
+      "max_turns": 15,
+      "model": "zai-org/GLM-5.3",
+      "n_pairs": 250,
+      "pair_annotations_sha256": "9a4076e03341b8f6873dce6e9ab12fcc60174925cbc42600a2f1fd810944fcb8",
+      "pairs_sha256": "7f2990d934b83caad919cc845ed23011a34b68b405970ec3509dc280d0defcb5",
+      "policy": "standard",
+      "run_id": "standard_heldout_zai-org-glm-5-3_20261127-085428_f3e204da",
       "seed": 0,
       "split": "heldout",
       "temperature": 0.0
