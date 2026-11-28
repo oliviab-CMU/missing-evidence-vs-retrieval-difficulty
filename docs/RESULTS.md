@@ -57,6 +57,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B31. 2026-11-27 Step-14 plan revision (v2)](#b31-2026-11-27-step-14-plan-revision-v2)
   - [B32. 2026-11-27 Offline trajectory-signal analysis](#b32-2026-11-27-offline-trajectory-signal-analysis)
   - [B33. 2026-11-27 Closed-book exclusion and scoring edge cases](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases)
+  - [B34. 2026-11-27 Live learned abstain gate deployment](#b34-2026-11-27-live-learned-abstain-gate-deployment)
 
 ---
 
@@ -159,7 +160,7 @@ glm() { SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28 
 | 14c | ~~Held-out evaluation: AUC by turn with pair-cluster bootstrap CIs, ΔAUC vs the hand-set signal, pair concordance, outcome-category table, confidence reliability, provenance refusals, CLI. Plan Task 3.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 3 | "evaluation done" |
 | 14d | ~~**Learned abstain-stopping policy (Q4):** abstain at the first pre-commit turn where P(missing) ≥ τ; τ chosen on dev from out-of-fold scores; scored **exactly** on held-out by log replay (an early abstention's outcome is known without a model call). Reported against the logged arm with `stats.paired_comparison`. Plan Task 4.~~ **Done 11-27** (Claude; branch `feat/twin-signal-analysis`) | Claude | Plan Task 4 | "abstain policy done" |
 | 14e | ~~Run the five cells and section C (consolidated E5.1/E5.2 across the in-scope held-out matrix), write RESULTS B32 with the per-cell reading-rule verdict, and fill RUNBOOK B8 commands. Feeds the poster (Dec 1/3) and report (Dec 4). Plan Task 5.~~ **Done 11-27** (Claude, $0): see [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Claude | Plan Task 5 | — |
-| 14f | **Deferred until after Dec 4 (v2):** live `--policy learned` gate, cross-fingerprint compare mode, `standard_v2` prompt intervention, per-episode policy selector, RL on the stopping controller (Sail-affordable, but **checkpoint A 11-27 recommends no-go before Dec 4**: a turn cap matches the learned abstention, and a "commit now" action could address at most 0–10 available twins per cell; see B32 post-hoc checks), RL fine-tuning (needs GPU budget). Prerequisites for each are in spec §7. | — | spec §7 | — |
+| 14f | **Live composite abstain gate deployed 11-27** (Claude, $0 code; live runs pending team go): `--gate-model` runs the B32 Q4 composite live (arm + learned early abstention); offline fidelity vs the Q4 replay is proven (`scripts/gate_fidelity.py`, FIDELITY: PASS, all five cells); cross-fingerprint compare mode added (exploratory only, `--allow-cross-fingerprint --cross-fingerprint-ack`). See [B34](#b34-2026-11-27-live-learned-abstain-gate-deployment). **Still deferred:** v1 `--policy learned` standalone gate, `standard_v2` prompt intervention, per-episode policy selector, RL on the stopping controller (checkpoint A 11-27 verdict unchanged — see B32 post-hoc checks), RL fine-tuning. | Claude | spec §7 | — |
 
 **Step 14 spends nothing.** v1's live-phase budget ($10–14, hard stop $25) is
 withdrawn along with the live phase; spec §0 gives the reasons. Any later live
@@ -588,6 +589,7 @@ section updated whenever something was changed for a stated reason.
 | [B31](#b31-2026-11-27-step-14-plan-revision-v2) | Step-14 plan revised: learned gate / selector / live phase replaced by an offline twin-signal analysis (5 cells, numpy logistic, AUC by turn); live phase deferred; pending Olivia sign-off; $0 | 2026-11-27 |
 | [B32](#b32-2026-11-27-offline-trajectory-signal-analysis) | Step 14 offline trajectory-signal analysis (5 cells, exploratory): early twin signal at turn 3 in all five cells (gemma narrowly), holding on hard pairs too; learned score beats the evidence progress signal by 0.20–0.25 AUC at turn 3; early abstention + logged arm gains up to +11.6 pp, **but a post-hoc dev-tuned turn cap matches the learned rule in every cell** (checkpoint A); controller RL no-go before Dec 4; $0 | 2026-11-27 |
 | [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases) | Steps 3–4 decided: GLM closed-book error rows excluded (`--closed-book-exclude`), p0060 kept as a limitation, p0089/p0213 not duplicates; GLM-Flash covariate: confidence gain holds on non-memorized pairs (+14.1 pp) as well as memorized (+22.1 pp); $0 | 2026-11-27 |
+| [B34](#b34-2026-11-27-live-learned-abstain-gate-deployment) | Live deployment of the B32 Q4 composite gate (arm + learned early abstention): loader, harness firing, `--gate-model` CLI, cross-fingerprint compare mode, offline fidelity PASS on all five cells; live runs pending; $0 | 2026-11-27 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4328,3 +4330,88 @@ $0. Offline only.
   caches: per-run `meta.json` and wandb debug logs. Neither teammate has
   ever committed them, and every result row already carries its
   `run_config`.
+
+## B34. 2026-11-27 Live learned abstain gate deployment
+
+*Step 14f, started early on the user's go 11-27 (overriding the v2 plan's
+post-Dec-4 deferral). Branch `feat/learned-gate-live`. Code only — the live
+episode runs themselves are the team's to run (AGENTS.md).*
+
+### Purpose
+
+Deploy the B32 Q4 composite — a logged arm (its own gate active) plus
+learned early abstention at the first completed turn where P(missing) ≥ τ —
+into the live harness, so it can be evaluated on held-out episodes without
+a new offline replay. This is the deployment the v2 plan deferred; the
+user authorized starting it early. The v1 standalone `--policy learned`
+gate is **not** built (checkpoint A's no-go on it stands).
+
+### Design
+
+- **`src/eval/gate_model.py`** — frozen `AbstainGate` (tau, features, mean,
+  sd, intercept, coef) loaded from a cell dir's `model_missing.json` +
+  `abstain_policy.json`. `GateSpecError` refusals: wrong label, features
+  outside `PER_TURN_FEATURES`, mismatched mean/sd, non-numeric
+  intercept/coef, τ outside (0,1], τ = None (a dev-chosen never-fire cell
+  has nothing to deploy). `missing_probability` calls the shared
+  `twin_signal.score` over `turn_features(trace)[-1]` — the same scorer the
+  offline analysis used, which is what makes deployment provable.
+- **`src/agents/harness.py`** — optional `gate=` on `Harness.__init__`;
+  after the arm's own evidence/confidence gate check, if
+  `gate.should_abstain(trace)`, the turn ends in a forced abstention
+  (`gate_fired` marker on the trace, reason records τ). Precedence: the
+  agent's terminal call in the same turn wins over the arm's gate, which
+  wins over the learned gate. A gate-fired abstention under the standard
+  arm still scores `forced_abstention` (the `gate_fired` engagement branch
+  builds the block the standard policy would leave None) — this preserves
+  Q4's replay semantics for the gemma_standard cell and was caught by the
+  harness tests, not by review.
+- **`src/run_experiment.py`** — `--gate-model <cell dir>` (episode runs
+  only; refuses `--audit/--full-context/--pilot/--calibrate/--compare` at
+  parse time). `run_config` records `gate_model_sha256` and `gate_tau`; run
+  names carry a `gatelearned` tag so stems cannot collide with the bare
+  arm's results. **`--allow-cross-fingerprint` + `--cross-fingerprint-ack`**
+  on `--compare`: lifts only the `code_sha256`/git-commit key check (the
+  harness edit changes the episode fingerprint), stamps the payload
+  `exploratory_cross_fingerprint: true` with a "never hypothesis evidence"
+  scope note; every other provenance key still must match.
+- **`scripts/gate_fidelity.py`** — the pre-run proof, $0: per cell, both the
+  offline Q4 replay (recomputed from the saved artifacts) and the live
+  calling pattern (`gate.should_abstain` over growing traces, the harness
+  way) must produce identical (episode → fired-turn) maps, and the joint
+  successes must equal the saved `abstain_policy.json`. In CI via
+  `tests/test_gate_fidelity.py`.
+
+### Results
+
+- **FIDELITY: PASS on all five cells** (deepseek_evidence,
+  deepseek_confidence, glmflash_evidence, glmflash_confidence,
+  gemma_standard): fire maps identical between the offline replay and the
+  deployed gate object, joint successes reproduce `abstain_policy.json`.
+- Tests: 835 passing (801 before this branch), including 34 new (gate
+  loader 13, harness 7, CLI wiring 7, cross-fingerprint compare 6,
+  fidelity 1).
+- No live episodes run yet. RUNBOOK B8 has the commands; first cell if the
+  team asks: glmflash_evidence (best offline composite, RD +11.6 pp).
+
+### Interpretation
+
+The offline Q4 numbers (B32) are now deployable as live runs with a
+proven-equivalence guarantee: the gate the harness will fire is the same
+gate the replay scored. What a live run adds over the replay is only the
+downstream effect — what the model does with its remaining turns on
+episodes where the gate does not fire — so the live comparison is still
+**exploratory** (cross-fingerprint by construction, and checkpoint A's
+turn-cap parity caveat applies unchanged).
+
+### Spend
+
+$0. All offline; no model calls, no credits.
+
+### Adaptations
+
+- Harness fingerprint changes (`EPISODE_CODE` covers `src/agents/harness.py`),
+  so gate runs are a new `code_sha256` — comparisons against the logged
+  arms go through the new exploratory cross-fingerprint compare mode.
+- No behavioral change to any existing run path: the gate is None unless
+  `--gate-model` is passed; all refusals were tested.

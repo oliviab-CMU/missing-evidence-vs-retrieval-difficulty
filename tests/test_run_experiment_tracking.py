@@ -78,7 +78,7 @@ def _run(tmp_path, monkeypatch, argv, env=None, fail_after=None,
     monkeypatch.setattr(rx, "LLMClient", _FakeClient)
     # Runner resolves the fingerprint/meta/out paths relative to cwd; keep the
     # audit gate satisfied inside tmp_path so no real data files are needed.
-    (tmp_path / "src" / "data").mkdir(parents=True)
+    (tmp_path / "src" / "data").mkdir(parents=True, exist_ok=True)
     (tmp_path / "src" / "data" / "pairs_fingerprint.json").write_text(
         "{}", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -1203,7 +1203,9 @@ def test_compare_emits_lenient_primary_and_strict_secondary(monkeypatch, tmp_pat
                             "legacy_descriptive", "joint_cross_policy_exhausted_as_abstain",
                             "cross_policy_exhausted_as_abstain",
                             # Amendment 2026-11-23: reviewed pair annotations.
-                            "pair_annotations", "sensitivity_excluding_degenerate"}
+                            "pair_annotations", "sensitivity_excluding_degenerate",
+                            # Step 14f: cross-fingerprint exploratory mode stamp.
+                            "exploratory_cross_fingerprint", "scope"}
     assert payload["primary_metric"] == "lenient"
     assert payload["joint_cross_policy"]["metric"] == "both_decisions_rate"
     assert payload["joint_cross_policy_strict"]["metric"] == "both_decisions_rate_strict"

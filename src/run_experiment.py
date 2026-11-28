@@ -22,6 +22,7 @@ from src.eval.report import aggregate, engagement_summary
 from src.eval.cross_policy import (cross_policy_ci, joint_policy_ci, paired_inference,
                                    degenerate_sensitivity)
 from src.eval.annotations import annotation_report, annotations_sha256
+from src.eval.gate_model import AbstainGate, GateSpecError, load_gate
 from src.eval.full_context import run_full_context, summarize_full_context
 from src.eval.progress import ProgressCounter
 from src.eval.resume import load_resume, commit_resume
@@ -30,6 +31,34 @@ from src.tracking.run_context import (build_run_context, code_digest, confirm_un
                                       sanitize_model, write_meta,
                                       UntrackedRunError)
 from src.tracking.wandb_tracker import make_tracker, NullTracker, CATEGORY_RENAMES
+
+def _load_gate(args) -> "AbstainGate | None":
+    """Load and validate the --gate-model spec before any spend.
+
+    Gate runs are a new policy layer over an existing arm (step 14f, spec
+    §7): the composite the B32 Q4 replay evaluated. Validation refuses
+    before tracking setup so a bad spec never opens a run.
+    """
+    if not getattr(args, "gate_model", None):
+        return None
+    if args.policy not in {"standard", "confidence", "evidence"}:
+        raise SystemExit(
+            "--gate-model composites over an episode arm "
+            f"(standard/confidence/evidence); got --policy {args.policy!r}")
+    try:
+        return load_gate(args.gate_model)
+    except GateSpecError as e:
+        raise SystemExit(f"--gate-model: {e}")
+
+
+def _gate_sha256(spec_dir: str) -> str:
+    """sha256 over the two spec files, so a run's gate artifact is pinned."""
+    import hashlib
+    h = hashlib.sha256()
+    for name in ("model_missing.json", "abstain_policy.json"):
+        h.update((Path(spec_dir) / name).read_bytes())
+    return h.hexdigest()
+
 
 def _run_config(args, cfg, pairs):
     from src.tracking.run_context import _git_commit
@@ -47,7 +76,12 @@ def _run_config(args, cfg, pairs):
             "git_commit": _git_commit(), "code_sha256": code_digest(), "n": len(pairs),
             # Scoring provenance (amendment 2026-11-23): the reviewed
             # pair-annotation file the episodes are scored with.
-            "pair_annotations_sha256": annotations_sha256()}
+            "pair_annotations_sha256": annotations_sha256(),
+            # Gate provenance (step 14f): pins the deployed composite gate.
+            "gate_model_sha256": (_gate_sha256(args.gate_model)
+                                  if getattr(args, "gate_model", None) else None),
+            "gate_tau": (load_gate(args.gate_model).tau
+                         if getattr(args, "gate_model", None) else None)}
 
 
 def load_pairs(path: str):
@@ -203,6 +237,10 @@ def resolve_tracking(args, cfg, fingerprint_seed, provenance=None):
               "seed": args.seed,
               "temperature": cfg.temperature, "max_tokens": cfg.max_tokens,
               "api_seed": cfg.api_seed, "cost_known": cost_known}
+    if getattr(args, "gate_model", None):
+        # Gate runs must not share the bare arm's stem: results paths and
+        # resume keys are stem-derived.
+        params["gate"] = "learned"
     interactive = args.interactive  # None => build_run_context resolves via TTY
     try:
         ctx = build_run_context(
@@ -413,7 +451,8 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
                  evidence_patience: int = 2, conf_patience: int = 2,
                  max_turns: int = 15, run_config: dict | None = None,
                  workers: int = 1, progress: ProgressCounter | None = None,
-                 resume_rows: list[dict] | None = None):
+                 resume_rows: list[dict] | None = None,
+                 gate: "AbstainGate | None" = None):
     """Run every twin of every pair, write the results JSONL, log each episode.
 
     Shared by the main episode path, --pilot and --calibrate. ``out_path=None``
@@ -445,6 +484,8 @@ def run_episodes(pairs, client, policy: str, model: str, seed: int,
     dataset_digest = pairs_digest(pairs)
     harness_kwargs = {"max_turns": max_turns, "confidence_threshold": confidence_threshold,
                       "evidence_patience": evidence_patience, "conf_patience": conf_patience}
+    if gate is not None:
+        harness_kwargs["gate"] = gate
     all_jobs = [(pair, condition) for pair in pairs for condition in ("available", "missing")]
     stored = {(r["pair_id"], r["condition"]): r["result"] for r in (resume_rows or [])}
     jobs = [(p, c) for p, c in all_jobs if (p.pair_id, c) not in stored]
@@ -832,10 +873,16 @@ def _read_results(path: str) -> list[dict]:
     return records
 
 
-def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dict:
+def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False,
+             allow_cross_fingerprint: bool = False) -> dict:
     """Cross-policy paired CI per condition over two results files.
 
     Runs offline: no tracker, no model client, no network.
+
+    ``allow_cross_fingerprint`` lifts ONLY the episode-code digest check
+    (step 14f): a gate run's harness differs from the logged arm's, so the
+    digests cannot match. Everything else (model, pairs, seeds, coverage)
+    still must. The payload is stamped exploratory.
     """
     by_id = {p.pair_id: p for p in pairs}
     outs = {}
@@ -892,7 +939,13 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                     else "git_commit")
         for key in ("model", "provider", "split", "temperature", "max_tokens", "api_seed", "seed", "max_turns", "max_tool_result_chars", "pairs_sha256", "truncation_retries", "reasoning_effort", code_key):
             if configurations[0].get(key) != configurations[1].get(key):
+                if key == code_key and allow_cross_fingerprint:
+                    continue
                 raise SystemExit(f"incompatible comparison configurations: {key}")
+    if allow_cross_fingerprint:
+        if not all(configurations):
+            raise SystemExit("--allow-cross-fingerprint requires provenance "
+                             "on both runs")
     a_out, b_out = outs[path_a], outs[path_b]
 
     def provenance(path, config):
@@ -921,6 +974,10 @@ def _compare(path_a: str, path_b: str, pairs, allow_legacy: bool = False) -> dic
                            "scoring": {"primary_metric": PRIMARY_METRIC,
                                        "pair_annotations_sha256": annotations["sha256"]}},
             "pair_annotations": annotations,
+            "exploratory_cross_fingerprint": bool(allow_cross_fingerprint),
+            "scope": ("cross-fingerprint exploratory comparison; never "
+                      "hypothesis evidence" if allow_cross_fingerprint
+                      else "same-fingerprint comparison"),
             "paired": paired_inference(a_out, b_out),
             "inference": {
                 "primary": "paired: mid-p McNemar (exact p beside it), Newcombe "
@@ -1081,12 +1138,24 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--max-turns", type=int, default=15)
     ap.add_argument("--evidence-patience-grid", default="2,3,4,6")
     ap.add_argument("--allow-legacy-results", action="store_true")
+    ap.add_argument("--allow-cross-fingerprint", action="store_true",
+                    help="Compare across episode-code digests (e.g. a --gate-model "
+                         "run vs its logged arm). Exploratory only; the payload is "
+                         "stamped as never hypothesis evidence.")
+    ap.add_argument("--cross-fingerprint-ack", action="store_true",
+                    help="Required with --allow-cross-fingerprint: acknowledges "
+                         "the comparison is exploratory.")
     ap.add_argument("--threshold-grid", type=str, default="0.2,0.3,0.4,0.5")
     # Harness stopping knobs. --calibrate ignores --confidence-threshold: its
     # grid owns that value (the flag only applies to pilot/main runs).
     ap.add_argument("--confidence-threshold", type=float, default=0.3)
     ap.add_argument("--evidence-patience", type=int, default=2)
     ap.add_argument("--conf-patience", type=int, default=2)
+    ap.add_argument("--gate-model", type=str, default=None,
+                    help="Twin-signal gate spec directory (model_missing.json + "
+                         "abstain_policy.json, RESULTS B32): the logged policy runs "
+                         "plus learned early abstention at P(missing) >= tau. "
+                         "Episodes-only; records gate_model_sha256 in run_config.")
     ap.add_argument("--allow-untracked", action="store_true")
     # Concurrent episodes / audit candidates. Wall-clock only: outputs are
     # written in the same order as a sequential run. Start at 4-8 and lower it
@@ -1117,6 +1186,17 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--no-interactive", dest="interactive",
                     action="store_false")
     args = ap.parse_args(argv)
+    # Gate-model mode validation at parse time (step 14f): the learned gate
+    # composites over an episode arm only, so refuse incompatible modes
+    # before any setup runs.
+    if getattr(args, "gate_model", None):
+        if args.audit or args.full_context or args.pilot or args.calibrate \
+                or args.compare:
+            raise SystemExit(
+                "--gate-model is only valid with an episode run "
+                "(not --audit/--full-context/--pilot/--calibrate/--compare)")
+    if args.cross_fingerprint_ack and not args.compare:
+        raise SystemExit("--cross-fingerprint-ack requires --compare")
     if args.n is not None and args.n < 1:
         ap.error("--n must be positive")
     if args.hard_quota is None:
@@ -1164,6 +1244,12 @@ def main_parsed(argv: list[str], env: dict) -> int:
     if args.calibrate and args.policy not in {"confidence", "evidence"}:
         raise SystemExit("--calibrate requires --policy confidence or evidence")
 
+    if args.allow_cross_fingerprint and not args.cross_fingerprint_ack:
+        raise SystemExit("--allow-cross-fingerprint requires --cross-fingerprint-ack "
+                         "(exploratory comparisons only)")
+    if args.cross_fingerprint_ack and not args.allow_cross_fingerprint:
+        raise SystemExit("--cross-fingerprint-ack is meaningless without "
+                         "--allow-cross-fingerprint")
     if args.compare:
         # Offline analysis path: no model client, no tracker, and deliberately
         # before the audit-fingerprint gate (comparing existing results must
@@ -1174,7 +1260,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
             raise SystemExit(f"refusing to overwrite {args.out}")
         payload = json.dumps(_compare(args.compare_a, args.compare_b,
                                       load_pairs(args.pairs),
-                                      allow_legacy=args.allow_legacy_results))
+                                      allow_legacy=args.allow_legacy_results,
+                                      allow_cross_fingerprint=args.allow_cross_fingerprint))
         if args.out:
             # Saved comparisons feed `python -m src.eval.contrasts` (Holm).
             Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -1300,6 +1387,10 @@ def main_parsed(argv: list[str], env: dict) -> int:
         pairs = pairs[:args.n]
     print(f"running {len(pairs)} pairs")
 
+    # Validate and load the gate before tracking setup (step 14f): a bad
+    # spec must refuse before any run is opened, and a gate run must not
+    # resume non-gate rows (or vice versa).
+    gate = _load_gate(args)
     run_config = _run_config(args, cfg, pairs)
     resume = None
     if args.resume:
@@ -1398,7 +1489,8 @@ def main_parsed(argv: list[str], env: dict) -> int:
             run_config=run_config, workers=args.workers,
             progress=_episode_progress(pairs, args.policy, client,
                                        done=len(resume.kept) if resume else 0),
-            resume_rows=resume.kept if resume else None)
+            resume_rows=resume.kept if resume else None,
+            gate=gate)
         summary = aggregate(outcomes, pairs)
         engagement = engagement_summary(episode_results)
         summary["policy_engagement"] = engagement
