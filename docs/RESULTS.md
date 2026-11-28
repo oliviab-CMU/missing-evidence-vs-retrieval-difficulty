@@ -60,6 +60,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B34. 2026-11-27 Live learned abstain gate deployment](#b34-2026-11-27-live-learned-abstain-gate-deployment)
   - [B35. 2026-11-28 Live gate run 1/4: deepseek_evidence](#b35-2026-11-28-live-gate-run-14-deepseek_evidence)
   - [B36. 2026-11-28 Live gate run 2/4: deepseek_confidence](#b36-2026-11-28-live-gate-run-24-deepseek_confidence)
+  - [B37. 2026-11-28 Live gate run 3/4: glmflash_evidence](#b37-2026-11-28-live-gate-run-34-glmflash_evidence)
 
 ---
 
@@ -594,6 +595,7 @@ section updated whenever something was changed for a stated reason.
 | [B34](#b34-2026-11-27-live-learned-abstain-gate-deployment) | Live deployment of the B32 Q4 composite gate (arm + learned early abstention): loader, harness firing, `--gate-model` CLI, cross-fingerprint compare mode, offline fidelity PASS on all five cells; live runs pending; $0 | 2026-11-27 |
 | [B35](#b35-2026-11-28-live-gate-run-14-deepseek_evidence) | Live composite run 1/4 (deepseek evidence p6 + gate, τ=0.95): joint 90.4% vs 87.6% logged (RD +2.8 pp, mid-p 0.115); missing +6.4 pp (mid-p 1.5e-5), available −2.8 pp; gate fired 191/500 vs replay 192; 0 errors, $0.888; exploratory | 2026-11-28 |
 | [B36](#b36-2026-11-28-live-gate-run-24-deepseek_confidence) | Live composite run 2/4 (deepseek confidence 0.5 + gate, τ=0.95): joint 87.2% vs 79.6% logged (RD +7.6 pp, mid-p 0.0029); missing +11.6 pp (mid-p 2.3e-7), available −3.6 pp; gate fired 226/500 vs replay 216; live within ~1 pp of the offline prediction; 0 errors, $0.676; exploratory | 2026-11-28 |
+| [B37](#b37-2026-11-28-live-gate-run-34-glmflash_evidence) | Live composite run 3/4 (glmflash evidence p6 + gate, τ=0.9): joint 89.6% vs 74.4% logged (RD +15.2 pp, mid-p 4.6e-7); missing +18.0 pp (mid-p 2.3e-12), available −2.0 pp n.s.; gate fired 260/500 vs replay 246; live exceeds the offline prediction; one 503 abort + resume; $0.60; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4534,3 +4536,70 @@ $0.676.
 ### Adaptations
 
 - None. The gate ran as deployed (B34).
+
+## B37. 2026-11-28 Live gate run 3/4: glmflash_evidence
+
+*Third live composite-gate run (B34 deployment). Run
+`evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-003518_6bc3e4db`.
+Cross-fingerprint by construction — **exploratory, never hypothesis
+evidence**.*
+
+### Purpose
+
+Deploy the composite on the strongest offline cell: GLM-5.3-Flash
+evidence p6 + learned early abstention (τ = 0.9; offline Q4: joint RD
++11.6 pp, mid-p 2.8e-6, mean turns saved 2.15).
+
+### Results
+
+500/500 episodes, 0 errors, **$0.60** (across the run and its resume;
+$0.156 + $0.44). The gate fired on 260/500 episodes (52.0%; replay:
+246/500).
+
+Mid-run provider 503s (model capacity unavailable) aborted the first
+attempt at 175/500; the harness de-cascading abort kept 192 clean rows,
+and `--resume` re-ran the 19 error rows (superseded file kept) plus the
+289 unstarted episodes. The resume rows went through the same gate with
+the same tau — no protocol change.
+
+| Contrast (lenient, both decisions) | gate run | logged arm | RD | mid-p | RD CI |
+|---|---|---|---|---|---|
+| joint success | 89.6% (224/250) | 74.4% (186/250) | **+15.2 pp** | 4.6e-7 | [+9.9, +20.1] |
+
+By condition (lenient):
+
+| | gate run | logged arm | RD | mid-p |
+|---|---|---|---|---|
+| available | 89.6% | 91.6% | −2.0 pp | 0.26 (n.s.) |
+| missing | 99.2% | 81.2% | **+18.0 pp** | 2.3e-12 |
+
+Strict: joint 70.0% vs 56.0% (**+14.0 pp**, mid-p 7.3e-7); available
++0.0 pp (identical rates); missing +18.0 pp (mid-p 2.3e-12).
+
+### Interpretation
+
+- The live composite **exceeds** the offline Q4 prediction: joint +15.2 pp
+  live vs +11.6 pp replay, missing +18.0 pp live (paired table: 47
+  rescued, 2 lost — the arm never succeeded on those episodes) vs the
+  replay's rescued-42/lost-9.
+- Unlike the DeepSeek cells, the available-condition cost here is not
+  significant (−2.0 pp, mid-p 0.26): at τ = 0.9 this gate traded fewer
+  available twins than the higher-tau cells. This is the cell the team
+  flagged as the deployment candidate, and the live data supports it.
+- Live trajectories amplified the offline effect rather than diluting it:
+  on episodes where the gate does not fire, the live model behaved like
+  the logged arm (available strict identical at 70.0%).
+- Exploratory (cross-fingerprint, one of four cells), but the third
+  consecutive cell where live matches or beats the offline replay — the
+  deployment-equivalence claim of B34 now has three independent
+  confirmations.
+
+### Spend
+
+$0.60 total ($0.156 before the 503 abort, $0.44 on resume).
+
+### Adaptations
+
+- None to the gate. One mid-run provider 503 interruption (model capacity
+  unavailable), handled by the designed resume path (B26); the superseded
+  error rows are kept beside the results file.
