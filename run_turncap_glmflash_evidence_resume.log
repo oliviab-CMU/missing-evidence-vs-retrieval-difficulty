@@ -1,0 +1,38 @@
+resuming results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-152937_be560c74.jsonl: 498 episode(s) kept, 2 errored episode(s) to re-run
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_165549-ppqr1lja
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run evidence_heldout_evpatience6_max_turn8_20261128-165542
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/ppqr1lja
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-152937_be560c74.jsonl (resume with --resume results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-152937_be560c74.jsonl)
+episodes [evidence]: 1/2 (50%) | 10m12s elapsed | ~10m12s left | $0.003
+episodes [evidence]: 2/2 (100%) | 10m13s elapsed | $0.003
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 43
+wandb:                  action/answer 236
+wandb:               action/exhausted 219
+wandb:               action/truncated 2
+wandb: available/correct_lenient_only 50
+wandb:    available/correct_supported 173
+wandb:            available/exhausted 12
+wandb:    available/forced_abstention 3
+wandb: available/premature_abstention 1
+wandb:       available/status/correct 223
+wandb:                            +77 ...
+wandb: 
+wandb:  View run evidence_heldout_evpatience6_max_turn8_20261128-165542 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/ppqr1lja
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_165549-ppqr1lja\logs
+running 250 pairs
+{"mean_diff": 0.736, "lo": 0.676, "hi": 0.792}
+{"n": 500, "mean_relations_noted": 2.042, "mean_links_made": 1.55, "mean_successful_relations": 1.904, "mean_successful_links": 1.476, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": 0.016, "relation_engaged_rate": 0.998, "report_turn_rate": null, "relation_engaged": {"k": 499, "n": 500, "rate": 0.998, "interval_method": "clopper_pearson_one_sided_lower_95", "interval": {"lower": 0.9905477177919251}}, "report_turns": null, "forced_abstain": {"k": 8, "n": 500, "rate": 0.016, "interval_method": "wilson_95", "interval": {"lo": 0.008129253033388314, "hi": 0.03125110853339425}}}
