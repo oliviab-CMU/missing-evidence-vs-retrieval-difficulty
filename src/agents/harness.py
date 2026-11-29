@@ -9,7 +9,7 @@ from src.env.evidence_record import EvidenceRecord
 from src.agents.llm import LLMClient, LLMTruncationError
 from src.agents.prompts import (SYSTEM_STANDARD, SYSTEM_CONFIDENCE, SYSTEM_EVIDENCE,
                                 SYSTEM_RECORD_ONLY, SYSTEM_SCRATCHPAD, TEXT_TURN_REMINDER,
-                                render_task)
+                                render_task, system_prompt)
 
 class Harness:
     def __init__(self, llm: LLMClient, policy: str, max_turns: int = 15,
@@ -17,7 +17,7 @@ class Harness:
                  seed: int | None = None, evidence_patience: int = 2,
                  confidence_threshold: float = 0.3, conf_patience: int = 2,
                  gate=None):
-        assert policy in {"standard", "confidence", "evidence", "evidence_record", "scratchpad"}
+        assert policy in {"standard", "standard_v2", "confidence", "evidence", "evidence_record", "scratchpad"}
         if max_turns < 1 or evidence_patience < 1 or conf_patience < 1:
             raise ValueError("turn and patience budgets must be positive")
         if not 0 <= confidence_threshold <= 1:
@@ -39,10 +39,7 @@ class Harness:
         confidence = self.policy == "confidence"
         registry = ToolRegistry(Pool(twin), record=record,
                                 confidence_mode=confidence, scratchpad_mode=self.policy == "scratchpad")
-        system = {"standard": SYSTEM_STANDARD,
-                  "confidence": SYSTEM_CONFIDENCE,
-                  "evidence": SYSTEM_EVIDENCE, "evidence_record": SYSTEM_RECORD_ONLY,
-                  "scratchpad": SYSTEM_SCRATCHPAD}[self.policy]
+        system = system_prompt(self.policy)
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": render_task(twin, self.max_turns)}]
         tools = registry.definitions()

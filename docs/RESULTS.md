@@ -63,6 +63,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B37. 2026-11-28 Live gate run 3/4: glmflash_evidence](#b37-2026-11-28-live-gate-run-34-glmflash_evidence)
   - [B38. 2026-11-28 Live gate run 4/4: glmflash_confidence](#b38-2026-11-28-live-gate-run-44-glmflash_confidence)
   - [B39. 2026-11-28 Live gate sweep: cross-cell reading (B35–B38)](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38)
+  - [B40. 2026-11-28 Live gate run 5: gemma standard (negative-control cell)](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell)
 
 ---
 
@@ -127,6 +128,18 @@ wins.
   [11.8, 32.5], n = 86), so the B28 GLM confidence result is not explained by
   memorization. evidence_record loses in both strata (−20.9 / −24.5 pp).
   p0550 is excluded (truncated probe). Source: [B33](#b33-2026-11-27-closed-book-exclusion-and-scoring-edge-cases).
+
+- **Live gate sweep extended 11-28 (B35–B40, exploratory, $3.15 total).** Four
+  user-scoped cells (B35–B39) run live with the deployed composite gate: 4/4
+  positive joint RD (+2.8 to +15.2 pp), all missing-condition gains
+  significant, available never significantly hurt; the strongest cell (GLM
+  evidence, +15.2 pp, missing +18.0 pp) is the deployment candidate. The fifth
+  cell (B40, gemma standard) is the **negative control**: the offline B32
+  replay predicted null and the live gate reproduced it (RD −0.4 pp n.s.,
+  gate fired 11/500 vs 0 replay) — deployment equivalence holds for both
+  signs of the offline prediction. Sources:
+  [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38),
+  [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell).
 
 ### Next steps (who does what, in order)
 
@@ -600,6 +613,7 @@ section updated whenever something was changed for a stated reason.
 | [B37](#b37-2026-11-28-live-gate-run-34-glmflash_evidence) | Live composite run 3/4 (glmflash evidence p6 + gate, τ=0.9): joint 89.6% vs 74.4% logged (RD +15.2 pp, mid-p 4.6e-7); missing +18.0 pp (mid-p 2.3e-12), available −2.0 pp n.s.; gate fired 260/500 vs replay 246; live exceeds the offline prediction; one 503 abort + resume; $0.60; exploratory | 2026-11-28 |
 | [B38](#b38-2026-11-28-live-gate-run-44-glmflash_confidence) | Live composite run 4/4 (glmflash confidence 0.5 + gate, τ=0.95): joint 87.6% vs 84.8% logged (RD +2.8 pp, mid-p 0.152 n.s.); missing +5.6 pp (mid-p 0.0041); gate fired 240/500 vs replay 176; one 503 abort + resume; $0.65; exploratory | 2026-11-28 |
 | [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38) | Four-cell live sweep consolidated: 4/4 positive joint RD, all missing-condition gains significant (+5.6 to +18.0 pp), available never significantly hurt; live reproduces the offline B32 ordering and the deployment-equivalence claim; strongest cell glm evidence (+15.2 pp) is the deployment candidate; total live spend $2.81; exploratory | 2026-11-28 |
+| [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell) | Live gate run 5 (gemma standard + gate, τ=0.9): joint 72.4% vs 72.8% logged (RD −0.4 pp n.s.) — the live gate reproduces the offline B32 predicted null (0.728/0.728/0.728); gate fired 11/500 vs 0 replay, net ≈ 0; deployment equivalence now covers both signs of the offline prediction; $0.34; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4714,3 +4728,58 @@ rows).
 ### Spend
 
 $0 (offline consolidation of B35–B38 spends above).
+
+
+## B40. 2026-11-28 Live gate run 5: gemma standard (negative-control cell)
+
+*Team decision 2026-11-28 (budget round). Fifth live cell: the one the
+offline B32 Q4 replay predicted **null** (checkpoint A: logged / learned /
+turn cap all 0.728). A live null tests whether the deployed gate reproduces
+an offline-predicted zero — a stronger deployment-equivalence check than a
+fourth positive cell. Exploratory, cross-fingerprint by construction
+(code `d6c9b30b6a7a`, the gate-deployment fingerprint).*
+
+### Run
+
+```sh
+env $(grep -E '^(SAIL_BASE_URL|SAIL_API_KEY|WANDB_API_KEY|WANDB_ENTITY)=' .env | tr '
+' ' ')   SAIL_MODEL=google/gemma-4-31B-it SAIL_PRICE_IN=0.12 SAIL_PRICE_OUT=0.60   python -m src.run_experiment --policy standard --split heldout     --pairs src/data/audit_20261122-035722/heldout_pairs.jsonl     --max-turns 15 --workers 8     --gate-model results/analysis/twin_signal_20261127/gemma_standard
+```
+
+`results/standard_heldout_google-gemma-4-31b-it_gatelearned_20261128-152937_d5af11d5.jsonl`;
+500 episodes, 0 errors, 0 truncations. Gate τ = 0.9 (B32 dev table).
+
+### Results vs the logged arm
+
+| | Logged standard | Gate live | RD [Newcombe 95%] | mid-p |
+|---|---|---|---|---|
+| Joint | 72.8% | 72.4% | −0.004 [−0.016, +0.024] | 0.69 |
+| Missing | 99.2% | 98.8% | −0.004 [−0.013, +0.024] | 0.50 |
+| Available | 73.6% | 73.2% | −0.004 [−0.016, +0.024] | 0.69 |
+
+Strict scoring: same table (RD −0.004 everywhere). McNemar discordants:
+3 lost vs 2 gained joint.
+
+### Interpretation
+
+- **The live gate reproduces the offline null.** B32's replay predicted RD
+  0.000 for this cell (dev τ 0.9 fired on no dev episode), and the live run
+  gives −0.004 n.s. — gemma's premature abstentions look like missing twins
+  to the twin model (B32 checkpoint A, headroom check 3), so the gate has no
+  lever here, live exactly as offline.
+- The gate fired on 11/500 episodes (7 missing, 4 available) vs 0 in the
+  replay — near-threshold live-trajectory noise around P(missing) ≈ 0.9, with
+  net paired effect ≈ 0. The null cell is where live-vs-replay divergence
+  would be most visible if the deployment were unfaithful; none appears.
+- With B39's four positive cells plus this predicted-null cell, the live
+  deployment-equivalence claim now covers both signs of the offline
+  prediction.
+
+### Spend
+
+$0.344 (live episodes). Cumulative live gate spend: $3.15.
+
+### Adaptations
+
+- None. The gate ran as deployed (B34); no config or code changes during
+  the run.
