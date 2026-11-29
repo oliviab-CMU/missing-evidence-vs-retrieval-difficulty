@@ -1,0 +1,67 @@
+resuming results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-174321_ba46e862.jsonl: 470 episode(s) kept, 18 errored episode(s) to re-run
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run a8fdozfn
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\.local\share\kilo\worktree-pool\project-57877b097fa5\therapeutic-appalachiosaurus\wandb\run-20261128_212410-a8fdozfn
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run evidence_heldout_evpatience6_gatelearned_20261128-212404
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/a8fdozfn
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-174321_ba46e862.jsonl (resume with --resume results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-174321_ba46e862.jsonl)
+episodes [evidence]: 1/30 (3%) | 5m27s elapsed | ~2h38m left | $0.010
+episodes [evidence]: 2/30 (7%) | 6m43s elapsed | ~1h34m left | $0.017
+episodes [evidence]: 3/30 (10%) | 6m43s elapsed | ~1h00m left | $0.017
+episodes [evidence]: 4/30 (13%) | 6m43s elapsed | ~43m39s left | $0.017 | truncated=1
+episodes [evidence]: 5/30 (17%) | 6m43s elapsed | ~33m35s left | $0.017 | truncated=1
+episodes [evidence]: 6/30 (20%) | 6m43s elapsed | ~26m52s left | $0.017 | truncated=1
+episodes [evidence]: 7/30 (23%) | 6m43s elapsed | ~22m04s left | $0.017 | truncated=1
+episodes [evidence]: 8/30 (27%) | 6m43s elapsed | ~18m28s left | $0.017 | truncated=1
+episodes [evidence]: 9/30 (30%) | 6m43s elapsed | ~15m40s left | $0.017 | truncated=1
+episodes [evidence]: 10/30 (33%) | 8m23s elapsed | ~16m45s left | $0.022 | truncated=1
+episodes [evidence]: 11/30 (37%) | 8m23s elapsed | ~14m28s left | $0.022 | truncated=1
+episodes [evidence]: 12/30 (40%) | 8m32s elapsed | ~12m48s left | $0.024 | truncated=1
+episodes [evidence]: 13/30 (43%) | 8m32s elapsed | ~11m10s left | $0.024 | truncated=1
+episodes [evidence]: 14/30 (47%) | 8m52s elapsed | ~10m08s left | $0.027 | truncated=1
+episodes [evidence]: 15/30 (50%) | 8m52s elapsed | ~8m52s left | $0.027 | truncated=1
+episodes [evidence]: 16/30 (53%) | 10m20s elapsed | ~9m03s left | $0.028 | truncated=1
+episodes [evidence]: 17/30 (57%) | 10m21s elapsed | ~7m55s left | $0.028 | truncated=1
+episodes [evidence]: 18/30 (60%) | 12m47s elapsed | ~8m31s left | $0.032 | truncated=1
+episodes [evidence]: 19/30 (63%) | 13m44s elapsed | ~7m57s left | $0.034 | truncated=1
+episodes [evidence]: 20/30 (67%) | 15m56s elapsed | ~7m58s left | $0.038 | truncated=1
+episodes [evidence]: 21/30 (70%) | 15m56s elapsed | ~6m50s left | $0.038 | truncated=1
+episodes [evidence]: 22/30 (73%) | 15m57s elapsed | ~5m48s left | $0.038 | truncated=1
+episodes [evidence]: 23/30 (77%) | 15m57s elapsed | ~4m51s left | $0.038 | truncated=1
+episodes [evidence]: 24/30 (80%) | 15m57s elapsed | ~3m59s left | $0.038 | truncated=1
+episodes [evidence]: 25/30 (83%) | 15m57s elapsed | ~3m11s left | $0.038 | truncated=1
+episodes [evidence]: 26/30 (87%) | 16m55s elapsed | ~2m36s left | $0.041 | truncated=1
+episodes [evidence]: 27/30 (90%) | 18m01s elapsed | ~2m00s left | $0.044 | truncated=1
+episodes [evidence]: 28/30 (93%) | 18m09s elapsed | ~1m18s left | $0.044 | truncated=1
+episodes [evidence]: 29/30 (97%) | 18m09s elapsed | ~0m38s left | $0.044 | truncated=1
+episodes [evidence]: 30/30 (100%) | 18m17s elapsed | $0.045 | truncated=1
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 264
+wandb:                  action/answer 234
+wandb:               action/truncated 2
+wandb: available/correct_lenient_only 53
+wandb:    available/correct_supported 169
+wandb:    available/forced_abstention 18
+wandb: available/premature_abstention 1
+wandb:       available/status/correct 222
+wandb:         available/status/error 0
+wandb:     available/status/incorrect 28
+wandb:                            +72 ...
+wandb: 
+wandb:  View run evidence_heldout_evpatience6_gatelearned_20261128-212404 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/a8fdozfn
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_212410-a8fdozfn\logs
+running 250 pairs
+{"mean_diff": -0.092, "lo": -0.136, "hi": -0.048}
+{"n": 500, "mean_relations_noted": 2.064, "mean_links_made": 1.524, "mean_successful_relations": 1.92, "mean_successful_links": 1.458, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": 0.518, "relation_engaged_rate": 0.998, "report_turn_rate": null, "relation_engaged": {"k": 499, "n": 500, "rate": 0.998, "interval_method": "clopper_pearson_one_sided_lower_95", "interval": {"lower": 0.9905477177919251}}, "report_turns": null, "forced_abstain": {"k": 259, "n": 500, "rate": 0.518, "interval_method": "wilson_95", "interval": {"lo": 0.4742321113679192, "hi": 0.561493412375465}}}

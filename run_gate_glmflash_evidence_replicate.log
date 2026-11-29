@@ -1,0 +1,55 @@
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run wmhtetbc
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_174328-wmhtetbc
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run evidence_heldout_evpatience6_gatelearned_20261128-174321
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/wmhtetbc
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-174321_ba46e862.jsonl (resume with --resume results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-174321_ba46e862.jsonl)
+episodes [evidence]: 1/500 (0%) | 0m36s elapsed | ~4h59m left | $0.007
+episodes [evidence]: 25/500 (5%) | 3m06s elapsed | ~59m03s left | $0.053
+episodes [evidence]: 50/500 (10%) | 6m49s elapsed | ~1h01m left | $0.073 | errors=2
+episodes [evidence]: 75/500 (15%) | 25m43s elapsed | ~2h25m left | $0.232 | errors=3
+episodes [evidence]: 100/500 (20%) | 25m46s elapsed | ~1h43m left | $0.236 | errors=3 truncated=1
+episodes [evidence]: 125/500 (25%) | 25m46s elapsed | ~1h17m left | $0.236 | errors=3 truncated=1
+episodes [evidence]: 150/500 (30%) | 28m01s elapsed | ~1h05m left | $0.252 | errors=3 truncated=1
+episodes [evidence]: 175/500 (35%) | 34m53s elapsed | ~1h04m left | $0.315 | errors=3 truncated=1
+episodes [evidence]: 200/500 (40%) | 36m27s elapsed | ~54m40s left | $0.327 | errors=3 truncated=1
+episodes [evidence]: 225/500 (45%) | 40m28s elapsed | ~49m28s left | $0.363 | errors=3 truncated=1
+episodes [evidence]: 250/500 (50%) | 45m11s elapsed | ~45m11s left | $0.394 | errors=3 truncated=1
+episodes [evidence]: 275/500 (55%) | 50m45s elapsed | ~41m31s left | $0.443 | errors=3 truncated=1
+episodes [evidence]: 300/500 (60%) | 54m36s elapsed | ~36m24s left | $0.472 | errors=3 truncated=1
+episodes [evidence]: 325/500 (65%) | 1h01m elapsed | ~32m54s left | $0.506 | errors=3 truncated=1
+episodes [evidence]: 350/500 (70%) | 1h08m elapsed | ~29m19s left | $0.542 | errors=3 truncated=1
+episodes [evidence]: 375/500 (75%) | 1h12m elapsed | ~24m10s left | $0.571 | errors=3 truncated=1
+episodes [evidence]: 400/500 (80%) | 1h17m elapsed | ~19m16s left | $0.604 | errors=3 truncated=1
+episodes [evidence]: 425/500 (85%) | 1h34m elapsed | ~16m43s left | $0.711 | errors=4 truncated=1
+episodes [evidence]: 450/500 (90%) | 1h34m elapsed | ~10m31s left | $0.711 | errors=4 truncated=1
+episodes [evidence]: 475/500 (95%) | 1h35m elapsed | ~5m02s left | $0.711 | errors=9 truncated=1
+ABORTED: 5 consecutive episode errors; last: LLM failed after 4 attempts: Error code: 503 - {'error': {'code': 'model_capacity_unavailable', 'message': 'This model is temporarily unavailable. Please retry with backoff.', 'type': 'server_error'}}. Check the provider credentials, base URL, and model id before re-running.
+wandb: uploading artifact results; updating run metadata
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                  action/abstain 246
+wandb:                   action/answer 219
+wandb:                    action/error 10
+wandb:                action/truncated 1
+wandb:   categories/correct_abstention 228
+wandb: categories/correct_lenient_only 51
+wandb:    categories/correct_supported 157
+wandb:                categories/error 10
+wandb:    categories/forced_abstention 17
+wandb: categories/premature_abstention 1
+wandb:                              +7 ...
+wandb: 
+wandb:  View run evidence_heldout_evpatience6_gatelearned_20261128-174321 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/wmhtetbc
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 3 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_174328-wmhtetbc\logs
+running 250 pairs
