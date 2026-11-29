@@ -1,0 +1,59 @@
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run 091qgq8f
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_152945-091qgq8f
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run standard_heldout_gatelearned_20261128-152937
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/google-gemma-4-31b-it
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/google-gemma-4-31b-it/runs/091qgq8f
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\standard_heldout_google-gemma-4-31b-it_gatelearned_20261128-152937_d5af11d5.jsonl (resume with --resume results\standard_heldout_google-gemma-4-31b-it_gatelearned_20261128-152937_d5af11d5.jsonl)
+episodes [standard]: 1/500 (0%) | 0m11s elapsed | ~1h33m left | $0.008
+episodes [standard]: 25/500 (5%) | 0m26s elapsed | ~8m10s left | $0.023
+episodes [standard]: 50/500 (10%) | 0m50s elapsed | ~7m31s left | $0.045
+episodes [standard]: 75/500 (15%) | 1m09s elapsed | ~6m31s left | $0.066
+episodes [standard]: 100/500 (20%) | 1m27s elapsed | ~5m46s left | $0.082
+episodes [standard]: 125/500 (25%) | 1m46s elapsed | ~5m17s left | $0.100
+episodes [standard]: 150/500 (30%) | 2m01s elapsed | ~4m42s left | $0.115
+episodes [standard]: 175/500 (35%) | 2m22s elapsed | ~4m23s left | $0.130
+episodes [standard]: 200/500 (40%) | 2m39s elapsed | ~3m59s left | $0.146
+episodes [standard]: 225/500 (45%) | 3m03s elapsed | ~3m43s left | $0.167
+episodes [standard]: 250/500 (50%) | 3m20s elapsed | ~3m20s left | $0.183
+episodes [standard]: 275/500 (55%) | 3m38s elapsed | ~2m58s left | $0.199
+episodes [standard]: 300/500 (60%) | 3m58s elapsed | ~2m38s left | $0.216
+episodes [standard]: 325/500 (65%) | 4m14s elapsed | ~2m17s left | $0.229
+episodes [standard]: 350/500 (70%) | 4m33s elapsed | ~1m57s left | $0.245
+episodes [standard]: 375/500 (75%) | 4m51s elapsed | ~1m37s left | $0.262
+episodes [standard]: 400/500 (80%) | 5m11s elapsed | ~1m18s left | $0.280
+episodes [standard]: 425/500 (85%) | 5m28s elapsed | ~0m58s left | $0.295
+episodes [standard]: 450/500 (90%) | 5m47s elapsed | ~0m39s left | $0.312
+episodes [standard]: 475/500 (95%) | 6m08s elapsed | ~0m19s left | $0.333
+episodes [standard]: 500/500 (100%) | 6m22s elapsed | $0.344
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: uploading artifact results; uploading history steps 481-499, summary, console lines 24-24
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 310
+wandb:                  action/answer 190
+wandb: available/correct_lenient_only 38
+wandb:    available/correct_supported 145
+wandb:    available/forced_abstention 4
+wandb: available/premature_abstention 59
+wandb:       available/status/correct 183
+wandb:         available/status/error 0
+wandb:     available/status/incorrect 67
+wandb:     available/status/truncated 0
+wandb:                            +61 ...
+wandb: 
+wandb:  View run standard_heldout_gatelearned_20261128-152937 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/google-gemma-4-31b-it/runs/091qgq8f
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/google-gemma-4-31b-it
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_152945-091qgq8f\logs
+running 250 pairs
+{"mean_diff": -0.256, "lo": -0.312, "hi": -0.2}
+{"n": 11, "mean_relations_noted": null, "mean_links_made": null, "mean_successful_relations": null, "mean_successful_links": null, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": 1.0, "relation_engaged_rate": null, "report_turn_rate": null, "relation_engaged": null, "report_turns": null, "forced_abstain": {"k": 11, "n": 11, "rate": 1.0, "interval_method": "wilson_95", "interval": {"lo": 0.7411670330319684, "hi": 1.0}}}

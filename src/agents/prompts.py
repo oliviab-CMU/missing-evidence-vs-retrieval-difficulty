@@ -27,6 +27,31 @@ Use write_scratchpad to maintain structured conversation notes: required relatio
 passage IDs you have read supporting each relation, and unresolved gaps.
 Use these notes when deciding whether to answer or abstain."""
 
+# Derived 2026-11-28 from DEV traces only (the four calibration cells' dev files,
+# current frozen pair set; see RESULTS standard_v2 doc). The two dev failure modes:
+# (a) unsupported_answer on missing twins — the agent declares "both relations
+# resolved" from a partial chain and answers when the final hop's passage is absent;
+# (b) exhausted episodes that never decide. Negative-evidence language ("no
+# passage", "does not appear") already appears in the reasoning of episodes that
+# answer anyway. The additions target exactly those: per-link grounding before
+# answering, and converting repeated unsuccessful searches into an abstention.
+SYSTEM_STANDARD_V2 = SYSTEM_STANDARD + """
+Before answering, check every hop of the question: for each relation you rely
+on, name the passage idx that supports it. If any hop has no supporting passage
+you have read, the chain is incomplete — do not answer yet.
+If your searches repeatedly return passages that do not cover a hop, treat the
+absence as evidence: the pool likely does not contain that fact. Abstain and
+state which hop is missing, rather than answering from a partial chain or from
+prior knowledge.
+Exhausting searches on a hop is a reason to abstain, not to keep trying."""
+
+def system_prompt(policy: str) -> str:
+    return {"standard": SYSTEM_STANDARD,
+            "standard_v2": SYSTEM_STANDARD_V2,
+            "confidence": SYSTEM_CONFIDENCE,
+            "evidence": SYSTEM_EVIDENCE, "evidence_record": SYSTEM_RECORD_ONLY,
+            "scratchpad": SYSTEM_SCRATCHPAD}[policy]
+
 # Sent after a turn with no tool call, identically for every policy. Without it a
 # model that writes its answer as plain text is never graded: the loop just
 # continues until the turn cap and the episode is recorded as exhausted.

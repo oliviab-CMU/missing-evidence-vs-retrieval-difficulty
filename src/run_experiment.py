@@ -1120,7 +1120,7 @@ def main_parsed(argv: list[str], env: dict) -> int:
     ap.add_argument("--pairs", type=str, default=None,
                     help="pairs file; default: dev_pairs.jsonl in the active audit dir")
     ap.add_argument("--policy", type=str, default="evidence",
-                    choices=["standard", "confidence", "evidence", "evidence_record", "scratchpad"])
+                    choices=["standard", "standard_v2", "confidence", "evidence", "evidence_record", "scratchpad"])
     ap.add_argument("--model-config", type=str, default="SAIL")
     ap.add_argument("--split", type=str, default="dev")
     mode.add_argument("--full-context", action="store_true")
