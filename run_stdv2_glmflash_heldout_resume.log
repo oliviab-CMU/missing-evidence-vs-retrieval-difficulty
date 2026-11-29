@@ -1,0 +1,48 @@
+resuming results\standard_v2_heldout_zai-org-glm-5-3-flash_20261128-174242_538000ce.jsonl: 488 episode(s) kept, 12 errored episode(s) to re-run
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_210107-zzn2xrnb
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run standard_v2_heldout_20261128-210102
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/zzn2xrnb
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\standard_v2_heldout_zai-org-glm-5-3-flash_20261128-174242_538000ce.jsonl (resume with --resume results\standard_v2_heldout_zai-org-glm-5-3-flash_20261128-174242_538000ce.jsonl)
+episodes [standard_v2]: 1/12 (8%) | 1m37s elapsed | ~17m50s left | $0.002
+episodes [standard_v2]: 2/12 (17%) | 15m01s elapsed | ~1h15m left | $0.054
+episodes [standard_v2]: 3/12 (25%) | 15m01s elapsed | ~45m03s left | $0.054
+episodes [standard_v2]: 4/12 (33%) | 15m01s elapsed | ~30m02s left | $0.054
+episodes [standard_v2]: 5/12 (42%) | 15m01s elapsed | ~21m02s left | $0.054
+episodes [standard_v2]: 6/12 (50%) | 15m01s elapsed | ~15m01s left | $0.054 | truncated=1
+episodes [standard_v2]: 7/12 (58%) | 15m01s elapsed | ~10m44s left | $0.054 | truncated=1
+episodes [standard_v2]: 8/12 (67%) | 15m01s elapsed | ~7m31s left | $0.054 | truncated=1
+episodes [standard_v2]: 9/12 (75%) | 15m01s elapsed | ~5m00s left | $0.054 | truncated=1
+episodes [standard_v2]: 10/12 (83%) | 15m01s elapsed | ~3m00s left | $0.054 | truncated=1
+episodes [standard_v2]: 11/12 (92%) | 15m01s elapsed | ~1m22s left | $0.054 | truncated=1
+episodes [standard_v2]: 12/12 (100%) | 15m01s elapsed | $0.054 | truncated=1
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 197
+wandb:                  action/answer 258
+wandb:               action/exhausted 43
+wandb:               action/truncated 2
+wandb: available/correct_lenient_only 54
+wandb:    available/correct_supported 181
+wandb: available/premature_abstention 3
+wandb:       available/status/correct 235
+wandb:         available/status/error 0
+wandb:     available/status/incorrect 15
+wandb:                            +63 ...
+wandb: 
+wandb:  View run standard_v2_heldout_20261128-210102 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/zzn2xrnb
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_210107-zzn2xrnb\logs
+running 250 pairs
+{"mean_diff": 0.164, "lo": 0.104, "hi": 0.22}
+{"n": 0, "mean_relations_noted": null, "mean_links_made": null, "mean_successful_relations": null, "mean_successful_links": null, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": null, "relation_engaged_rate": null, "report_turn_rate": null, "relation_engaged": null, "report_turns": null, "forced_abstain": null}
