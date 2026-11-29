@@ -64,6 +64,7 @@ Part B with the fields above, add it to the B0 index, and update Part A.
   - [B38. 2026-11-28 Live gate run 4/4: glmflash_confidence](#b38-2026-11-28-live-gate-run-44-glmflash_confidence)
   - [B39. 2026-11-28 Live gate sweep: cross-cell reading (B35–B38)](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38)
   - [B40. 2026-11-28 Live gate run 5: gemma standard (negative-control cell)](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell)
+  - [B41. 2026-11-28 Live turn-cap baseline: checkpoint A's parity does not survive live testing](#b41-2026-11-28-live-turn-cap-baseline-checkpoint-as-parity-does-not-survive-live-testing)
 
 ---
 
@@ -614,6 +615,7 @@ section updated whenever something was changed for a stated reason.
 | [B38](#b38-2026-11-28-live-gate-run-44-glmflash_confidence) | Live composite run 4/4 (glmflash confidence 0.5 + gate, τ=0.95): joint 87.6% vs 84.8% logged (RD +2.8 pp, mid-p 0.152 n.s.); missing +5.6 pp (mid-p 0.0041); gate fired 240/500 vs replay 176; one 503 abort + resume; $0.65; exploratory | 2026-11-28 |
 | [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38) | Four-cell live sweep consolidated: 4/4 positive joint RD, all missing-condition gains significant (+5.6 to +18.0 pp), available never significantly hurt; live reproduces the offline B32 ordering and the deployment-equivalence claim; strongest cell glm evidence (+15.2 pp) is the deployment candidate; total live spend $2.81; exploratory | 2026-11-28 |
 | [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell) | Live gate run 5 (gemma standard + gate, τ=0.9): joint 72.4% vs 72.8% logged (RD −0.4 pp n.s.) — the live gate reproduces the offline B32 predicted null (0.728/0.728/0.728); gate fired 11/500 vs 0 replay, net ≈ 0; deployment equivalence now covers both signs of the offline prediction; $0.34; exploratory | 2026-11-28 |
+| [B41](#b41-2026-11-28-live-turn-cap-baseline-checkpoint-as-parity-does-not-survive-live-testing) | Live turn-cap baseline (glmflash evidence p6, cap 8): **checkpoint A's turn-cap parity does not survive live testing** — joint 14.4% primary (207/250 missing episodes end exhausted, never deciding) vs gate 89.6%; parity reappears only under exhausted-as-abstain scoring (87.6% ≈ replay 86.0%), a convention a deployed agent cannot use. The gate's live advantage is decision conversion, not stopping time. Reverses the step-14 negative finding for the live setting; $0.87; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4783,3 +4785,100 @@ $0.344 (live episodes). Cumulative live gate spend: $3.15.
 
 - None. The gate ran as deployed (B34); no config or code changes during
   the run.
+
+
+## B41. 2026-11-28 Live turn-cap baseline: checkpoint A's parity does not survive live testing
+
+*Team decision 2026-11-28 (budget round). The checkpoint-A post-hoc claim —
+"a dev-tuned turn cap matches the learned abstain rule in every cell" — was
+the poster's most attackable caveat. This run tests it live in the strongest
+gate cell (GLM-Flash evidence p6; checkpoint A's dev-tuned k = 8; replay
+prediction 0.860). Exploratory: the cap changes `max_turns` (15→8), so the
+contrast with the logged arm is config-mismatched by construction; the
+comparison uses `src.eval.stats.paired_comparison` directly (the CLI's
+`--compare` refuses differing max_turns by design).*
+
+### Run
+
+```sh
+env $(grep -E '^(SAIL_BASE_URL|SAIL_API_KEY|WANDB_API_KEY|WANDB_ENTITY)=' .env | tr '
+' ' ')   SAIL_MODEL=zai-org/GLM-5.3-Flash SAIL_PRICE_IN=0.08 SAIL_PRICE_OUT=0.28   python -m src.run_experiment --policy evidence --evidence-patience 6     --split heldout --pairs src/data/audit_20261122-035722/heldout_pairs.jsonl     --max-turns 8 --workers 8
+```
+
+`results/evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-152937_be560c74.jsonl`;
+500 episodes, 2 truncations (scored failures), 2 transient 503s repaired by
+`--resume` (0 errors in the final rows). Same fingerprint as the gate
+deployment (`d6c9b30b6a7a`).
+
+### Results: three-way, same cell (250 pairs, paired)
+
+| Arm | Joint (primary lenient) | Joint (exhausted-as-abstain) |
+|---|---|---|
+| Logged (p6, cap 15) | 74.4% | 88.8% |
+| **Turn cap 8 (live)** | **14.4%** | 87.6% |
+| **Learned gate (B37)** | **89.6%** | 89.6% |
+
+Paired contrasts (joint):
+
+| Contrast | Scoring | RD [Newcombe 95%] | mid-p |
+|---|---|---|---|
+| logged vs turn cap | primary | **+0.600** [+0.528, +0.660] | 6.0e-40 |
+| logged vs turn cap | exh-as-abstain | +0.012 [−0.029, +0.054] | 0.56 |
+| turn cap vs gate | primary | **−0.752** [−0.801, −0.688] | 3.0e-54 |
+| turn cap vs gate | exh-as-abstain | −0.020 [−0.056, +0.014] | 0.24 |
+
+By condition (primary): turn cap 8 vs logged — missing 15.6% vs 81.2%
+(RD +0.656, mid-p 5.6e-44), available 89.2% vs 91.6% (n.s.).
+Gate vs turn cap: missing 99.2% vs 15.6% (RD −0.836), available 89.6% vs
+89.2% (n.s.).
+
+### Mechanism
+
+| | missing actions at cap 8 | mean turns on missing |
+|---|---|---|
+| Turn cap 8 | exhausted 207, abstain 39, answer 3 | 7.95 |
+| Gate (B37) | abstain 248, truncated 2 | 6.76 |
+
+At cap 8 the agent burns the budget without deciding: 207/250 missing
+episodes end `exhausted`. The gate converts the same population into
+explicit abstentions (248/250) at a similar mean turn count. **The learned
+gate's live advantage is decision conversion, not stopping time.**
+
+### Interpretation
+
+- **Checkpoint A's parity claim is an artifact of the replay's scoring
+  convention.** The B32 replay scored a turn-cap hit as an abstention
+  (exhausted-as-abstain), which reproduces live (87.6% vs the replay's
+  86.0% predicted). But under the project's primary metric — where an
+  episode that never calls answer or abstain is a failure — a bare turn cap
+  is catastrophic: 14.4% joint. A deployed system cannot "score" a cap hit
+  as an abstention; the agent must stop and abstain to be useful.
+- **The learned gate is the only arm in this cell that both stops early and
+  decides**: 89.6% joint primary, missing 99.2%, available never
+  significantly hurt, at a mean 6.8 turns.
+- This **reverses the step-14 negative finding** ("the gain comes from
+  stopping earlier, not from the learned signal") for the live setting:
+  stopping earlier without deciding gains nothing under primary scoring;
+  the gate's learned signal is what produces the decision.
+- Poster/report framing: report checkpoint A's post-hoc parity *with* this
+  live refutation. The turn cap matches the gate only if non-decisions are
+  scored as abstentions — a convention unavailable to a deployed agent.
+
+### Spend
+
+$0.871 + $0.003 (resume) ≈ **$0.87**. Cumulative live gate/ablation spend:
+$4.02.
+
+### Adaptations
+
+- **2026-11-28: pre-repair summary superseded.** The original run wrote its
+  summary with 2 transient-503 error rows present; the summary was renamed
+  `.superseded.json` and regenerated by `--resume` (2 episodes re-run, 0
+  errors in final rows). Same pattern as B37's abort+resume.
+- **2026-11-28: comparison computed via `src.eval.stats.paired_comparison`
+  directly.** The CLI's `--compare` refuses differing `max_turns`
+  configurations (by design — the B28 ablation was never meant to be a
+  contrast). The three-way table uses the same classification
+  (`src.eval.analysis.classify_episode`) and the same paired statistics the
+  CLI uses, plus a both-twins joint per pair. Newcombe paired CIs are the
+  primary reported interval, as in every gate-cell doc.
