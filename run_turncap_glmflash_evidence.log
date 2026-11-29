@@ -1,0 +1,57 @@
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_152945-tf5g6bqu
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run evidence_heldout_evpatience6_max_turn8_20261128-152937
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/tf5g6bqu
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-152937_be560c74.jsonl (resume with --resume results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-152937_be560c74.jsonl)
+episodes [evidence]: 1/500 (0%) | 0m32s elapsed | ~4h25m left | $0.007
+episodes [evidence]: 25/500 (5%) | 3m46s elapsed | ~1h11m left | $0.065
+episodes [evidence]: 50/500 (10%) | 5m15s elapsed | ~47m16s left | $0.090
+episodes [evidence]: 75/500 (15%) | 21m02s elapsed | ~1h59m left | $0.305
+episodes [evidence]: 100/500 (20%) | 21m02s elapsed | ~1h24m left | $0.305
+episodes [evidence]: 125/500 (25%) | 21m02s elapsed | ~1h03m left | $0.305
+episodes [evidence]: 150/500 (30%) | 24m02s elapsed | ~56m04s left | $0.349
+episodes [evidence]: 175/500 (35%) | 24m02s elapsed | ~44m37s left | $0.349
+episodes [evidence]: 200/500 (40%) | 25m50s elapsed | ~38m44s left | $0.377
+episodes [evidence]: 225/500 (45%) | 27m58s elapsed | ~34m10s left | $0.413
+episodes [evidence]: 250/500 (50%) | 31m08s elapsed | ~31m08s left | $0.460
+episodes [evidence]: 275/500 (55%) | 33m51s elapsed | ~27m42s left | $0.501
+episodes [evidence]: 300/500 (60%) | 39m27s elapsed | ~26m18s left | $0.574 | truncated=1
+episodes [evidence]: 325/500 (65%) | 39m51s elapsed | ~21m28s left | $0.580 | truncated=1
+episodes [evidence]: 350/500 (70%) | 43m16s elapsed | ~18m33s left | $0.627 | truncated=1
+episodes [evidence]: 375/500 (75%) | 46m08s elapsed | ~15m23s left | $0.667 | truncated=1
+episodes [evidence]: 400/500 (80%) | 48m46s elapsed | ~12m11s left | $0.703 | truncated=1
+episodes [evidence]: 425/500 (85%) | 57m18s elapsed | ~10m07s left | $0.785 | truncated=2
+episodes [evidence]: 450/500 (90%) | 59m39s elapsed | ~6m38s left | $0.796 | truncated=2
+episodes [evidence]: 475/500 (95%) | 1h03m elapsed | ~3m22s left | $0.837 | truncated=2
+episodes [evidence]: 500/500 (100%) | 1h21m elapsed | $0.871 | errors=2 truncated=2
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: uploading wandb-summary.json; uploading config.yaml; uploading output.log
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 43
+wandb:                  action/answer 235
+wandb:                   action/error 2
+wandb:               action/exhausted 218
+wandb:               action/truncated 2
+wandb: available/correct_lenient_only 50
+wandb:    available/correct_supported 172
+wandb:                available/error 1
+wandb:            available/exhausted 12
+wandb:    available/forced_abstention 3
+wandb:                            +82 ...
+wandb: 
+wandb:  View run evidence_heldout_evpatience6_max_turn8_20261128-152937 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/tf5g6bqu
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_152945-tf5g6bqu\logs
+running 250 pairs
+{"mean_diff": 0.732, "lo": 0.672, "hi": 0.788}
+{"n": 500, "mean_relations_noted": 2.04, "mean_links_made": 1.546, "mean_successful_relations": 1.902, "mean_successful_links": 1.472, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": 0.016, "relation_engaged_rate": 0.998, "report_turn_rate": null, "relation_engaged": {"k": 499, "n": 500, "rate": 0.998, "interval_method": "clopper_pearson_one_sided_lower_95", "interval": {"lower": 0.9905477177919251}}, "report_turns": null, "forced_abstain": {"k": 8, "n": 500, "rate": 0.016, "interval_method": "wilson_95", "interval": {"lo": 0.008129253033388314, "hi": 0.03125110853339425}}}
