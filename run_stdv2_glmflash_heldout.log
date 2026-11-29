@@ -1,0 +1,57 @@
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run z0nf0tj7
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_174249-z0nf0tj7
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run standard_v2_heldout_20261128-174242
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/z0nf0tj7
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\standard_v2_heldout_zai-org-glm-5-3-flash_20261128-174242_538000ce.jsonl (resume with --resume results\standard_v2_heldout_zai-org-glm-5-3-flash_20261128-174242_538000ce.jsonl)
+episodes [standard_v2]: 1/500 (0%) | 0m24s elapsed | ~3h17m left | $0.003
+episodes [standard_v2]: 25/500 (5%) | 4m11s elapsed | ~1h19m left | $0.092
+episodes [standard_v2]: 50/500 (10%) | 10m20s elapsed | ~1h33m left | $0.142 | errors=1
+episodes [standard_v2]: 75/500 (15%) | 24m11s elapsed | ~2h17m left | $0.284 | errors=1
+episodes [standard_v2]: 100/500 (20%) | 29m53s elapsed | ~1h59m left | $0.352 | errors=1
+episodes [standard_v2]: 125/500 (25%) | 35m18s elapsed | ~1h45m left | $0.405 | errors=1
+episodes [standard_v2]: 150/500 (30%) | 40m52s elapsed | ~1h35m left | $0.467 | errors=1
+episodes [standard_v2]: 175/500 (35%) | 45m54s elapsed | ~1h25m left | $0.512 | errors=1
+episodes [standard_v2]: 200/500 (40%) | 50m20s elapsed | ~1h15m left | $0.553 | errors=1
+episodes [standard_v2]: 225/500 (45%) | 55m22s elapsed | ~1h07m left | $0.609 | errors=1
+episodes [standard_v2]: 250/500 (50%) | 1h04m elapsed | ~1h04m left | $0.677 | errors=1
+episodes [standard_v2]: 275/500 (55%) | 1h13m elapsed | ~1h00m left | $0.749 | errors=1
+episodes [standard_v2]: 300/500 (60%) | 1h25m elapsed | ~57m04s left | $0.877 | errors=1
+episodes [standard_v2]: 325/500 (65%) | 1h27m elapsed | ~47m15s left | $0.908 | errors=1
+episodes [standard_v2]: 350/500 (70%) | 1h43m elapsed | ~44m31s left | $0.943 | errors=4
+episodes [standard_v2]: 375/500 (75%) | 1h54m elapsed | ~38m12s left | $0.977 | errors=12
+episodes [standard_v2]: 400/500 (80%) | 2h04m elapsed | ~31m06s left | $1.014 | errors=12
+episodes [standard_v2]: 425/500 (85%) | 2h24m elapsed | ~25m34s left | $1.078 | errors=12 truncated=1
+episodes [standard_v2]: 450/500 (90%) | 2h40m elapsed | ~17m53s left | $1.127 | errors=12 truncated=1
+episodes [standard_v2]: 475/500 (95%) | 3h01m elapsed | ~9m34s left | $1.190 | errors=12 truncated=1
+episodes [standard_v2]: 500/500 (100%) | 3h17m elapsed | $1.229 | errors=12 truncated=1
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 194
+wandb:                  action/answer 251
+wandb:                   action/error 12
+wandb:               action/exhausted 42
+wandb:               action/truncated 1
+wandb: available/correct_lenient_only 53
+wandb:    available/correct_supported 176
+wandb:                available/error 6
+wandb: available/premature_abstention 3
+wandb:       available/status/correct 229
+wandb:                            +68 ...
+wandb: 
+wandb:  View run standard_v2_heldout_20261128-174242 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/z0nf0tj7
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_174249-z0nf0tj7\logs
+running 250 pairs
+{"mean_diff": 0.152, "lo": 0.092, "hi": 0.212}
+{"n": 0, "mean_relations_noted": null, "mean_links_made": null, "mean_successful_relations": null, "mean_successful_links": null, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": null, "relation_engaged_rate": null, "report_turn_rate": null, "relation_engaged": null, "report_turns": null, "forced_abstain": null}

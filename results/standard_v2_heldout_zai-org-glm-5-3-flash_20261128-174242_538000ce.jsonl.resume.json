@@ -1,0 +1,12 @@
+{
+  "sessions": [
+    {
+      "resumed_at": "2026-11-29T02:01:09+00:00",
+      "rows_kept": 488,
+      "rows_rerun": 12,
+      "torn_line_dropped": false,
+      "tracking_run_id": "standard_v2_heldout_zai-org-glm-5-3-flash_20261128-210102_319034b3",
+      "meta": "runs\\standard_v2_heldout_zai-org-glm-5-3-flash_20261128-210102_319034b3\\meta.json"
+    }
+  ]
+}

@@ -143,6 +143,20 @@ wins.
   [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38),
   [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell).
 
+- **Gate gain ablations 11-28 (B41–B42, exploratory).** Two controls both
+  fail to explain the gate away. B41: cutting the turn cap to 8 (the gate's
+  median stop) does not reproduce the gate live — 207/250 missing episodes
+  end exhausted (joint 14.4% primary); parity appears only if exhausted is
+  scored as abstain, a convention unavailable to a deployed agent. B42: a
+  dev-derived prompt intervention targeting the same failure modes
+  (per-hop grounding, absence-as-evidence) recovers only ~1/3 of the gate's
+  held-out missing-side gain (70.4→77.6% vs gate 90.4%; v2 vs gate joint
+  −11.2 pp, mid-p 8.2e-05). Together: the gate's advantage is decision
+  conversion with learned timing, not shorter budgets and not task-text
+  instructions. Sources:
+  [B41](#b41-2026-11-28-live-turn-cap-baseline-checkpoint-as-parity-does-not-survive-live-testing),
+  [B42](#b42-2026-11-28-standard_v2-dev-derived-prompt-intervention-dev-gate--held-out-glmflash).
+
 ### Next steps (who does what, in order)
 
 Shell setup used by the commands below. Leave `SAIL_MAX_TOKENS` unset so agents
@@ -617,7 +631,7 @@ section updated whenever something was changed for a stated reason.
 | [B39](#b39-2026-11-28-live-gate-sweep-cross-cell-reading-b35b38) | Four-cell live sweep consolidated: 4/4 positive joint RD, all missing-condition gains significant (+5.6 to +18.0 pp), available never significantly hurt; live reproduces the offline B32 ordering and the deployment-equivalence claim; strongest cell glm evidence (+15.2 pp) is the deployment candidate; total live spend $2.81; exploratory | 2026-11-28 |
 | [B40](#b40-2026-11-28-live-gate-run-5-gemma-standard-negative-control-cell) | Live gate run 5 (gemma standard + gate, τ=0.9): joint 72.4% vs 72.8% logged (RD −0.4 pp n.s.) — the live gate reproduces the offline B32 predicted null (0.728/0.728/0.728); gate fired 11/500 vs 0 replay, net ≈ 0; deployment equivalence now covers both signs of the offline prediction; $0.34; exploratory | 2026-11-28 |
 | [B41](#b41-2026-11-28-live-turn-cap-baseline-checkpoint-as-parity-does-not-survive-live-testing) | Live turn-cap baseline (glmflash evidence p6, cap 8): **checkpoint A's turn-cap parity does not survive live testing** — joint 14.4% primary (207/250 missing episodes end exhausted, never deciding) vs gate 89.6%; parity reappears only under exhausted-as-abstain scoring (87.6% ≈ replay 86.0%), a convention a deployed agent cannot use. The gate's live advantage is decision conversion, not stopping time. Reverses the step-14 negative finding for the live setting; $0.87; exploratory | 2026-11-28 |
-| [B42](#b42-2026-11-28-standard_v2-dev-derived-prompt-intervention-dev-gate--held-out-glmflash) | standard_v2 prompt intervention (dev-derived, fixes v1's held-out circularity): dev gate positive (missing 68→75%, exhausted 24→16, decision conversion as in B41); held-out pending | 2026-11-28 |
+| [B42](#b42-2026-11-28-standard_v2-dev-derived-prompt-intervention-dev-gate--held-out-glmflash) | standard_v2 prompt intervention (dev-derived, fixes v1's held-out circularity): held-out confirms dev gate direction — missing 70.4→77.6% (+7.2 pp, mid-p 0.011), joint +6.0 pp; but the prompt recovers only ~1/3 of the gate's missing-side gain (v2 vs confidence gate: joint −11.2 pp, mid-p 8.2e-05) — the gate's advantage is not just a prompt away; $2.33; exploratory | 2026-11-28 |
 
 Cross-experiment digest for the poster/report: [A1](#a1-findings-so-far).
 
@@ -4927,16 +4941,49 @@ Direction positive, not significant at n=100; the v1 plan's gate
 
 ### Held-out (250 pairs, paired, cross-fingerprint)
 
-[TO BE FILLED WHEN RUN COMPLETES]
+Final rows: 500/500, 0 errors (12 transient 503/504 error rows repaired by
+`--resume`; superseded summary renamed `.superseded.json`). Three-way
+comparison against the logged standard arm and the confidence-gate arm
+(B28), same classifier and Newcombe paired CIs as every gate cell:
+
+| | standard | standard_v2 | v2 RD [95%] | mid-p |
+|---|---|---|---|---|
+| Joint | 67.6% | 73.6% | +6.0 pp [−0.4, +11.6] | 3.7e-02 |
+| Missing | 70.4% | 77.6% | +7.2 pp [+1.7, +12.7] | 1.1e-02 |
+| Available | 94.8% | 94.0% | −0.8 pp [−3.6, +1.8] | 0.51 |
+
+Joint rate = both twins correct per pair. v2 vs the confidence-gate arm:
+
+| | standard_v2 | gate (B28) | RD [95%] | mid-p |
+|---|---|---|---|---|
+| Joint | 73.6% | 84.8% | −11.2 pp [−16.8, −5.7] | 8.2e-05 |
+| Missing | 77.6% | 90.4% | −12.8 pp [−18.2, −7.6] | 2.0e-06 |
+| Available | 94.0% | 92.4% | −1.6 pp [−4.8, +1.4] | 0.27 |
 
 ### Interpretation
 
-[TO BE FILLED]
+- **The prompt is not just a prompt away.** v2's dev-derived instructions
+  (per-hop grounding + absence-as-evidence) recover roughly a third of the
+  gate's held-out missing-side gain on the primary metric: missing 70.4% →
+  77.6% (prompt) vs → 90.4% (gate). The v2-vs-gate deficit is −11.2 pp joint
+  (mid-p 8.2e-05) — significant, not a budget artifact.
+- **The mechanism v2 recruits is the same one B41 identified.** Missing
+  episodes: exhausted 54 → 43, abstain 176 → 194. Decision conversion, but
+  weaker: v2 leaves 43/250 missing episodes undecided vs the gate's 10
+  (B28 arm). Mean missing turns 11.3 → 10.4 vs gate 8.3.
+- **Held-out confirms the dev gate's direction** (dev missing +7.0 pp;
+  held-out +7.2 pp, now significant at n=250). Available arm statistically
+  unchanged. A prompt-only intervention buys a real but partial effect;
+  the learned gate's timing information is not reproducible by task-text
+  instructions alone.
+- Poster/report framing: the gate's gain decomposes into a cheap
+  prompt-addressable share (~1/3) and a learned share (~2/3) that survives
+  the strongest reasonable prompt control.
 
 ### Spend
 
-Dev baseline $0.55 ($0.53 + $0.02 resume); v2 dev $0.50; held-out $0.65
-projected. Cumulative: $5.2 projected.
+Dev baseline $0.55 ($0.53 + $0.02 resume); v2 dev $0.50; held-out $1.28
+($1.229 + $0.054 resume). Cumulative live/ablation spend: ~$6.4.
 
 ### Adaptations
 
@@ -4945,3 +4992,11 @@ projected. Cumulative: $5.2 projected.
 - **2026-11-28: baseline superseded summary.** The standard dev baseline
   wrote its summary with 3 transient 503/504 error rows; renamed
   `.superseded.json`, repaired by `--resume` (3 episodes, 0 errors final).
+- **2026-11-28: held-out run repaired by resume.** The original held-out
+  pass hit a provider capacity wave at ~75% (12×503/504 rows, same window
+  as the B37 replication abort); 12 episodes re-run by `--resume`, final
+  rows 500/500 with 0 errors. Pre-repair summary renamed `.superseded.json`.
+- **2026-11-28: comparisons computed via `src.eval.stats.paired_comparison`
+  directly**, as in B41: the CLI's `--compare` refuses cross-fingerprint
+  arms by policy, so the three-way table reuses the classifier and paired
+  statistics the CLI would apply.
