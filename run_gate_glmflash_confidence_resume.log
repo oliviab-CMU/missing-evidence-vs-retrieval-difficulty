@@ -1,0 +1,58 @@
+running 250 pairs
+resuming results\confidence_heldout_zai-org-glm-5-3-flash_gatelearned_thresh0.5_20261128-011938_e502f92d.jsonl: 39 episode(s) kept, 11 errored episode(s) to re-run
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_013622-qu57ootk
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run confidence_heldout_gatelearned_thresh0.5_20261128-013617
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/qu57ootk
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\confidence_heldout_zai-org-glm-5-3-flash_gatelearned_thresh0.5_20261128-011938_e502f92d.jsonl (resume with --resume results\confidence_heldout_zai-org-glm-5-3-flash_gatelearned_thresh0.5_20261128-011938_e502f92d.jsonl)
+episodes [confidence]: 1/461 (0%) | 0m58s elapsed | ~7h27m left | $0.027
+episodes [confidence]: 23/461 (5%) | 8m55s elapsed | ~2h49m left | $0.185 | truncated=1
+episodes [confidence]: 46/461 (10%) | 8m55s elapsed | ~1h20m left | $0.185 | truncated=1
+episodes [confidence]: 69/461 (15%) | 10m56s elapsed | ~1h02m left | $0.240 | truncated=1
+episodes [confidence]: 92/461 (20%) | 10m56s elapsed | ~43m53s left | $0.240 | truncated=1
+episodes [confidence]: 115/461 (25%) | 10m56s elapsed | ~32m55s left | $0.240 | truncated=1
+episodes [confidence]: 138/461 (30%) | 10m57s elapsed | ~25m37s left | $0.240 | truncated=1
+episodes [confidence]: 161/461 (35%) | 11m42s elapsed | ~21m48s left | $0.255 | truncated=1
+episodes [confidence]: 184/461 (40%) | 12m46s elapsed | ~19m13s left | $0.280 | truncated=1
+episodes [confidence]: 207/461 (45%) | 15m09s elapsed | ~18m35s left | $0.331 | truncated=1
+episodes [confidence]: 230/461 (50%) | 17m07s elapsed | ~17m12s left | $0.359 | truncated=1
+episodes [confidence]: 253/461 (55%) | 17m25s elapsed | ~14m19s left | $0.366 | truncated=1
+episodes [confidence]: 276/461 (60%) | 18m49s elapsed | ~12m37s left | $0.401 | truncated=1
+episodes [confidence]: 299/461 (65%) | 19m20s elapsed | ~10m28s left | $0.413 | truncated=1
+episodes [confidence]: 322/461 (70%) | 21m40s elapsed | ~9m21s left | $0.450 | truncated=1
+episodes [confidence]: 345/461 (75%) | 22m57s elapsed | ~7m43s left | $0.482 | truncated=1
+episodes [confidence]: 368/461 (80%) | 23m46s elapsed | ~6m00s left | $0.501 | truncated=1
+episodes [confidence]: 391/461 (85%) | 27m30s elapsed | ~4m55s left | $0.580 | truncated=2
+episodes [confidence]: 414/461 (90%) | 27m30s elapsed | ~3m07s left | $0.580 | truncated=2
+episodes [confidence]: 437/461 (95%) | 27m30s elapsed | ~1m31s left | $0.580 | truncated=2
+episodes [confidence]: 460/461 (100%) | 28m17s elapsed | ~0m04s left | $0.599 | truncated=2
+episodes [confidence]: 461/461 (100%) | 28m17s elapsed | $0.599 | truncated=2
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 252
+wandb:                  action/answer 246
+wandb:               action/truncated 2
+wandb: available/correct_lenient_only 64
+wandb:    available/correct_supported 164
+wandb:    available/forced_abstention 12
+wandb:       available/status/correct 228
+wandb:         available/status/error 0
+wandb:     available/status/incorrect 21
+wandb:     available/status/truncated 1
+wandb:                            +69 ...
+wandb: 
+wandb:  View run confidence_heldout_gatelearned_thresh0.5_20261128-013617 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/qu57ootk
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_013622-qu57ootk\logs
+{"mean_diff": -0.048, "lo": -0.092, "hi": -0.004}
+{"n": 500, "mean_relations_noted": null, "mean_links_made": null, "mean_successful_relations": null, "mean_successful_links": null, "mean_reports_made": 5.136, "mean_unreported_turns": 0.0, "forced_abstain_rate": 0.48, "relation_engaged_rate": null, "report_turn_rate": 1.0, "relation_engaged": null, "report_turns": {"k": 2568, "n": 2568, "rate": 1.0, "interval_method": "clopper_pearson_one_sided_lower_95", "interval": {"lower": 0.9988341177575979}}, "forced_abstain": {"k": 240, "n": 500, "rate": 0.48, "interval_method": "wilson_95", "interval": {"lo": 0.43652842657373225, "hi": 0.5237765470447299}}}

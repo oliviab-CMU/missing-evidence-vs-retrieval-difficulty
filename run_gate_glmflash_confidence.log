@@ -1,0 +1,38 @@
+running 250 pairs
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run rk99ytsc
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_011944-rk99ytsc
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run confidence_heldout_gatelearned_thresh0.5_20261128-011938
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/rk99ytsc
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\confidence_heldout_zai-org-glm-5-3-flash_gatelearned_thresh0.5_20261128-011938_e502f92d.jsonl (resume with --resume results\confidence_heldout_zai-org-glm-5-3-flash_gatelearned_thresh0.5_20261128-011938_e502f92d.jsonl)
+episodes [confidence]: 1/500 (0%) | 0m19s elapsed | ~2h37m left | $0.004
+episodes [confidence]: 25/500 (5%) | 5m32s elapsed | ~1h45m left | $0.054 | errors=2
+ABORTED: 5 consecutive episode errors; last: LLM failed after 4 attempts: Error code: 503 - {'error': {'code': 'model_capacity_unavailable', 'message': 'This model is temporarily unavailable. Please retry with backoff.', 'type': 'server_error'}}. Check the provider credentials, base URL, and model id before re-running.
+wandb: uploading artifact results; updating run metadata
+wandb: uploading artifact results
+wandb: uploading output.log; uploading wandb-summary.json; uploading config.yaml
+wandb: 
+wandb: Run summary:
+wandb:                  action/abstain 13
+wandb:                   action/answer 18
+wandb:                    action/error 9
+wandb:   categories/correct_abstention 13
+wandb: categories/correct_lenient_only 8
+wandb:    categories/correct_supported 9
+wandb:                categories/error 9
+wandb:   categories/unsupported_answer 1
+wandb:                         episode 40
+wandb:                  status/correct 30
+wandb:                              +2 ...
+wandb: 
+wandb:  View run confidence_heldout_gatelearned_thresh0.5_20261128-011938 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/rk99ytsc
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 3 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_011944-rk99ytsc\logs

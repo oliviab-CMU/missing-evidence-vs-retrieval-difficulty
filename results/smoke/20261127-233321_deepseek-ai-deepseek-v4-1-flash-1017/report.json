@@ -1,0 +1,30 @@
+[
+  {
+    "level": "OK",
+    "message": "agent deepseek-ai/DeepSeek-V4.1-Flash-1017 @ https://api.sailresearch.com/v1: reachable"
+  },
+  {
+    "level": "OK",
+    "message": "standard: 19 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "confidence: 24 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence: 30 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "evidence_record: 30 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "scratchpad: 29 tool calls parsed; p0000_available=answer, p0000_missing=abstain"
+  },
+  {
+    "level": "OK",
+    "message": "agent deepseek-ai/DeepSeek-V4.1-Flash-1017: 152173 in / 9965 out tokens, $0.01284"
+  }
+]
