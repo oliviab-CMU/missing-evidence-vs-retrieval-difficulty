@@ -1,0 +1,43 @@
+running 250 pairs
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run 574l3zr3
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261128_003523-574l3zr3
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run evidence_heldout_evpatience6_gatelearned_20261128-003518
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/574l3zr3
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-003518_6bc3e4db.jsonl (resume with --resume results\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_gatelearned_20261128-003518_6bc3e4db.jsonl)
+episodes [evidence]: 1/500 (0%) | 0m27s elapsed | ~3h48m left | $0.007
+episodes [evidence]: 25/500 (5%) | 7m48s elapsed | ~2h28m left | $0.156 | truncated=1
+episodes [evidence]: 50/500 (10%) | 7m48s elapsed | ~1h10m left | $0.156 | truncated=1
+episodes [evidence]: 75/500 (15%) | 13m43s elapsed | ~1h17m left | $0.287 | truncated=2
+episodes [evidence]: 100/500 (20%) | 13m43s elapsed | ~54m52s left | $0.287 | truncated=2
+episodes [evidence]: 125/500 (25%) | 13m43s elapsed | ~41m09s left | $0.287 | truncated=2
+episodes [evidence]: 150/500 (30%) | 13m43s elapsed | ~32m01s left | $0.287 | truncated=2
+episodes [evidence]: 175/500 (35%) | 13m43s elapsed | ~25m29s left | $0.287 | truncated=2
+ABORTED: 5 consecutive episode errors; last: LLM failed after 4 attempts: Error code: 503 - {'error': {'code': 'model_capacity_unavailable', 'message': 'This model is temporarily unavailable. Please retry with backoff.', 'type': 'server_error'}}. Check the provider credentials, base URL, and model id before re-running.
+wandb: uploading artifact results; updating run metadata
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                  action/abstain 103
+wandb:                   action/answer 87
+wandb:                    action/error 7
+wandb:                action/truncated 2
+wandb:   categories/correct_abstention 95
+wandb: categories/correct_lenient_only 23
+wandb:    categories/correct_supported 62
+wandb:                categories/error 7
+wandb:    categories/forced_abstention 8
+wandb:            categories/truncated 2
+wandb:                              +6 ...
+wandb: 
+wandb:  View run evidence_heldout_evpatience6_gatelearned_20261128-003518 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash/runs/574l3zr3
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3-flash
+wandb: Synced 5 W&B file(s), 0 media file(s), 3 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261128_003523-574l3zr3\logs

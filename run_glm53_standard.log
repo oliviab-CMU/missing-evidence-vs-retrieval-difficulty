@@ -1,0 +1,26 @@
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261127_085435-hg2uuakn
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run standard_heldout_20261127-085428
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/zai-org-glm-5-3/runs/hg2uuakn
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\standard_heldout_zai-org-glm-5-3_20261127-085428_f3e204da.jsonl (resume with --resume results\standard_heldout_zai-org-glm-5-3_20261127-085428_f3e204da.jsonl)
+episodes [standard]: 1/500 (0%) | 1m46s elapsed | ~14h45m left | $0.011
+episodes [standard]: 25/500 (5%) | 20m41s elapsed | ~6h33m left | $0.748 | truncated=2
+episodes [standard]: 50/500 (10%) | 30m07s elapsed | ~4h31m left | $1.054 | truncated=2
+episodes [standard]: 75/500 (15%) | 45m05s elapsed | ~4h15m left | $1.600 | truncated=2
+episodes [standard]: 100/500 (20%) | 1h00m elapsed | ~4h03m left | $2.109 | truncated=3
+episodes [standard]: 125/500 (25%) | 1h16m elapsed | ~3h50m left | $2.564 | truncated=3
+episodes [standard]: 150/500 (30%) | 1h36m elapsed | ~3h44m left | $3.091 | truncated=4
+episodes [standard]: 175/500 (35%) | 1h51m elapsed | ~3h27m left | $3.536 | truncated=5
+episodes [standard]: 200/500 (40%) | 2h05m elapsed | ~3h08m left | $3.877 | truncated=5
+episodes [standard]: 225/500 (45%) | 2h19m elapsed | ~2h50m left | $4.202 | truncated=5
+episodes [standard]: 250/500 (50%) | 2h46m elapsed | ~2h46m left | $4.897 | truncated=6
+episodes [standard]: 275/500 (55%) | 2h55m elapsed | ~2h23m left | $5.124 | truncated=6
+episodes [standard]: 300/500 (60%) | 3h17m elapsed | ~2h11m left | $5.747 | truncated=6
+episodes [standard]: 325/500 (65%) | 3h39m elapsed | ~1h58m left | $6.159 | truncated=6

@@ -1,0 +1,24 @@
+results: results\closed_book\20261128-013055_zai-org-glm-5-3.jsonl (resume with --resume results\closed_book\20261128-013055_zai-org-glm-5-3.jsonl)
+closed-book zai-org/GLM-5.3: 1/350 (0%) | 0m04s elapsed | ~20m22s left | $0.000 | unknown=1
+closed-book zai-org/GLM-5.3: 17/350 (5%) | 0m08s elapsed | ~2m31s left | $0.002 | strict=3 unknown=5
+closed-book zai-org/GLM-5.3: 34/350 (10%) | 0m12s elapsed | ~1m49s left | $0.006 | strict=6 unknown=10
+closed-book zai-org/GLM-5.3: 51/350 (15%) | 0m15s elapsed | ~1m29s left | $0.009 | strict=12 unknown=14
+closed-book zai-org/GLM-5.3: 68/350 (19%) | 0m19s elapsed | ~1m20s left | $0.012 | strict=17 unknown=18
+closed-book zai-org/GLM-5.3: 85/350 (24%) | 0m24s elapsed | ~1m14s left | $0.015 | strict=19 unknown=22
+closed-book zai-org/GLM-5.3: 102/350 (29%) | 0m27s elapsed | ~1m06s left | $0.018 | strict=23 unknown=27
+closed-book zai-org/GLM-5.3: 119/350 (34%) | 0m31s elapsed | ~1m00s left | $0.020 | strict=26 unknown=27
+closed-book zai-org/GLM-5.3: 136/350 (39%) | 0m35s elapsed | ~0m55s left | $0.023 | strict=27 unknown=28
+closed-book zai-org/GLM-5.3: 153/350 (44%) | 0m40s elapsed | ~0m52s left | $0.026 | strict=29 unknown=29
+closed-book zai-org/GLM-5.3: 170/350 (49%) | 0m46s elapsed | ~0m48s left | $0.029 | strict=29 unknown=33
+closed-book zai-org/GLM-5.3: 187/350 (53%) | 0m51s elapsed | ~0m44s left | $0.033 | strict=34 unknown=35
+closed-book zai-org/GLM-5.3: 204/350 (58%) | 0m55s elapsed | ~0m39s left | $0.036 | strict=40 unknown=37
+closed-book zai-org/GLM-5.3: 221/350 (63%) | 1m00s elapsed | ~0m35s left | $0.039 | strict=41 unknown=39
+closed-book zai-org/GLM-5.3: 238/350 (68%) | 1m04s elapsed | ~0m30s left | $0.042 | strict=43 unknown=43
+closed-book zai-org/GLM-5.3: 255/350 (73%) | 1m09s elapsed | ~0m26s left | $0.045 | strict=47 unknown=48
+closed-book zai-org/GLM-5.3: 272/350 (78%) | 1m13s elapsed | ~0m21s left | $0.048 | strict=51 unknown=54
+closed-book zai-org/GLM-5.3: 289/350 (83%) | 1m17s elapsed | ~0m16s left | $0.050 | strict=56 unknown=58
+closed-book zai-org/GLM-5.3: 306/350 (87%) | 1m22s elapsed | ~0m12s left | $0.053 | strict=60 unknown=62
+closed-book zai-org/GLM-5.3: 323/350 (92%) | 1m33s elapsed | ~0m08s left | $0.056 | strict=63 unknown=68
+closed-book zai-org/GLM-5.3: 340/350 (97%) | 1m38s elapsed | ~0m03s left | $0.059 | strict=68 unknown=72
+closed-book zai-org/GLM-5.3: 350/350 (100%) | 1m44s elapsed | $0.061 | strict=68 unknown=76
+{"n": 350, "n_error": 0, "strict": {"k": 68, "n": 350, "rate": 0.19428571428571428}, "lenient": {"k": 131, "n": 350, "rate": 0.3742857142857143}, "strict_by_difficulty": {"hard": {"k": 9, "n": 88, "rate": 0.10227272727272728}, "easy": {"k": 59, "n": 262, "rate": 0.22519083969465647}}, "cost_usd": 0.06093}

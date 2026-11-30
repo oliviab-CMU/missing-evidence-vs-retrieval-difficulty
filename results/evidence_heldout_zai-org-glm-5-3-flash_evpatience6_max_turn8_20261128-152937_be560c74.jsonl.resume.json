@@ -1,0 +1,12 @@
+{
+  "sessions": [
+    {
+      "resumed_at": "2026-11-28T21:55:51+00:00",
+      "rows_kept": 498,
+      "rows_rerun": 2,
+      "torn_line_dropped": false,
+      "tracking_run_id": "evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-165542_6afed69f",
+      "meta": "runs\\evidence_heldout_zai-org-glm-5-3-flash_evpatience6_max_turn8_20261128-165542_6afed69f\\meta.json"
+    }
+  ]
+}

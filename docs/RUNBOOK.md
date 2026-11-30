@@ -1499,6 +1499,9 @@ minus saved turns (the gate only shortens episodes). The five-cell sweep
 would be ~$4–6 at the B32-projected rates; the team decision of 11-28
 (start early) covers the cells the team names.
 
-**Still deferred:** `standard_v2`, per-episode policy selection, and RL on
-the stopping controller (checkpoint A: a turn cap matches the learned
-abstention in every cell — a live gate run does not change that verdict).
+**Still deferred:** per-episode policy selection and RL on the stopping
+controller. ~~`standard_v2`~~ (ran 11-28 as B42 — the dev-derived prompt
+recovers only ~1/3 of the gate's missing-side gain). Checkpoint A is now
+**refuted live** (B41): a turn cap matches the learned abstention only if
+exhausted episodes are scored as abstentions, a convention a deployed agent
+cannot use.

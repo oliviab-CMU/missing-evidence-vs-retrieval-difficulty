@@ -1,0 +1,24 @@
+results: results\closed_book\20261128-002519_zai-org-glm-5-3.jsonl (resume with --resume results\closed_book\20261128-002519_zai-org-glm-5-3.jsonl)
+closed-book zai-org/GLM-5.3: 1/350 (0%) | 0m06s elapsed | ~34m10s left | $0.001 | strict=1
+closed-book zai-org/GLM-5.3: 17/350 (5%) | 1m09s elapsed | ~22m33s left | $0.045 | strict=4 unknown=3
+closed-book zai-org/GLM-5.3: 34/350 (10%) | 4m04s elapsed | ~37m52s left | $0.096 | strict=6 unknown=4
+closed-book zai-org/GLM-5.3: 51/350 (15%) | 8m44s elapsed | ~51m12s left | $0.477 | error=3 strict=13 unknown=5
+closed-book zai-org/GLM-5.3: 68/350 (19%) | 14m59s elapsed | ~1h02m left | $0.915 | error=8 strict=17 unknown=6
+closed-book zai-org/GLM-5.3: 85/350 (24%) | 16m39s elapsed | ~51m53s left | $1.131 | error=10 strict=21 unknown=8
+closed-book zai-org/GLM-5.3: 102/350 (29%) | 22m25s elapsed | ~54m30s left | $1.400 | error=13 strict=25 unknown=9
+closed-book zai-org/GLM-5.3: 119/350 (34%) | 25m40s elapsed | ~49m50s left | $1.580 | error=15 strict=27 unknown=9
+closed-book zai-org/GLM-5.3: 136/350 (39%) | 26m59s elapsed | ~42m28s left | $1.789 | error=17 strict=27 unknown=10
+closed-book zai-org/GLM-5.3: 153/350 (44%) | 33m27s elapsed | ~43m04s left | $1.962 | error=18 strict=27 unknown=11
+closed-book zai-org/GLM-5.3: 170/350 (49%) | 35m10s elapsed | ~37m14s left | $2.364 | error=22 strict=28 unknown=11
+closed-book zai-org/GLM-5.3: 187/350 (53%) | 36m51s elapsed | ~32m07s left | $2.462 | error=23 strict=35 unknown=13
+closed-book zai-org/GLM-5.3: 204/350 (58%) | 39m29s elapsed | ~28m15s left | $2.725 | error=25 strict=37 unknown=15
+closed-book zai-org/GLM-5.3: 221/350 (63%) | 42m14s elapsed | ~24m39s left | $3.076 | error=29 strict=40 unknown=15
+closed-book zai-org/GLM-5.3: 238/350 (68%) | 45m01s elapsed | ~21m11s left | $3.423 | error=32 strict=41 unknown=16
+closed-book zai-org/GLM-5.3: 255/350 (73%) | 46m59s elapsed | ~17m30s left | $3.631 | error=34 strict=44 unknown=17
+closed-book zai-org/GLM-5.3: 272/350 (78%) | 48m15s elapsed | ~13m50s left | $3.886 | error=35 strict=47 unknown=20
+closed-book zai-org/GLM-5.3: 289/350 (83%) | 50m23s elapsed | ~10m38s left | $4.031 | error=36 strict=52 unknown=22
+closed-book zai-org/GLM-5.3: 306/350 (87%) | 52m10s elapsed | ~7m30s left | $4.237 | error=38 strict=55 unknown=24
+closed-book zai-org/GLM-5.3: 323/350 (92%) | 55m03s elapsed | ~4m36s left | $4.615 | error=42 strict=58 unknown=25
+closed-book zai-org/GLM-5.3: 340/350 (97%) | 58m49s elapsed | ~1m44s left | $5.117 | error=48 strict=62 unknown=27
+closed-book zai-org/GLM-5.3: 350/350 (100%) | 1h04m elapsed | $5.637 | error=53 strict=62 unknown=27
+{"n": 350, "n_error": 53, "strict": {"k": 62, "n": 297, "rate": 0.20875420875420875}, "lenient": {"k": 130, "n": 297, "rate": 0.4377104377104377}, "strict_by_difficulty": {"hard": {"k": 6, "n": 78, "rate": 0.07692307692307693}, "easy": {"k": 56, "n": 219, "rate": 0.2557077625570776}}, "cost_usd": 5.637421}

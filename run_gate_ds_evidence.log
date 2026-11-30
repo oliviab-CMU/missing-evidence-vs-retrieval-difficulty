@@ -1,0 +1,57 @@
+running 250 pairs
+wandb: [wandb.login()] Loaded credentials for https://api.forge.coreweave.com from WANDB_API_KEY.
+wandb: Currently logged in as: oliviab (missing-evidence-vs-retrieval-difficulty) to https://api.forge.coreweave.com. Use `wandb login --relogin` to force relogin
+wandb: setting up run stq9dkt2
+wandb: Tracking run with wandb version 0.31.0
+wandb: Run data is saved locally in C:\Users\olivi\Agents\Project\wandb\run-20261127_234355-stq9dkt2
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run evidence_heldout_evpatience6_gatelearned_20261127-234350
+wandb:  View project at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/deepseek-ai-deepseek-v4-1-flash-1017
+wandb:  View run at https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/deepseek-ai-deepseek-v4-1-flash-1017/runs/stq9dkt2
+wandb: Detected [openai] in use.
+wandb: Use W&B Weave for improved LLM call tracing. Install Weave with `pip install weave` then add `import weave` to the top of your script.
+wandb: For more information, check out the docs at: https://weave-docs.wandb.ai
+results: results\evidence_heldout_deepseek-ai-deepseek-v4-1-flash-1017_evpatience6_gatelearned_20261127-234350_6eff2403.jsonl (resume with --resume results\evidence_heldout_deepseek-ai-deepseek-v4-1-flash-1017_evpatience6_gatelearned_20261127-234350_6eff2403.jsonl)
+episodes [evidence]: 1/500 (0%) | 0m19s elapsed | ~2h40m left | $0.009
+episodes [evidence]: 25/500 (5%) | 1m17s elapsed | ~24m28s left | $0.051
+episodes [evidence]: 50/500 (10%) | 2m48s elapsed | ~25m10s left | $0.110
+episodes [evidence]: 75/500 (15%) | 4m08s elapsed | ~23m27s left | $0.160
+episodes [evidence]: 100/500 (20%) | 5m06s elapsed | ~20m23s left | $0.195
+episodes [evidence]: 125/500 (25%) | 6m21s elapsed | ~19m03s left | $0.241
+episodes [evidence]: 150/500 (30%) | 7m14s elapsed | ~16m53s left | $0.271
+episodes [evidence]: 175/500 (35%) | 8m21s elapsed | ~15m30s left | $0.314
+episodes [evidence]: 200/500 (40%) | 9m23s elapsed | ~14m04s left | $0.353
+episodes [evidence]: 225/500 (45%) | 10m35s elapsed | ~12m56s left | $0.399
+episodes [evidence]: 250/500 (50%) | 11m50s elapsed | ~11m50s left | $0.449
+episodes [evidence]: 275/500 (55%) | 13m10s elapsed | ~10m46s left | $0.502
+episodes [evidence]: 300/500 (60%) | 14m01s elapsed | ~9m20s left | $0.534
+episodes [evidence]: 325/500 (65%) | 15m04s elapsed | ~8m07s left | $0.576
+episodes [evidence]: 350/500 (70%) | 16m14s elapsed | ~6m57s left | $0.619
+episodes [evidence]: 375/500 (75%) | 17m11s elapsed | ~5m44s left | $0.659
+episodes [evidence]: 400/500 (80%) | 18m20s elapsed | ~4m35s left | $0.707
+episodes [evidence]: 425/500 (85%) | 19m30s elapsed | ~3m27s left | $0.751
+episodes [evidence]: 450/500 (90%) | 21m16s elapsed | ~2m22s left | $0.814
+episodes [evidence]: 475/500 (95%) | 22m10s elapsed | ~1m10s left | $0.849
+episodes [evidence]: 500/500 (100%) | 23m38s elapsed | $0.888
+wandb: updating run metadata; uploading artifact results
+wandb: uploading artifact results
+wandb: 
+wandb: Run summary:
+wandb:                 action/abstain 252
+wandb:                  action/answer 248
+wandb: available/correct_lenient_only 49
+wandb:    available/correct_supported 183
+wandb:    available/forced_abstention 8
+wandb:       available/status/correct 232
+wandb:         available/status/error 0
+wandb:     available/status/incorrect 18
+wandb:     available/status/truncated 0
+wandb:   available/unsupported_answer 10
+wandb:                            +66 ...
+wandb: 
+wandb:  View run evidence_heldout_evpatience6_gatelearned_20261127-234350 at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/deepseek-ai-deepseek-v4-1-flash-1017/runs/stq9dkt2
+wandb:  View project at: https://forge.coreweave.com/wandb/missing-evidence-vs-retrieval-difficulty/deepseek-ai-deepseek-v4-1-flash-1017
+wandb: Synced 5 W&B file(s), 0 media file(s), 4 artifact file(s) and 0 other file(s)
+wandb: Find logs at: .\wandb\run-20261127_234355-stq9dkt2\logs
+{"mean_diff": -0.048, "lo": -0.088, "hi": -0.012}
+{"n": 500, "mean_relations_noted": 2.014, "mean_links_made": 1.48, "mean_successful_relations": 2.014, "mean_successful_links": 1.472, "mean_reports_made": null, "mean_unreported_turns": null, "forced_abstain_rate": 0.382, "relation_engaged_rate": 0.994, "report_turn_rate": null, "relation_engaged": {"k": 497, "n": 500, "rate": 0.994, "interval_method": "clopper_pearson_one_sided_lower_95", "interval": {"lower": 0.9845662651232483}}, "report_turns": null, "forced_abstain": {"k": 191, "n": 500, "rate": 0.382, "interval_method": "wilson_95", "interval": {"lo": 0.3404646252341933, "hi": 0.4253347191147331}}}
